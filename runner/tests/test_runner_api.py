@@ -22,6 +22,7 @@ class FakeContainer:
         self.exec_command = None
         self.kwargs = None
         self.status = "running"
+        self.exec_commands = []
 
     def start(self):
         self.started = True
@@ -34,9 +35,18 @@ class FakeContainer:
         self.archive_received = True
         return True
 
-    def exec_run(self, command, demux=False):
+    def exec_run(self, command, demux=False, **kwargs):
         self.exec_command = command
-        return SimpleNamespace(exit_code=self.exit_code, output=self.output)
+        self.exec_commands.append((command, kwargs))
+        if command and command[0] == "dpkg":
+            return SimpleNamespace(exit_code=self.exit_code, output=self.output)
+        if command and command[0] == "find":
+            return SimpleNamespace(exit_code=0, output=b"/usr/share/applications/xterm.desktop\\n")
+        if command and command[0] == "awk":
+            return SimpleNamespace(exit_code=0, output=b"Sample Terminal\\n")
+        if command and command[0] == "import":
+            return SimpleNamespace(exit_code=0, output=b"\\x89PNG\\r\\n\\x1a\\nmock-png")
+        return SimpleNamespace(exit_code=0, output=b"")
 
     def remove(self, force=False, v=False):
         self.removed = True
@@ -84,7 +94,9 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
 
     assert response.status_code == 201
     data = response.json()
-    assert data["status"] == "installed"
+    assert data["status"] == "ready"
+    assert data["desktop"]["available"] is True
+    assert data["desktop"]["mode"] == "authenticated-png-snapshots"
     assert data["execution"]["available"] is False
     assert container.started and container.archive_received
     assert container.exec_command == ["dpkg", "-i", "/tmp/package.deb"]
@@ -184,3 +196,121 @@ def test_session_id_validation_prevents_arbitrary_container_lookup(monkeypatch):
     assert response.status_code == 400
     assert delete.status_code == 400
     assert container.started is False
+
+
+
+def test_applications_lists_desktop_entries_without_running_them(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+
+    response = client.get(
+        "/internal/sessions/" + "a" * 32 + "/applications",
+        headers={"Authorization": "Bearer test-secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["applications"] == [
+        {"id": "xterm", "name": "Sample Terminal"}
+    ]
+    assert any(command[0][0] == "find" for command in container.exec_commands)
+
+
+def test_launch_only_allows_an_installed_desktop_application(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+
+    response = client.post(
+        "/internal/sessions/" + "a" * 32 + "/launch",
+        params={"application_id": "xterm"},
+        headers={"Authorization": "Bearer test-secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "launching"
+    launch = [entry for entry in container.exec_commands if entry[0][0] == "gtk-launch"]
+    assert launch
+    assert launch[0][0] == ["gtk-launch", "xterm"]
+    assert launch[0][1]["user"] == "10001:10001"
+    assert launch[0][1]["detach"] is True
+
+
+def test_launch_rejects_unknown_application_id(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+
+    response = client.post(
+        "/internal/sessions/" + "a" * 32 + "/launch",
+        params={"application_id": "not-installed"},
+        headers={"Authorization": "Bearer test-secret"},
+    )
+
+    assert response.status_code == 404
+    assert not any(command[0][0] == "gtk-launch" for command in container.exec_commands)
+
+
+def test_screen_endpoint_returns_png_without_cache(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+
+    response = client.get(
+        "/internal/sessions/" + "a" * 32 + "/screen",
+        headers={"Authorization": "Bearer test-secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store, max-age=0"
+    assert response.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+
+
+def test_mouse_and_keyboard_input_are_allowlisted(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+    session_id = "a" * 32
+    headers = {"Authorization": "Bearer test-secret"}
+
+    click = client.post(
+        f"/internal/sessions/{session_id}/input/click",
+        headers=headers,
+        json={"x": 640, "y": 400, "button": "left"},
+    )
+    key = client.post(
+        f"/internal/sessions/{session_id}/input/key",
+        headers=headers,
+        json={"key": "ctrl+l"},
+    )
+    typed = client.post(
+        f"/internal/sessions/{session_id}/input/text",
+        headers=headers,
+        json={"text": "hello"},
+    )
+    rejected = client.post(
+        f"/internal/sessions/{session_id}/input/key",
+        headers=headers,
+        json={"key": "exec rm -rf /"},
+    )
+    control_char = client.post(
+        f"/internal/sessions/{session_id}/input/text",
+        headers=headers,
+        json={"text": "hello\\nworld"},
+    )
+
+    assert click.status_code == 200
+    assert key.status_code == 200
+    assert typed.status_code == 200
+    assert rejected.status_code == 422
+    assert control_char.status_code == 400
+    commands = [entry[0] for entry in container.exec_commands]
+    assert ["xdotool", "mousemove", "--sync", "640", "400", "click", "1"] in commands
+    assert ["xdotool", "key", "ctrl+l"] in commands
+    assert ["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", "hello"] in commands
+
+
+def test_desktop_endpoints_require_runner_authentication(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+
+    response = client.get("/internal/sessions/" + "a" * 32 + "/screen")
+
+    assert response.status_code == 401
+    assert not container.exec_commands
