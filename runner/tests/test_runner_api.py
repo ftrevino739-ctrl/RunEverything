@@ -40,7 +40,7 @@ class FakeContainer:
         self.exec_commands.append((command, kwargs))
         if command and command[0] == "dpkg":
             return SimpleNamespace(exit_code=self.exit_code, output=self.output)
-        if command and command[0] == "find":
+        if command and command[0] == "/bin/sh" and len(command) > 2 and "find /usr/share/applications" in command[2]:
             return SimpleNamespace(exit_code=0, output=b"/usr/share/applications/xterm.desktop\n")
         if command and command[0] == "awk":
             return SimpleNamespace(exit_code=0, output=b"Sample Terminal\n")
@@ -99,7 +99,8 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
     assert data["desktop"]["mode"] == "authenticated-png-snapshots"
     assert data["execution"]["available"] is False
     assert container.started and container.archive_received
-    assert container.exec_command == ["dpkg", "-i", "/tmp/package.deb"]
+    assert ["dpkg", "-i", "/tmp/package.deb"] in [entry[0] for entry in container.exec_commands]
+    assert any(entry[0][0] == "/bin/sh" and "Xvfb :99" in entry[0][2] for entry in container.exec_commands)
     settings = container.kwargs
     assert settings["network_mode"] == "none"
     assert settings["user"] == "0:0"
@@ -292,7 +293,7 @@ def test_mouse_and_keyboard_input_are_allowlisted(monkeypatch):
     control_char = client.post(
         f"/internal/sessions/{session_id}/input/text",
         headers=headers,
-        json={"text": "hello\\nworld"},
+        json={"text": "hello\nworld"},
     )
 
     assert click.status_code == 200
