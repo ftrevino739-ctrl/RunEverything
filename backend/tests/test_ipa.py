@@ -23,8 +23,8 @@ def write_ipa(path, *, info=None, include_executable=True, extra_entries=()):
         archive.writestr("Payload/Sample.app/Info.plist", plistlib.dumps(app_info))
         if include_executable:
             archive.writestr("Payload/Sample.app/Sample", b"not-executed-test-binary")
-        for entry in extra_entries:
-            archive.writestr(entry, b"test")
+        for name, data in extra_entries:
+            archive.writestr(name, data)
 
 
 def test_inspect_ipa_returns_bundle_metadata_without_executing_app(tmp_path):
