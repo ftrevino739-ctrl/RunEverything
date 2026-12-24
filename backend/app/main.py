@@ -340,6 +340,43 @@ async def call_runner(method: str, path: str, json_data: dict[str, Any] | None =
     return response
 
 
+
+@app.post("/internal/maintenance/cleanup")
+async def cleanup_backend_sessions(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_internal(authorization)
+    response = await call_runner("POST", "/internal/maintenance/cleanup")
+    runner_result = response.json()
+    removed_ids = [
+        session_id for session_id in runner_result.get("removed", [])
+        if FILE_ID.fullmatch(str(session_id))
+    ]
+    for session_id in removed_ids:
+        (UPLOAD_DIR / f"{session_id}.session-token").unlink(missing_ok=True)
+
+    upload_ttl = max(60, int(os.getenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "3600")))
+    cutoff = __import__("time").time() - upload_ttl
+    expired_uploads = 0
+    for token_path in UPLOAD_DIR.glob("*.upload-token"):
+        try:
+            if token_path.stat().st_mtime >= cutoff:
+                continue
+            file_id = token_path.name.removesuffix(".upload-token")
+            if FILE_ID.fullmatch(file_id):
+                (UPLOAD_DIR / f"{file_id}.deb").unlink(missing_ok=True)
+                token_path.unlink(missing_ok=True)
+                expired_uploads += 1
+        except OSError:
+            continue
+    return {
+        "removed_sessions": removed_ids,
+        "removed_session_tokens": len(removed_ids),
+        "expired_uploads": expired_uploads,
+        "runner": runner_result,
+    }
+
+
 @app.get("/api/sessions/{session_id}/applications")
 async def public_applications(
     session_id: str,
