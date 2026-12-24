@@ -5,6 +5,7 @@ const { test } = require("node:test");
 
 const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
 const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+const ipaBridge = fs.readFileSync(path.join(__dirname, "../../backend/app/ios_runtime_bridge.js"), "utf8");
 
 test("published page loads the capability client before the UI controller", () => {
   const clientIndex = html.indexOf('src="./session-api.js"');
@@ -55,4 +56,15 @@ test("UI connects to local runtime and uses capability APIs", () => {
   assert.match(html, /class="taskbar"/);
   assert.match(app, /pointerdown/);
   assert.match(app, /pointerup/);
+});
+
+
+test("IPA flow opens the local runtime and transfers through a one-time fragment bridge", () => {
+  assert.match(app, /client\\.iosRuntimeHealth\\(\\)/);
+  assert.match(app, /window\\.open\\(runtimeUrl/);
+  assert.match(app, /token: client\\.uploadToken/);
+  assert.match(ipaBridge, /history\\.replaceState/);
+  assert.match(ipaBridge, /Authorization: \`Bearer \$\\{uploadToken\\}\\`/);
+  assert.match(ipaBridge, /document\\.querySelector\\("#ipa"\\)/);
+  assert.match(ipaBridge, /dispatchEvent\\(new Event\\("change"/);
 });
