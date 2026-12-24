@@ -6,6 +6,7 @@ import os
 import secrets
 import re
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -356,7 +357,7 @@ async def cleanup_backend_sessions(
         (UPLOAD_DIR / f"{session_id}.session-token").unlink(missing_ok=True)
 
     upload_ttl = max(60, int(os.getenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "3600")))
-    cutoff = __import__("time").time() - upload_ttl
+    cutoff = time.time() - upload_ttl
     expired_uploads = 0
     for token_path in UPLOAD_DIR.glob("*.upload-token"):
         try:
