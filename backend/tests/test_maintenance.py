@@ -1,9 +1,21 @@
+"""Tests for backend capability cleanup and runner maintenance relay."""
+
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app import main
 
 
 def test_backend_maintenance_revokes_expired_session_and_upload_tokens(tmp_path, monkeypatch):
-    import os
-    import time
-
     monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
     monkeypatch.setenv("RUNEVERYTHING_INTERNAL_TOKEN", "api-internal")
     session_id = "9" * 32
