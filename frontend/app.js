@@ -6,6 +6,7 @@
   const dropzone = $("#dropzone");
   const status = $("#status");
   const packageCard = $("#package-card");
+  const welcome = $("#welcome");
   const sessionPanel = $("#session");
   const desktopFrame = $("#desktop-frame");
   const desktopImage = $("#desktop-screen");
@@ -145,6 +146,7 @@
       const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
       packageCard.hidden = true;
+      welcome.hidden = true;
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
       $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
@@ -250,7 +252,7 @@
     screenTimer = setTimeout(async () => {
       await refreshScreen();
       scheduleScreenRefresh();
-    }, 1200);
+    }, 700);
   }
 
   function handleSessionError(error) {
@@ -261,6 +263,7 @@
       client?.clear();
       $("#session-state").textContent = "Sesión expirada o cerrada.";
       sessionPanel.hidden = true;
+      welcome.hidden = false;
       packageCard.hidden = false;
       $("#start-session").disabled = !selectedFile;
       $("#stop-session").disabled = false;
@@ -288,6 +291,7 @@
     } finally {
       sessionActive = false;
       sessionPanel.hidden = true;
+      welcome.hidden = false;
       packageCard.hidden = false;
       $("#start-session").disabled = !selectedFile;
       $("#stop-session").disabled = false;
@@ -302,18 +306,40 @@
     }
   });
 
-  desktopFrame.addEventListener("click", async (event) => {
-    if (!sessionActive || !screenUrl) return;
-    desktopFrame.focus();
+  let lastPointerMove = 0;
+  const pointerCoordinates = (event) => {
     const rect = desktopImage.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = Math.max(0, Math.min(1279, Math.round((event.clientX - rect.left) * 1280 / rect.width)));
-    const y = Math.max(0, Math.min(799, Math.round((event.clientY - rect.top) * 800 / rect.height)));
-    try {
-      await client.input("click", { x, y, button: event.button === 2 ? "right" : "left" });
-    } catch (error) {
-      handleSessionError(error);
-    }
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: Math.max(0, Math.min(1279, Math.round((event.clientX - rect.left) * 1280 / rect.width))),
+      y: Math.max(0, Math.min(799, Math.round((event.clientY - rect.top) * 800 / rect.height))),
+    };
+  };
+  const pointerButton = (button) => button === 2 ? "right" : button === 1 ? "middle" : "left";
+
+  desktopFrame.addEventListener("pointerdown", async (event) => {
+    if (!sessionActive || !screenUrl || event.button > 2) return;
+    desktopFrame.focus();
+    desktopFrame.setPointerCapture?.(event.pointerId);
+    const point = pointerCoordinates(event);
+    if (!point) return;
+    try { await client.input("button", { ...point, button: pointerButton(event.button), action: "down" }); }
+    catch (error) { handleSessionError(error); }
+  });
+  desktopFrame.addEventListener("pointerup", async (event) => {
+    if (!sessionActive || !screenUrl || event.button > 2) return;
+    const point = pointerCoordinates(event);
+    if (!point) return;
+    try { await client.input("button", { ...point, button: pointerButton(event.button), action: "up" }); }
+    catch (error) { handleSessionError(error); }
+  });
+  desktopFrame.addEventListener("pointermove", (event) => {
+    if (!sessionActive || !screenUrl) return;
+    const now = performance.now();
+    if (now - lastPointerMove < 45) return;
+    lastPointerMove = now;
+    const point = pointerCoordinates(event);
+    if (point) void client.input("move", point).catch(handleSessionError);
   });
   desktopFrame.addEventListener("contextmenu", (event) => event.preventDefault());
 
