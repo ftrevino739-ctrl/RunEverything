@@ -96,7 +96,7 @@ for attempt in $(seq 1 40); do
   sleep 0.25
 done
 xdpyinfo -display :99 >/dev/null
-dbus-daemon --session --fork --address=unix:path=/tmp/runeverything-dbus --print-pid=4 >/tmp/runeverything-dbus.log 2>&1 || true
+dbus-daemon --session --fork --address=unix:path=/tmp/runeverything-dbus >/tmp/runeverything-dbus.log 2>&1 || true
 runuser -u appuser -- env DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/runtime-app DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/runeverything-dbus openbox >/tmp/runeverything-openbox.log 2>&1 &
 sleep 1
 """
@@ -121,7 +121,7 @@ def get_session_container(session_id: str):
 def command_output(result) -> bytes:
     output = result.output or b""
     if isinstance(output, tuple):
-        output = b"\\n".join(part for part in output if part)
+        output = b"\n".join(part for part in output if part)
     return output if isinstance(output, bytes) else str(output).encode("utf-8", errors="replace")
 
 
@@ -378,7 +378,7 @@ def get_screen(
         environment=desktop_environment(),
     )
     image_bytes = command_output(result)
-    if result.exit_code != 0 or not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if result.exit_code != 0 or not image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
         raise HTTPException(status_code=503, detail="Could not capture virtual desktop")
     return Response(
         content=image_bytes,
