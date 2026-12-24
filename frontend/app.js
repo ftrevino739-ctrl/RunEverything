@@ -87,7 +87,7 @@
   });
 
   function selectFile(file) {
-    if (!/\\.(deb|exe)$/i.test(file.name)) {
+    if (!/\.(deb|exe)$/i.test(file.name)) {
       setStatus("Selecciona un archivo .deb o .exe.", "error");
       return;
     }
@@ -121,6 +121,8 @@
       Maintainer: "Responsable",
       "Installed-Size": "Tamaño instalado",
       Depends: "Dependencias",
+      Runtime: "Entorno",
+      Isolation: "Aislamiento",
       Description: "Descripción",
     };
     const list = $("#metadata");
@@ -150,7 +152,7 @@
       if (!uploadInfo.execution?.available) {
         throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
       }
-      setStatus("Paquete recibido. Creando contenedor Linux aislado…");
+      setStatus(format === "exe" ? "Archivo recibido. Creando contenedor Wine aislado…" : "Paquete recibido. Creando contenedor Linux aislado…");
       const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
       packageCard.hidden = true;
