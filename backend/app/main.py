@@ -60,11 +60,23 @@ def runner_is_configured() -> bool:
 
 
 @app.get("/api/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
+    if not runner_is_configured():
+        return {
+            "status": "degraded",
+            "service": "RunEverything API",
+            "execution": "not-configured",
+            "desktop_transport": "png-snapshots",
+        }
+    try:
+        response = await call_runner("GET", "/internal/health")
+        runner_status = response.json().get("status")
+    except HTTPException:
+        runner_status = "unavailable"
     return {
-        "status": "ok",
+        "status": "ok" if runner_status == "ok" else "degraded",
         "service": "RunEverything API",
-        "execution": "session-gateway" if runner_is_configured() else "not-configured",
+        "execution": "session-gateway" if runner_status == "ok" else "runner-unavailable",
         "desktop_transport": "png-snapshots",
     }
 
