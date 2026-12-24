@@ -1,3 +1,4 @@
+import io
 import sys
 import tarfile
 from pathlib import Path
@@ -29,7 +30,7 @@ class FakeContainer:
 
     def put_archive(self, path, data):
         assert path == "/tmp"
-        with tarfile.open(fileobj=data, mode="r:") as archive:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             member = archive.getmember("package.deb")
             assert member.size > 0
         self.archive_received = True
