@@ -14,11 +14,6 @@
   const executeDialog = $("#execute-dialog");
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
-  const progressPanel = $("#execution-progress");
-  const progressTrack = $("#execution-progress-track");
-  const progressFill = $("#execution-progress-fill");
-  const progressLabel = $("#execution-progress-label");
-  const progressValue = $("#execution-progress-value");
 
   const LOCAL_API = "http://127.0.0.1:8000";
 
@@ -34,21 +29,6 @@
   function setStatus(message, kind = "") {
     status.textContent = message;
     status.dataset.kind = kind;
-  }
-
-  function setUploadProgress(percent) {
-    const value = Math.max(1, Math.min(100, Math.round(percent)));
-    progressPanel.hidden = false;
-    progressLabel.textContent = "Subida del archivo";
-    progressValue.textContent = `${value}%`;
-    progressFill.style.width = `${value}%`;
-    progressTrack.setAttribute("aria-valuenow", String(value));
-  }
-
-  function hideUploadProgress() {
-    progressPanel.hidden = true;
-    progressFill.style.width = "1%";
-    progressTrack.setAttribute("aria-valuenow", "0");
   }
 
   function newClient() {
@@ -191,8 +171,7 @@
       client = newClient();
       const format = selectedFile.name.toLowerCase().endsWith(".exe") ? "exe" : "deb";
       setStatus("Uploading and verifying file…");
-      setUploadProgress(1);
-      uploadInfo = await client.upload(selectedFile, setUploadProgress);
+      uploadInfo = await client.upload(selectedFile);
       renderMetadata(uploadInfo.metadata);
       if (!uploadInfo.execution?.available) {
         throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
@@ -200,7 +179,6 @@
       setStatus(format === "exe" ? "Creating isolated Windows compatibility environment…" : "Creating isolated Linux environment…");
       const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
-      hideUploadProgress();
       packageCard.hidden = true;
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
