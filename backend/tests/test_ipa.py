@@ -224,15 +224,22 @@ def test_local_runtime_health_requires_shell_runtime_and_system_image(tmp_path, 
 
 def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
-    (tmp_path / "index.html").write_text("<!doctype html><title>SiLike local</title>", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<!doctype html><title>SiLike local</title><body></body>", encoding="utf-8")
 
-    response = TestClient(main.app).get("/ios-runtime/")
+    client = TestClient(main.app)
+    response = client.get("/ios-runtime/")
 
     assert response.status_code == 200
     assert response.headers["cross-origin-opener-policy"] == "same-origin"
     assert response.headers["cross-origin-embedder-policy"] == "require-corp"
     assert response.headers["cross-origin-resource-policy"] == "same-origin"
     assert "no-store" in response.headers["cache-control"]
+    assert '<script src="/ios-runtime-bridge.js"></script>' in response.text
+
+    bridge = client.get("/ios-runtime-bridge.js")
+    assert bridge.status_code == 200
+    assert "api/files/" in bridge.text
+    assert "history.replaceState" in bridge.text
 
 
 def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
