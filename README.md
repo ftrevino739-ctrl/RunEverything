@@ -1,23 +1,33 @@
 # RunEverything
 
-Run desktop and mobile application packages from a browser.
+Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. El primer entorno implementado es Linux para paquetes Debian `.deb`.
 
-The project is being built around isolated execution environments. The first target is Linux `.deb`, followed by Windows `.exe`, Android `.apk`, Apple `.ipa`, and macOS `.dmg` where compatible runtimes and platform licensing permit.
+## Estado real del proyecto
 
-## Current status
+- **Frontend:** selección y subida de paquetes, configuración del servidor API, inicio y detención de sesiones, listado y lanzamiento de aplicaciones, captura periódica PNG y entrada de ratón/teclado.
+- **API:** inspección de paquetes, tokens de subida de un solo uso, tokens de sesión, proxy privado al runner y limpieza de sesiones/archivos expirados.
+- **Runner:** instalación dentro de contenedores Docker desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas.
+- **Escritorio:** Xvfb 1280×800, Openbox, lanzamiento como usuario sin privilegios y controles de ratón/teclado.
+- **Transporte:** capturas PNG autenticadas cada ~1,2 segundos. No es todavía VNC/WebRTC y no ofrece la fluidez de un escritorio remoto de baja latencia.
+- **Formatos disponibles:** solo `.deb`. `.exe`, `.apk`, `.ipa` y `.dmg` todavía no están implementados.
 
-- Public GitHub repository and GitHub Pages frontend are deployed.
-- The backend accepts and inspects `.deb` uploads and issues one-time upload capabilities.
-- The private runner installs `.deb` files inside disposable, network-isolated Docker containers with CPU, memory and process limits.
-- Each session starts a virtual Xvfb/Openbox desktop; the runner can enumerate installed launchers, start them as an unprivileged user, capture PNG frames and accept bounded mouse/keyboard input.
-- The backend exposes session-scoped capability-token endpoints for session state, app launch, PNG screen capture, input and stop. Internal runner credentials stay server-side.
-- The first desktop transport is authenticated PNG snapshot polling, not a low-latency VNC/WebRTC stream. Frontend integration is still pending.
-- Account authentication, per-user quotas, upload rate limits and production deployment hardening are not complete. Do not deploy unrestricted public execution yet.
-- See [`docs/deb-runner-implementation.md`](docs/deb-runner-implementation.md) and [`docs/backend-api.md`](docs/backend-api.md) for current contracts and limits.
+## Inicio rápido en un host Linux con Docker
 
-## Development
+Consulta [la guía de despliegue](docs/self-hosting.md).
 
-Requirements: Python 3.11+, `dpkg-deb` (from `dpkg`), and a modern browser.
+```bash
+cp .env.example .env
+# Edita .env y genera dos secretos distintos con: openssl rand -hex 32
+docker compose --profile build-only build sandbox-image
+docker compose build runner api
+docker compose up -d runner api
+```
+
+El API queda enlazado a `127.0.0.1:8000`. Coloca un proxy TLS delante y configura el origen HTTPS exacto en `RUNEVERYTHING_ALLOWED_ORIGINS`. El runner y el socket Docker nunca se exponen al navegador.
+
+## Desarrollo local
+
+API sin runner:
 
 ```bash
 cd backend
@@ -27,8 +37,35 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Open `frontend/index.html` in a browser. Set `window.RUNEVERYTHING_API_URL` in `frontend/app.js` if the API is hosted somewhere other than `http://127.0.0.1:8000`.
+Pruebas de backend:
 
-## Security
+```bash
+pip install -r backend/requirements-dev.txt
+PYTHONPATH=backend pytest backend/tests
+```
 
-Never execute an uploaded package on the API host. Debian maintainer scripts can execute code during installation. Any future execution must happen in a fresh, disposable, resource-limited sandbox with no host mounts, no privileged mode, and networking disabled by default. See [`docs/architecture.md`](docs/architecture.md) and [`docs/deb-runner-implementation.md`](docs/deb-runner-implementation.md).
+Pruebas del cliente web:
+
+```bash
+node --check frontend/app.js
+node --check frontend/session-api.js
+node --test frontend/tests/*.test.cjs
+```
+
+## Seguridad y límites
+
+Los paquetes Debian pueden ejecutar scripts durante su instalación. Por eso nunca se instalan en el host del API: se ejecutan en un contenedor desechable con red deshabilitada, sin volúmenes del host, sin puertos publicados y con recursos limitados.
+
+El runner monta el socket Docker en el host; quien controle ese servicio puede obtener privilegios equivalentes a root en el host. Mantén el runner en la red privada, restringe el acceso al host y no publiques su puerto.
+
+Los tokens de capacidad no equivalen a cuentas de usuario. Aún faltan autenticación de usuarios, cuotas por persona, límites de abuso, facturación, cuotas de disco y endurecimiento para producción multiusuario. No abras el servicio a tráfico público sin esas medidas. Consulta [self-hosting y seguridad](docs/self-hosting.md), [contrato de API](docs/backend-api.md) y [arquitectura del runner](docs/deb-runner-implementation.md).
+
+## Roadmap de formatos
+
+1. Linux `.deb`: primera ruta funcional.
+2. Windows `.exe`: entorno Windows aislado/licenciado.
+3. Android `.apk`: emulador Android aislado.
+4. Apple `.ipa`: simulador/dispositivo compatible y restricciones de firma/licencia.
+5. macOS `.dmg`: entorno macOS compatible y restricciones de licencia de Apple.
+
+Cada formato requiere su propio runtime. No se ejecutan binarios de sistemas operativos distintos dentro del contenedor Debian.
