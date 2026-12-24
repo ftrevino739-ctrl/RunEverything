@@ -2,6 +2,15 @@
 
 ## Priority and current truth
 
+## Current progress
+
+**75% of the IPA integration pipeline is implemented.** This percentage covers intake, validation, the local isolated host, capability-based IPA transfer into SiLike's existing installer control, UI wiring and automated contract/security tests. It does **not** mean that arbitrary iOS apps are already executable.
+
+Completed: IPA upload/inspection, tokenized staging and cleanup, local SiLike asset host, COOP/COEP/CORP, runtime payload readiness checks, one-time same-origin transfer bridge, and frontend/backend CI tests.
+
+Remaining before claiming IPA execution: provide the local SiLike runtime/system-image payload, verify `crossOriginIsolated` in a real browser, boot the WASM guest, install and launch a known unencrypted test IPA, and validate canvas/input. Persistent guest sessions and guest Internet access are later milestones.
+
+
 IPA is the first new runtime target. APK is second and DMG is third. This document records the integration boundary and acceptance criteria; it does not claim IPA execution is implemented.
 
 Current RunEverything support remains `.deb` and `.exe`. The existing Docker runner is a Linux desktop/Wine runner. It is not an iOS runtime and must not be relabelled as one.
