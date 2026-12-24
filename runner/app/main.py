@@ -30,6 +30,7 @@ RUNNER_IMAGE = os.getenv("RUNNER_IMAGE", "runeverything-deb-runner:dev")
 MEMORY_LIMIT = os.getenv("RUNNER_MEMORY_LIMIT", "1g")
 CPU_LIMIT = float(os.getenv("RUNNER_CPU_LIMIT", "1.0"))
 PIDS_LIMIT = int(os.getenv("RUNNER_PIDS_LIMIT", "256"))
+MAX_ACTIVE_SESSIONS = max(1, int(os.getenv("RUNNER_MAX_ACTIVE_SESSIONS", "4")))
 
 app = FastAPI(title="RunEverything Private Runner", version="0.1.0")
 
@@ -201,6 +202,15 @@ async def create_session(
     session_id = uuid.uuid4().hex
     name = container_name(session_id)
     client = get_docker_client()
+    try:
+        active = client.containers.list(
+            filters={"label": ["app=runeverything", "runeverything.disposable=true"]},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not check active runner capacity") from exc
+    if len(active) >= MAX_ACTIVE_SESSIONS:
+        raise HTTPException(status_code=429, detail="Runner session capacity has been reached")
+
     container = None
     archive = None
     try:
