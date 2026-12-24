@@ -222,7 +222,7 @@ def test_launch_only_allows_an_installed_desktop_application(monkeypatch):
 
     response = client.post(
         "/internal/sessions/" + "a" * 32 + "/launch",
-        params={"application_id": "xterm"},
+        json={"application_id": "xterm"},
         headers={"Authorization": "Bearer test-secret"},
     )
 
