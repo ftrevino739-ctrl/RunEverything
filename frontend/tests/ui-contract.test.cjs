@@ -27,6 +27,7 @@ test("page exposes the complete Debian desktop session controls", () => {
 test("UI uses capability APIs and maps pointer input to the virtual desktop", () => {
   for (const expression of [
     "new RunEverythingSessionClient",
+    "/api/health",
     "client.upload(selectedFile)",
     "client.createSession(uploadInfo.id)",
     "client.applications()",
