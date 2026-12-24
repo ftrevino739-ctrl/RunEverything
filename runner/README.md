@@ -3,15 +3,21 @@
 This is a private service, not a public API. It must only be reachable from the
 backend over a private network and must have a strong `RUNNER_INTERNAL_TOKEN`.
 
-## Build and run
+## Build images
 
-Build the sandbox image:
+Build the sandbox image used for each uploaded package:
 
 ```sh
 docker build -t runeverything-deb-runner:dev -f runner/Dockerfile runner
 ```
 
-Run the runner service with access to the Docker daemon:
+Build the private runner API service:
+
+```sh
+docker build -t runeverything-runner-service:dev -f runner/service.Dockerfile runner
+```
+
+Run the API service with access to the Docker daemon:
 
 ```sh
 docker run --rm --name runeverything-runner \
