@@ -16,7 +16,7 @@ test("published page loads the capability client before the UI controller", () =
 test("page exposes the single-app desktop controls without a server form", () => {
   for (const id of [
     "connection-state", "file", "start-session", "stop-session",
-    "applications", "launch-app", "refresh-apps", "refresh-screen", "desktop-frame",
+    "applications", "launch-app", "refresh-apps", "refresh-screen", "desktop-frame", "welcome",
     "desktop-screen", "session-state",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
@@ -36,7 +36,8 @@ test("UI connects to local runtime and uses capability APIs", () => {
     "client.applications()",
     "client.launch(appSelect.value)",
     "client.screen()",
-    'client.input("click"',
+    'client.input("move"',
+    'client.input("button"',
     'client.input("text"',
     'client.input("key"',
     "client.stop()",
@@ -46,4 +47,7 @@ test("UI connects to local runtime and uses capability APIs", () => {
   }
   assert.match(app, /1280 \/ rect\.width/);
   assert.match(app, /800 \/ rect\.height/);
+  assert.match(html, /class="dock"/);
+  assert.match(app, /pointerdown/);
+  assert.match(app, /pointerup/);
 });
