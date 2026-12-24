@@ -24,8 +24,14 @@ try {
 }
 
 if (-not (Test-Path ".env")) {
-    $internalToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
-    $runnerToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $internalBytes = New-Object byte[] 32
+    $runnerBytes = New-Object byte[] 32
+    $rng.GetBytes($internalBytes)
+    $rng.GetBytes($runnerBytes)
+    $internalToken = [Convert]::ToBase64String($internalBytes).TrimEnd("=")
+    $runnerToken = [Convert]::ToBase64String($runnerBytes).TrimEnd("=")
+    $rng.Dispose()
     $envContent = @"
 RUNEVERYTHING_INTERNAL_TOKEN=$internalToken
 RUNEVERYTHING_RUNNER_TOKEN=$runnerToken
