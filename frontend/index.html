@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111111">
-  <meta name="description" content="RunEverything — ejecuta aplicaciones desde el navegador.">
+  <meta name="description" content="RunEverything — ejecuta aplicaciones Linux aisladas desde el navegador.">
   <title>RunEverything</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -16,12 +16,21 @@
     </header>
 
     <section class="workspace">
-      <div class="eyebrow">APLICACIONES EN EL NAVEGADOR</div>
-      <h1>¿Qué quieres ejecutar?</h1>
-      <p class="intro">Selecciona un paquete para comenzar.</p>
+      <div class="eyebrow">ENTORNO DE APLICACIONES</div>
+      <h1>Ejecuta aplicaciones en el navegador.</h1>
+      <p class="intro">Sube un paquete Debian y abre su escritorio Linux en una sesión aislada.</p>
 
-      <div class="formats" aria-label="Formatos compatibles planeados">
-        <span class="format active">DEB <small>En desarrollo</small></span>
+      <section class="server-panel" aria-labelledby="server-title">
+        <label id="server-title" for="api-url">Servidor de ejecución</label>
+        <div class="server-row">
+          <input id="api-url" type="url" placeholder="https://tu-servidor.example" autocomplete="url" spellcheck="false">
+          <button id="save-server" class="button secondary" type="button">Guardar</button>
+        </div>
+        <p class="hint">La web estática no ejecuta programas. Introduce la dirección HTTPS de tu API privada.</p>
+      </section>
+
+      <div class="formats" aria-label="Formatos planeados">
+        <span class="format active">DEB <small>Disponible</small></span>
         <span class="format">EXE</span>
         <span class="format">APK</span>
         <span class="format">IPA</span>
@@ -31,16 +40,43 @@
       <label class="dropzone" id="dropzone" for="file">
         <span class="upload-mark" aria-hidden="true">↑</span>
         <strong>Seleccionar archivo .deb</strong>
-        <span class="muted">También puedes arrastrarlo aquí</span>
+        <span class="muted">O arrástralo aquí · máximo 512 MB</span>
         <input id="file" type="file" accept=".deb,application/vnd.debian.binary-package">
       </label>
 
-      <p id="status" class="status" role="status">Límite de archivo: 512 MB.</p>
-      <section id="result" class="result" hidden aria-live="polite"></section>
+      <p id="status" class="status" role="status" aria-live="polite">Configura el servidor y selecciona un paquete .deb.</p>
+
+      <section id="package-card" class="panel" hidden aria-live="polite">
+        <div class="panel-heading">
+          <div><span class="eyebrow">PAQUETE SELECCIONADO</span><h2 id="package-name"></h2></div>
+          <span id="package-size" class="muted"></span>
+        </div>
+        <dl id="metadata" class="metadata"></dl>
+        <button id="start-session" class="button primary" type="button">Iniciar entorno Linux</button>
+      </section>
+
+      <section id="session" class="session panel" hidden aria-live="polite">
+        <div class="session-heading">
+          <div><span class="eyebrow">SESIÓN AISLADA</span><h2 id="session-title">Escritorio Linux</h2><p id="session-state" class="muted">Preparando entorno…</p></div>
+          <button id="stop-session" class="button danger" type="button">Detener sesión</button>
+        </div>
+        <div class="desktop-toolbar">
+          <label for="applications">Aplicación</label>
+          <select id="applications" disabled><option>Buscando aplicaciones…</option></select>
+          <button id="launch-app" class="button secondary" type="button" disabled>Abrir</button>
+          <button id="refresh-screen" class="button secondary" type="button" disabled>Actualizar pantalla</button>
+        </div>
+        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio Linux remoto. Haz clic para controlar el ratón y el teclado.">
+          <img id="desktop-screen" alt="Captura del escritorio Linux remoto" draggable="false">
+          <div id="desktop-placeholder" class="desktop-placeholder">El escritorio virtual aparecerá aquí.</div>
+        </div>
+        <p class="hint">Haz clic en el escritorio para enviar el ratón. Escribe para enviar texto. Teclas especiales disponibles: Enter, Escape, Tab, flechas y atajos básicos. La pantalla se actualiza periódicamente.</p>
+      </section>
     </section>
 
-    <footer><span>RunEverything</span><span>Linux · Windows · Android · Apple</span></footer>
+    <footer><span>RunEverything</span><span>Sesiones Linux aisladas · transporte PNG</span></footer>
   </main>
+  <script src="./session-api.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
