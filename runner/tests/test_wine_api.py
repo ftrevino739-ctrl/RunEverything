@@ -69,7 +69,7 @@ def make_client(monkeypatch, container):
 def test_exe_session_creates_networkless_container_and_private_wine_prefix(monkeypatch):
     container = FakeContainer()
     client, docker = make_client(monkeypatch, container)
-    monkeypatch.setattr(wine, "EXE_IMAGE", "runeverything-exe-runner:test")
+    monkeypatch.setenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:test")
 
     response = client.post(
         "/internal/sessions/exe",
