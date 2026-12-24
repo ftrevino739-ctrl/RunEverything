@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RunEverything</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><a class="wordmark" href="./">RunEverything</a><span class="version">DEB preview</span></header>
+    <section class="workspace">
+      <h1>Open an application</h1>
+      <p class="intro">Choose a Debian package to inspect.</p>
+      <label class="dropzone" id="dropzone" for="file">
+        <span class="upload-mark" aria-hidden="true">↑</span>
+        <strong>Choose a .deb file</strong>
+        <span class="muted">or drop it here · up to 512 MB</span>
+        <input id="file" type="file" accept=".deb,application/vnd.debian.binary-package">
+      </label>
+      <p id="status" class="status" role="status">No file selected.</p>
+      <section id="result" class="result" hidden aria-live="polite"></section>
+    </section>
+    <footer>RunEverything · Linux packages first</footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
