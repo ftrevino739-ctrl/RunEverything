@@ -16,11 +16,12 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = Path(os.environ.get("RUNEVERYTHING_UPLOAD_DIR", APP_DIR.parent / "uploads"))
+SILIKE_ASSETS_DIR = Path(os.environ.get("RUNEVERYTHING_SILIKE_ASSETS_DIR", "/opt/runeverything/silike"))
 MAX_UPLOAD_BYTES = int(os.environ.get("RUNEVERYTHING_MAX_UPLOAD_BYTES", 512 * 1024 * 1024))
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 FILE_ID = re.compile(r"^[a-f0-9]{32}$")
@@ -119,6 +120,61 @@ async def health() -> dict[str, str]:
         "desktop_transport": "png-snapshots",
     }
 
+
+
+def resolve_silike_asset(asset_path: str) -> Path:
+    """Resolve a local SiLike asset while preventing traversal and symlink escapes."""
+    root = SILIKE_ASSETS_DIR.resolve()
+    try:
+        candidate = (root / asset_path).resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="SiLike runtime asset not found") from exc
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="SiLike runtime asset not found")
+    return candidate
+
+
+def silike_asset_response(asset_path: str, *, document: bool = False) -> FileResponse:
+    path = resolve_silike_asset(asset_path)
+    headers = {
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    }
+    if document:
+        headers.update({
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp",
+        })
+    return FileResponse(path, headers=headers)
+
+
+@app.get("/api/ios/runtime/health")
+async def ios_runtime_health() -> dict[str, Any]:
+    required = ("index.html", "silike.js", "silike.css", "prepared.json")
+    missing = [name for name in required if not (SILIKE_ASSETS_DIR / name).is_file()]
+    if not (SILIKE_ASSETS_DIR / "runtime").is_dir():
+        missing.append("runtime/")
+    if not (SILIKE_ASSETS_DIR / "root-image").is_dir():
+        missing.append("root-image/")
+    available = not missing
+    return {
+        "runtime": "silike",
+        "available": available,
+        "status": "ready" if available else "assets-missing",
+        "missing": missing,
+        "launch_url": "/ios-runtime/" if available else None,
+    }
+
+
+@app.get("/ios-runtime/", include_in_schema=False)
+async def ios_runtime_index() -> FileResponse:
+    return silike_asset_response("index.html", document=True)
+
+
+@app.get("/ios-runtime/{asset_path:path}", include_in_schema=False)
+async def ios_runtime_asset(asset_path: str) -> FileResponse:
+    return silike_asset_response(asset_path)
 
 def parse_deb_metadata(output: str) -> dict[str, str]:
     """Parse dpkg-deb control output without evaluating package content."""
