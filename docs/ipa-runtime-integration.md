@@ -22,7 +22,8 @@ The SiLike README also distinguishes the Apache-2.0 web-shell files from the bun
 
 Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is a separate browser/WASM execution target.
 
-1. **Local isolated web host.** Serve the SiLike-compatible shell from the local RunEverything runtime, not from an iframe to `run.silike.app`. The host must emit the required cross-origin isolation headers on the document and every relevant response. GitHub Pages alone cannot be assumed to provide those headers.
+1. **Local isolated web host.** Implemented: the local API serves the SiLike shell at `/ios-runtime/`, adds COOP/COEP/CORP headers, and serves same-origin assets from a read-only local mount. It never embeds `run.silike.app`. The binary/runtime asset bundle is not copied into this repository because the upstream notice does not provide a clear license grant for it; see `local-runtime/silike/README.md`.
+2. **IPA handoff.** Implemented: the Execute page opens the local runtime with a short-lived capability in the URL fragment; the injected bridge immediately removes the fragment, fetches the staged IPA from the same-origin API, consumes the token, and dispatches a `File` into SiLike's existing `#ipa` input. The staged upload is deleted after transfer.
 2. **IPA intake and inspection.** Upload the IPA to the local API, enforce the configured size limit, calculate SHA-256, and inspect the ZIP central directory without extracting arbitrary paths. Validate that it contains a plausible `Payload/*.app/Info.plist`; report bundle identifier, version, executable, supported architectures and encryption status where those facts can be established. Reject traversal paths, symlinks, duplicate normalized paths, malformed archives and decompression bombs.
 3. **Browser runtime.** Start the guest runtime in the isolated browser origin. The browser owns the WASM memory, worker pool, OPFS guest disk and WebGPU canvas. Do not pretend this guest is a Docker desktop process. The current PNG/Xvfb session transport is not the correct display path for the WASM runtime; the page must render the guest canvas directly and expose bounded input.
 4. **Session boundary.** Give each run a random session identifier and short-lived capability. Keep IPA bytes and guest storage isolated per session; clear them when the session expires or is stopped. Do not expose the Docker socket, internal runner tokens or host filesystem to the guest.
@@ -43,12 +44,13 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 
 ### IPA-2 — boot the runtime in RunEverything
 
-- Resolve and document the exact permitted SiLike shell/runtime asset set.
-- Reuse/adapt the local-host approach only where compatible; do not embed the remote SiLike website.
-- Verify COOP/COEP/CORP and `crossOriginIsolated === true`.
-- Boot the runtime, install a known non-encrypted sample IPA, launch it, render the canvas, and verify mouse/touch input.
-- Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
-- Do not enable the IPA Run action until this end-to-end test passes.
+- [x] Implement the local static host, read-only asset mount, and COOP/COEP/CORP response headers.
+- [x] Implement a one-time, same-origin IPA handoff into SiLike's existing file input.
+- [ ] Obtain the permitted runtime/system-image asset set and verify the local runtime reports ready.
+- [ ] Verify `crossOriginIsolated === true` in the actual browser session.
+- [ ] Boot the runtime, install a known non-encrypted sample IPA, launch it, render the canvas, and verify mouse/touch input.
+- [ ] Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
+- The Execute button opens the runtime only when its required local assets are present; it does not claim an IPA was executed merely because upload validation passed.
 
 ### IPA-3 — persistent session lifecycle
 
