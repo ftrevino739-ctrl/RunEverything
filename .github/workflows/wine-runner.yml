@@ -7,6 +7,7 @@ on:
       - "runner/wine.Dockerfile"
       - "runner/app/wine.py"
       - "runner/app/main.py"
+      - "runner/tests/**"
       - "backend/**"
       - "frontend/**"
       - "scripts/e2e_wine_smoke.sh"
