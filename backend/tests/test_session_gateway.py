@@ -133,3 +133,62 @@ def test_public_session_stop_revokes_capability_token(tmp_path, monkeypatch):
 
     assert response.status_code == 200
     assert not token_path.exists()
+
+
+
+def test_public_application_list_and_launch_use_session_capability(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    session_id = "7" * 32
+    token = "session-capability-token-123456789012345"
+    main.store_token_digest(tmp_path / f"{session_id}.session-token", token)
+    calls = []
+
+    async def fake_call_runner(method, path, json_data=None):
+        calls.append((method, path, json_data))
+        if path.endswith("/applications"):
+            return SimpleNamespace(json=lambda: {
+                "id": session_id,
+                "applications": [{"id": "xterm", "name": "Terminal"}],
+            })
+        return SimpleNamespace(json=lambda: {
+            "id": session_id,
+            "application_id": "xterm",
+            "status": "launching",
+        })
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
+    client = TestClient(main.app)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    applications = client.get(
+        f"/api/sessions/{session_id}/applications",
+        headers=headers,
+    )
+    launch = client.post(
+        f"/api/sessions/{session_id}/launch",
+        headers=headers,
+        json={"application_id": "xterm"},
+    )
+
+    assert applications.status_code == 200
+    assert applications.json()["applications"] == [
+        {"id": "xterm", "name": "Terminal"}
+    ]
+    assert launch.status_code == 200
+    assert launch.json()["status"] == "launching"
+    assert calls == [
+        ("GET", f"/internal/sessions/{session_id}/applications", None),
+        ("POST", f"/internal/sessions/{session_id}/launch", {"application_id": "xterm"}),
+    ]
+
+
+def test_health_reports_configured_session_gateway(monkeypatch):
+    monkeypatch.setenv("RUNEVERYTHING_INTERNAL_TOKEN", "api-internal")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_URL", "http://runner.internal:8000")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_TOKEN", "runner-internal")
+
+    response = TestClient(main.app).get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["execution"] == "session-gateway"
+    assert response.json()["desktop_transport"] == "png-snapshots"
