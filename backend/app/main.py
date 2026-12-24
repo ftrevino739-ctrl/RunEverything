@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import plistlib
 import hmac
 import os
@@ -154,10 +155,55 @@ def silike_asset_response(asset_path: str, *, document: bool = False) -> FileRes
 async def ios_runtime_health() -> dict[str, Any]:
     required = ("index.html", "silike.js", "silike.css", "prepared.json")
     missing = [name for name in required if not (SILIKE_ASSETS_DIR / name).is_file()]
-    if not (SILIKE_ASSETS_DIR / "runtime").is_dir():
-        missing.append("runtime/")
-    if not (SILIKE_ASSETS_DIR / "root-image").is_dir():
-        missing.append("root-image/")
+    prepared: dict[str, Any] = {}
+    try:
+        prepared = json.loads((SILIKE_ASSETS_DIR / "prepared.json").read_text(encoding="utf-8"))
+        if not isinstance(prepared, dict):
+            raise ValueError("prepared.json must be an object")
+    except (OSError, UnicodeError, ValueError, TypeError):
+        missing.append("prepared.json (valid runtime manifest)")
+
+    runtime = prepared.get("runtime", {}) if prepared else {}
+    runtime_id = runtime.get("id") if isinstance(runtime, dict) else None
+    runtime_base = runtime.get("base") if isinstance(runtime, dict) else None
+    if not isinstance(runtime_id, str) or not re.fullmatch(r"[a-f0-9]{64}", runtime_id):
+        missing.append("runtime id in prepared.json")
+    elif runtime_base != f"./runtime/{runtime_id}/":
+        missing.append("runtime base in prepared.json")
+    else:
+        runtime_files = (
+            "silike-runtime.js", "silike-runtime.wasm",
+            "silike-shaders.js", "silike-shaders.wasm",
+            "neo_wgsl.wasm", "bundle_fetch.js", "image_fetch.js",
+        )
+        for name in runtime_files:
+            if not (SILIKE_ASSETS_DIR / "runtime" / runtime_id / name).is_file():
+                missing.append(f"runtime/{runtime_id}/{name}")
+
+    root = prepared.get("root", {}) if prepared else {}
+    root_url = root.get("url") if isinstance(root, dict) else None
+    if not isinstance(root_url, str) or not re.fullmatch(
+        r"\\./root-image/[a-f0-9]{64}\\.parts\\.json", root_url
+    ):
+        missing.append("root image manifest reference in prepared.json")
+    else:
+        manifest_path = SILIKE_ASSETS_DIR / root_url[2:]
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            parts = manifest.get("parts", []) if isinstance(manifest, dict) else []
+            if not isinstance(parts, list) or not parts or len(parts) > 128:
+                raise ValueError("invalid root image parts list")
+            for part in parts:
+                encoded_hash = part.get("encodedSha256") if isinstance(part, dict) else None
+                if not isinstance(encoded_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", encoded_hash):
+                    missing.append("root image part manifest entry")
+                    continue
+                part_name = f"{encoded_hash}.part.gz"
+                if not (SILIKE_ASSETS_DIR / "root-image" / part_name).is_file():
+                    missing.append(f"root-image/{part_name}")
+        except (OSError, UnicodeError, ValueError, TypeError):
+            missing.append("root image parts manifest or payload")
+
     available = not missing
     return {
         "runtime": "silike",
