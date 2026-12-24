@@ -198,7 +198,11 @@
         packageCard.hidden = false;
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
-        setStatus("IPA validated and stored locally. The SiLike runtime is not integrated yet, so this file cannot be launched.", "success");
+        const runtime = await client.iosRuntimeHealth();
+        const runtimeMessage = runtime.available
+          ? "Local SiLike assets are present; browser launch and session controls are still being integrated."
+          : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}. The app cannot be launched yet.`;
+        setStatus(runtimeMessage, "success");
         return;
       }
       $("#start-session").textContent = "Start";
