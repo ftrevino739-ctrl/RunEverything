@@ -13,6 +13,7 @@ import re
 import tarfile
 import tempfile
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,46 @@ async def create_session(
         if archive is not None:
             archive.close()
         await file.close()
+
+
+@app.post("/internal/maintenance/cleanup")
+def cleanup_expired_sessions(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Remove disposable sessions older than the configured TTL."""
+    authenticate(authorization)
+    ttl_seconds = max(60, int(os.getenv("RUNNER_SESSION_TTL_SECONDS", "3600")))
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)
+    client = get_docker_client()
+    removed: list[str] = []
+    failures = 0
+    try:
+        containers = client.containers.list(
+            all=True,
+            filters={"label": ["app=runeverything", "runeverything.disposable=true"]},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not enumerate runner sessions") from exc
+
+    for container in containers:
+        try:
+            container.reload()
+            labels = (container.attrs.get("Config") or {}).get("Labels") or {}
+            session_id = labels.get("runeverything.session", "")
+            if not SESSION_ID.fullmatch(session_id):
+                continue
+            created = container.attrs.get("Created")
+            if not created:
+                continue
+            created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            if created_at < cutoff:
+                container.remove(force=True, v=True)
+                removed.append(session_id)
+        except Exception:
+            failures += 1
+    return {"removed": removed, "count": len(removed), "failures": failures, "ttl_seconds": ttl_seconds}
 
 
 @app.get("/internal/sessions/{session_id}")
