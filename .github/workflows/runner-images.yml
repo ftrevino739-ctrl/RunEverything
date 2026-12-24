@@ -28,5 +28,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build isolated Debian sandbox image
         run: docker build --pull -t runeverything-deb-runner:ci -f runner/Dockerfile runner
+      - name: Smoke-test isolated virtual desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=runeverything-desktop-smoke
+          cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --rm --name "$name" --network none runeverything-deb-runner:ci
+          docker exec --user 0:0 "$name" /bin/sh -lc '
+            set -eu
+            mkdir -p /tmp/runtime-app
+            chown 10001:10001 /tmp/runtime-app
+            chmod 700 /tmp/runtime-app
+            Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -noreset >/tmp/xvfb.log 2>&1 &
+            for attempt in $(seq 1 40); do
+              if xdpyinfo -display :99 >/dev/null 2>&1; then break; fi
+              sleep 0.25
+            done
+            xdpyinfo -display :99 >/dev/null
+            dbus-daemon --session --fork --address=unix:path=/tmp/runeverything-dbus >/tmp/dbus.log 2>&1 || true
+            runuser -u appuser -- env DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/runtime-app DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/runeverything-dbus openbox >/tmp/openbox.log 2>&1 &
+          '
+          docker exec -d --user 10001:10001 -e DISPLAY=:99 "$name" xterm -geometry 80x24+20+20
+          sleep 2
+          docker exec --user 0:0 "$name" import -display :99 -window root /tmp/runeverything-smoke.png
+          docker exec --user 0:0 "$name" test -s /tmp/runeverything-smoke.png
       - name: Build private runner API image
         run: docker build --pull -t runeverything-runner-service:ci -f runner/service.Dockerfile runner
