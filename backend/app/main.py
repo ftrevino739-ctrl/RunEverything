@@ -549,7 +549,7 @@ async def public_input(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     authenticate_session(session_id, authorization)
-    if input_type not in {"click", "text", "key"}:
+    if input_type not in {"click", "move", "button", "text", "key"}:
         raise HTTPException(status_code=404, detail="Unknown input type")
     response = await call_runner(
         "POST",
