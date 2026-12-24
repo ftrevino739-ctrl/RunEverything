@@ -14,7 +14,7 @@
   class RunEverythingSessionClient {
     constructor(options = {}) {
       const configured = options.baseUrl ?? root.RUNEVERYTHING_API_URL ?? "";
-      this.baseUrl = String(configured).replace(/\\/+$/, "");
+      this.baseUrl = String(configured).replace(/\/+$/, "");
       if (!this.baseUrl) {
         throw new RunEverythingApiError("Configura RUNEVERYTHING_API_URL para conectar el servidor.");
       }
