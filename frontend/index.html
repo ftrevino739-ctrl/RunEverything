@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111111">
-  <meta name="description" content="RunEverything — ejecuta aplicaciones Linux aisladas desde el navegador.">
+  <meta name="description" content="RunEverything — ejecuta aplicaciones aisladas desde el navegador.">
   <title>RunEverything</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -30,9 +30,9 @@
         <p class="hint">Los .exe se ejecutan mediante Wine; no es Windows nativo y algunas aplicaciones no son compatibles. La web estática no ejecuta programas. Introduce la dirección HTTPS de tu API privada.</p>
       </section>
 
-      <div class="formats" aria-label="Formatos planeados">
+      <div class="formats" aria-label="Formatos disponibles y planeados">
         <span class="format active">DEB <small>Disponible</small></span>
-        <span class="format">EXE</span>
+        <span class="format active">EXE <small>Wine</small></span>
         <span class="format">APK</span>
         <span class="format">IPA</span>
         <span class="format">DMG</span>
@@ -45,7 +45,7 @@
         <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
       </label>
 
-      <p id="status" class="status" role="status" aria-live="polite">Configura el servidor y selecciona un paquete .deb.</p>
+      <p id="status" class="status" role="status" aria-live="polite">Configura el servidor y selecciona un archivo .deb o .exe.</p>
 
       <section id="package-card" class="panel" hidden aria-live="polite">
         <div class="panel-heading">
