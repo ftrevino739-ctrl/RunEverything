@@ -27,6 +27,7 @@ Session endpoints:
 - `GET /api/sessions/{id}/screen`: no-store PNG screenshot for the virtual desktop.
 - `POST /api/sessions/{id}/input/click`, `/input/text`, `/input/key`: bounded mouse and allowlisted keyboard input.
 - `DELETE /api/sessions/{id}`: stop the container and revoke its session token.
+- `POST /internal/maintenance/cleanup`: authenticated scheduler endpoint; delegates TTL cleanup to the runner, removes the corresponding session-token digests, and deletes abandoned uploads older than `RUNEVERYTHING_UPLOAD_TTL_SECONDS` (default 3600 seconds).
 
 ## Limits before public deployment
 
