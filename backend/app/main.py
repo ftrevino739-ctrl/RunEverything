@@ -47,6 +47,43 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 
+class LocalNetworkAccessMiddleware:
+    """Allow the trusted Pages origin to call the user's loopback runtime in Chromium."""
+
+    def __init__(self, app, allowed_origins: list[str]):
+        self.app = app
+        self.allowed_origins = set(allowed_origins)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        origin = request_headers.get(b"origin", b"").decode("latin1")
+        asks_for_private_network = request_headers.get(
+            b"access-control-request-private-network", b""
+        ).lower() == b"true"
+
+        async def send_with_private_network_permission(message):
+            if (
+                asks_for_private_network
+                and origin in self.allowed_origins
+                and message.get("type") == "http.response.start"
+            ):
+                headers = list(message.get("headers", []))
+                headers.append((b"access-control-allow-private-network", b"true"))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_private_network_permission)
+
+
+app.add_middleware(
+    LocalNetworkAccessMiddleware,
+    allowed_origins=allowed_origins,
+)
+
 
 def runner_is_configured() -> bool:
     return all(
