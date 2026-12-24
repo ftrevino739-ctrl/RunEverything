@@ -242,6 +242,9 @@ async def create_session(
         container.start()
         if not container.put_archive("/root", archive):
             raise RuntimeError("Could not transfer package into isolated container")
+        staged = container.exec_run(["test", "-s", "/root/package.deb"], user="0:0")
+        if staged.exit_code != 0:
+            raise RuntimeError("Docker archive transfer did not stage /root/package.deb")
         result = container.exec_run(["dpkg", "-i", "/root/package.deb"], demux=True)
         if result.exit_code != 0:
             output = result.output or b""
