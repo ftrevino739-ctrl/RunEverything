@@ -245,3 +245,33 @@ def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypat
 
     with pytest.raises(HTTPException, match="not found"):
         main.resolve_silike_asset("leak.txt")
+
+
+def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    client = TestClient(main.app)
+    upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("transfer.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert upload.status_code == 200
+    data = upload.json()
+    package = tmp_path / f'{data["id"]}.ipa'
+    token = tmp_path / f'{data["id"]}.upload-token'
+    assert package.exists() and token.exists()
+
+    response = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+
+    assert response.status_code == 200
+    assert response.content == make_ipa_bytes()
+    assert not package.exists()
+    assert not token.exists()
+    replay = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+    assert replay.status_code == 404
