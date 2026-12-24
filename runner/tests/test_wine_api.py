@@ -10,7 +10,7 @@ RUNNER_DIR = Path(__file__).resolve().parents[1]
 if str(RUNNER_DIR) not in sys.path:
     sys.path.insert(0, str(RUNNER_DIR))
 
-from app import main
+from app import main, wine
 
 
 class FakeContainer:
@@ -69,7 +69,7 @@ def make_client(monkeypatch, container):
 def test_exe_session_creates_networkless_container_and_private_wine_prefix(monkeypatch):
     container = FakeContainer()
     client, docker = make_client(monkeypatch, container)
-    monkeypatch.setenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:test")
+    monkeypatch.setattr(wine, "EXE_IMAGE", "runeverything-exe-runner:test")
 
     response = client.post(
         "/internal/sessions/exe",
