@@ -41,14 +41,19 @@
       const response = await fetch(`${LOCAL_API}/api/health`, { cache: "no-store" });
       if (!response.ok) throw new Error("API no disponible");
       const health = await response.json();
-      if (health.execution !== "session-gateway" || health.status !== "ok") throw new Error("Runner no disponible");
+      const runnerReady = health.execution === "session-gateway" && health.status === "ok";
       indicator.dataset.state = "online";
-      indicator.querySelector("span").textContent = "Equipo conectado";
-      setStatus("Ready. Open Execute to choose an application package.", "success");
-      runFileButton.disabled = false;
+      indicator.dataset.runner = runnerReady ? "ready" : "offline";
+      indicator.querySelector("span").textContent = runnerReady ? "Equipo conectado" : "API local conectada";
+      setStatus(runnerReady
+        ? "Ready. Open Execute to choose an application package."
+        : "API connected. IPA archive validation is available; app execution runtime is still being integrated.",
+        runnerReady ? "success" : "info");
       fileInput.disabled = false;
+      runFileButton.disabled = !["ipa"].includes(fileTypeSelect.value) && !runnerReady;
     } catch (_) {
       indicator.dataset.state = "offline";
+      indicator.dataset.runner = "offline";
       indicator.querySelector("span").textContent = "Motor local desconectado";
       setStatus("Start the local RunEverything runtime to execute files.", "error");
       fileInput.disabled = true;
@@ -70,13 +75,17 @@
   });
   fileTypeSelect.addEventListener("change", () => {
     const type = fileTypeSelect.value;
-    const supported = ["deb", "exe"].includes(type);
-    const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "APK support is coming soon", ipa: "IPA support is planned through SiLike", dmg: "DMG support is coming soon" };
+    const uploadable = ["deb", "exe", "ipa"].includes(type);
+    const executable = ["deb", "exe"].includes(type);
+    const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "APK support is coming soon", ipa: "Choose an .ipa file for validation", dmg: "DMG support is coming soon" };
     $("#file-picker-title").textContent = labels[type];
-    $("#file-picker-caption").textContent = supported ? "or drag and drop it here · up to 512 MB" : "This format is not executable in the current build yet.";
+    $("#file-picker-caption").textContent = uploadable
+      ? (type === "ipa" ? "The IPA will be safely inspected; launching is not available yet." : "or drag and drop it here · up to 512 MB")
+      : "This format is not available in the current build yet.";
     fileInput.accept = supported ? `.${type}` : `.${type}`;
     fileInput.value = "";
-    runFileButton.disabled = !supported || $("#connection-state").dataset.state !== "online";
+    runFileButton.disabled = !uploadable || $("#connection-state").dataset.state !== "online"
+      || (executable && $("#connection-state").dataset.runner !== "ready");
   });
 
   fileInput.addEventListener("change", () => {
@@ -84,7 +93,10 @@
     if (!file) return;
     $("#file-picker-title").textContent = file.name;
     $("#file-picker-caption").textContent = formatBytes(file.size);
-    runFileButton.disabled = $("#connection-state").dataset.state !== "online" || !["deb", "exe"].includes(fileTypeSelect.value);
+    const format = fileTypeSelect.value;
+    runFileButton.disabled = $("#connection-state").dataset.state !== "online"
+      || !["deb", "exe", "ipa"].includes(format)
+      || (["deb", "exe"].includes(format) && $("#connection-state").dataset.runner !== "ready");
   });
 
   for (const eventName of ["dragenter", "dragover"]) {
@@ -109,8 +121,10 @@
   });
 
   function selectFile(file) {
-    if (!/\.(deb|exe)$/i.test(file.name)) {
-      setStatus("Selecciona un archivo .deb o .exe.", "error");
+    const expectedExtension = fileTypeSelect.value;
+    if (!new RegExp("\\." + expectedExtension + "$", "i").test(file.name)
+      || !["deb", "exe", "ipa"].includes(expectedExtension)) {
+      setStatus("Selecciona un archivo que coincida con el formato elegido.", "error");
       return;
     }
     if (file.size === 0 || file.size > 512 * 1024 * 1024) {
@@ -169,10 +183,18 @@
     $("#start-session").disabled = true;
     try {
       client = newClient();
-      const format = selectedFile.name.toLowerCase().endsWith(".exe") ? "exe" : "deb";
+      const format = fileTypeSelect.value;
       setStatus("Uploading and verifying file…");
-      uploadInfo = await client.upload(selectedFile);
+      uploadInfo = await client.upload(selectedFile, format);
       renderMetadata(uploadInfo.metadata);
+      if (format === "ipa") {
+        packageCard.hidden = false;
+        $("#start-session").textContent = "iOS runtime in development";
+        $("#start-session").disabled = true;
+        setStatus("IPA validated and stored locally. The SiLike runtime is not integrated yet, so this file cannot be launched.", "success");
+        return;
+      }
+      $("#start-session").textContent = "Start";
       if (!uploadInfo.execution?.available) {
         throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
       }
