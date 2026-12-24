@@ -158,3 +158,26 @@ test("client rejects unsupported upload formats before making a request", async 
     (error) => error.name === "RunEverythingApiError",
   );
 });
+
+
+test("client checks local SiLike runtime readiness without a session token", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "http://127.0.0.1:8000",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({
+        runtime: "silike",
+        available: false,
+        status: "assets-missing",
+        missing: ["runtime/", "root-image/"],
+      });
+    },
+  });
+
+  const health = await client.iosRuntimeHealth();
+  assert.equal(health.available, false);
+  assert.deepEqual(health.missing, ["runtime/", "root-image/"]);
+  assert.equal(calls[0].url, "http://127.0.0.1:8000/api/ios/runtime/health");
+  assert.equal(calls[0].options.headers.get("Authorization"), null);
+});
