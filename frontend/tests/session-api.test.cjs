@@ -117,3 +117,44 @@ test("client rejects unauthenticated desktop actions and unsupported input kinds
     (error) => error.name === "RunEverythingApiError",
   );
 });
+
+
+test("client routes IPA uploads to the IPA inspection endpoint without creating a session", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({
+        id: "b".repeat(32),
+        upload_token: "ipa-upload-token-12345678901234567890",
+        format: "ipa",
+        execution: { available: false, mode: "validated-upload" },
+        metadata: { "Bundle Identifier": "com.example.sample" },
+      });
+    },
+  });
+  const ipa = new File(["ipa archive"], "sample.ipa", { type: "application/octet-stream" });
+  const result = await client.upload(ipa, "ipa");
+
+  assert.equal(result.format, "ipa");
+  assert.equal(result.metadata["Bundle Identifier"], "com.example.sample");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.example.test/api/files/ipa");
+  assert.equal(calls[0].options.method, "POST");
+  assert.ok(calls[0].options.body instanceof FormData);
+  assert.equal(client.uploadToken, "ipa-upload-token-12345678901234567890");
+  assert.equal(client.sessionId, null);
+});
+
+test("client rejects unsupported upload formats before making a request", async () => {
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async () => { throw new Error("fetch should not be called"); },
+  });
+  const ipa = new File(["ipa archive"], "sample.ipa", { type: "application/octet-stream" });
+  await assert.rejects(
+    () => client.upload(ipa, "dmg"),
+    (error) => error.name === "RunEverythingApiError",
+  );
+});
