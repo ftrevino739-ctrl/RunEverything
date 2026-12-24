@@ -3,71 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101010">
-  <meta name="description" content="RunEverything — ejecuta aplicaciones aisladas desde el navegador.">
-  <title>RunEverything · Probar archivos</title>
+  <meta name="theme-color" content="#090a0c">
+  <meta name="description" content="RunEverything — un escritorio virtual para probar aplicaciones aisladas.">
+  <title>RunEverything · Desktop</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <noscript><p class="noscript">RunEverything necesita JavaScript activado para controlar las sesiones.</p></noscript>
-  <main class="shell">
+  <noscript><p class="noscript">RunEverything necesita JavaScript activado.</p></noscript>
+  <main class="app-shell">
     <header class="topbar">
-      <a class="wordmark" href="./"><span class="brand-mark">R</span><span>RunEverything</span></a>
-      <div class="topbar-right"><span id="connection-state" class="connection-state" data-state="checking"><i></i><span>Comprobando equipo…</span></span><a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">GitHub ↗</a></div>
+      <a class="wordmark" href="./"><span class="brand-mark">R</span><span>RunEverything</span><span class="edition">DESKTOP</span></a>
+      <div class="topbar-right">
+        <span id="connection-state" class="connection-state" data-state="checking"><i></i><span>Comprobando equipo…</span></span>
+        <a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">SOURCE ↗</a>
+      </div>
     </header>
 
     <section class="workspace">
-      <div class="eyebrow">TU ESCRITORIO DE PRUEBAS</div>
-      <h1>Un archivo. Una aplicación. Tu escritorio.</h1>
-      <p class="intro">Suelta un .deb y RunEverything instalará y abrirá su aplicación en el escritorio aislado; también admite .exe con Wine.</p>
-
-      <div class="formats" aria-label="Formatos disponibles y planeados">
-        <span class="format active">DEB <small>Disponible</small></span>
-        <span class="format active">EXE <small>Wine</small></span>
-        <span class="format">APK</span>
-        <span class="format">IPA</span>
-        <span class="format">DMG</span>
-      </div>
-
-      <label class="dropzone" id="dropzone" for="file">
-        <span class="upload-mark" aria-hidden="true">↑</span>
-        <strong>Arrastra aquí tu archivo .deb o .exe</strong>
-        <span class="muted">o haz clic para buscar en tu equipo · máximo 512 MB</span>
-        <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
-      </label>
-
-      <p id="status" class="status" role="status" aria-live="polite">Conecta el motor gratuito de tu equipo y selecciona un archivo.</p>
-
-      <section id="package-card" class="panel" hidden aria-live="polite">
-        <div class="panel-heading">
-          <div><span class="eyebrow">PAQUETE SELECCIONADO</span><h2 id="package-name"></h2></div>
-          <span id="package-size" class="muted"></span>
+      <section id="welcome" class="welcome">
+        <div class="welcome-card">
+          <div class="eyebrow">VIRTUAL APP LAB / 01</div>
+          <h1>Tu escritorio.<br><em>Tus aplicaciones.</em></h1>
+          <p class="intro">Prueba aplicaciones en un entorno aislado, directamente desde este escritorio.</p>
+          <div class="formats" aria-label="Formatos disponibles">
+            <span class="format active">DEB <small>READY</small></span>
+            <span class="format active">EXE <small>WINE</small></span>
+            <span class="format future">APK <small>NEXT</small></span>
+            <span class="format future">IPA</span>
+            <span class="format future">DMG</span>
+          </div>
+          <label class="dropzone" id="dropzone" for="file">
+            <span class="upload-mark">[ + ]</span>
+            <strong>Arrastra un archivo aquí</strong>
+            <span class="muted">.deb o .exe · máximo 512 MB</span>
+            <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
+          </label>
+          <p id="status" class="status" role="status" aria-live="polite">Conectando con el motor local…</p>
         </div>
-        <dl id="metadata" class="metadata"></dl>
-        <button id="start-session" class="button primary" type="button">Probar aplicación</button>
       </section>
 
-      <section id="session" class="session panel" hidden aria-live="polite">
-        <div class="session-heading">
-          <div><span class="eyebrow">TU ESCRITORIO</span><h2 id="session-title">Aplicación en ejecución</h2><p id="session-state" class="muted">Preparando entorno…</p></div>
-          <button id="stop-session" class="button danger" type="button">Detener sesión</button>
+      <section id="package-card" class="package-card" hidden aria-live="polite">
+        <div class="package-title"><span class="eyebrow">PACKAGE QUEUED</span><h2 id="package-name"></h2><span id="package-size" class="muted"></span></div>
+        <dl id="metadata" class="metadata"></dl>
+        <button id="start-session" class="button primary" type="button">Iniciar entorno</button>
+      </section>
+
+      <section id="session" class="session" hidden aria-live="polite">
+        <div class="sessionbar">
+          <div class="session-ident"><span class="live-dot"></span><div><strong id="session-title">Aplicación en ejecución</strong><small id="session-state">Preparando entorno…</small></div></div>
+          <div class="session-actions">
+            <select id="applications" aria-label="Aplicación" disabled><option>Buscando aplicaciones…</option></select>
+            <button id="refresh-apps" class="button" type="button" disabled>APPS</button>
+            <button id="launch-app" class="button" type="button" disabled>OPEN</button>
+            <button id="refresh-screen" class="button" type="button" disabled>SYNC</button>
+            <button id="stop-session" class="button danger" type="button">STOP</button>
+          </div>
         </div>
-        <div class="desktop-toolbar">
-          <label for="applications">Aplicación</label>
-          <select id="applications" disabled><option>Buscando aplicaciones…</option></select>
-          <button id="refresh-apps" class="button secondary" type="button" disabled>Actualizar lista</button>
-          <button id="launch-app" class="button secondary" type="button" disabled>Abrir</button>
-          <button id="refresh-screen" class="button secondary" type="button" disabled>Actualizar pantalla</button>
+        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio remoto. Haz clic y arrastra para controlar el ratón; escribe para usar el teclado.">
+          <img id="desktop-screen" alt="Escritorio virtual" draggable="false">
+          <div id="desktop-placeholder" class="desktop-placeholder"><span>[ RUNEVERYTHING ]</span><small>Iniciando entorno gráfico…</small></div>
         </div>
-        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio remoto aislado. Haz clic para controlar el ratón y el teclado.">
-          <img id="desktop-screen" alt="Captura del escritorio remoto" draggable="false">
-          <div id="desktop-placeholder" class="desktop-placeholder">El escritorio virtual aparecerá aquí.</div>
-        </div>
-        <p class="hint">Haz clic en el escritorio para enviar el ratón. Escribe para enviar texto. Teclas especiales disponibles: Enter, Escape, Tab, flechas y atajos básicos. La pantalla se actualiza periódicamente.</p>
+        <div class="desktop-hint">MOUSE: CLICK / DRAG &nbsp; · &nbsp; KEYBOARD: TYPE &nbsp; · &nbsp; ESC: BROWSER FOCUS</div>
       </section>
     </section>
 
-    <footer><span>RunEverything · laboratorio de aplicaciones</span><span>Gratis · código abierto · ejecución aislada</span></footer>
+    <nav class="dock" aria-label="Barra ASCII de herramientas">
+      <span class="dock-brand">[ R ]</span>
+      <span class="dock-item">[ FILE ]</span>
+      <span class="dock-item">[ DESKTOP ]</span>
+      <span class="dock-item">[ INPUT ]</span>
+      <span class="dock-spacer"></span>
+      <span class="dock-status">LOCAL / SANDBOXED</span>
+    </nav>
   </main>
   <script src="./session-api.js"></script>
   <script src="./app.js"></script>
