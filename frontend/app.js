@@ -5,7 +5,6 @@
   const fileInput = $("#file");
   const dropzone = $("#dropzone");
   const status = $("#status");
-  const apiUrl = $("#api-url");
   const packageCard = $("#package-card");
   const sessionPanel = $("#session");
   const desktopFrame = $("#desktop-frame");
@@ -13,8 +12,7 @@
   const desktopPlaceholder = $("#desktop-placeholder");
   const appSelect = $("#applications");
 
-  const savedUrl = localStorage.getItem("runeverything.apiUrl") || window.RUNEVERYTHING_API_URL || "";
-  apiUrl.value = savedUrl;
+  const LOCAL_API = "http://127.0.0.1:8000";
 
   let selectedFile = null;
   let client = null;
@@ -30,39 +28,28 @@
     status.dataset.kind = kind;
   }
 
-  function apiBase() {
-    const value = apiUrl.value.trim().replace(/\/+$/, "");
-    if (!value) throw new Error("Introduce la dirección de tu servidor API.");
-    const parsed = new URL(value);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-    if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
-      throw new Error("Por seguridad, el servidor debe usar HTTPS (HTTP solo se permite en localhost).");
-    }
-    return value;
-  }
-
   function newClient() {
-    return new RunEverythingSessionClient({ baseUrl: apiBase() });
+    return new RunEverythingSessionClient({ baseUrl: LOCAL_API });
   }
 
-  $("#save-server").addEventListener("click", async () => {
+  async function checkLocalRuntime() {
+    const indicator = $("#connection-state");
     try {
-      const base = apiBase();
-      localStorage.setItem("runeverything.apiUrl", base);
-      window.RUNEVERYTHING_API_URL = base;
-      setStatus("Comprobando el servidor…");
-      const response = await fetch(`${base}/api/health`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}.`);
+      const response = await fetch(`${LOCAL_API}/api/health`, { cache: "no-store" });
+      if (!response.ok) throw new Error("API no disponible");
       const health = await response.json();
-      if (health.execution !== "session-gateway" || health.status !== "ok") {
-        setStatus("API conectada, pero el runner no está disponible todavía.", "error");
-        return;
-      }
-      setStatus("Servidor y runner disponibles. Ya puedes iniciar una sesión.", "success");
-    } catch (error) {
-      setStatus(`Dirección guardada, pero no se pudo verificar el servidor: ${error.message}`, "error");
+      if (health.execution !== "session-gateway" || health.status !== "ok") throw new Error("Runner no disponible");
+      indicator.dataset.state = "online";
+      indicator.querySelector("span").textContent = "Equipo conectado";
+      setStatus("Motor local conectado. Selecciona un .deb o .exe para probarlo.", "success");
+      fileInput.disabled = false;
+    } catch (_) {
+      indicator.dataset.state = "offline";
+      indicator.querySelector("span").textContent = "Motor local desconectado";
+      setStatus("Para ejecutar archivos gratis, inicia RunEverything en tu equipo. La página web no necesita un servidor de pago.", "error");
+      fileInput.disabled = true;
     }
-  });
+  }
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
@@ -160,9 +147,16 @@
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
       $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
-      setStatus(format === "exe" ? "Sesión Wine iniciada. La compatibilidad depende de la aplicación." : "Sesión iniciada.", "success");
+      setStatus(format === "exe" ? "Sesión Wine iniciada. La compatibilidad depende de la aplicación." : "Paquete instalado en el entorno aislado.", "success");
       await loadApplications();
       await refreshScreen();
+      if (!appSelect.disabled && appSelect.value) {
+        await client.launch(appSelect.value);
+        setStatus(`Aplicación ${appSelect.selectedOptions[0].textContent} iniciada. Ya puedes usarla en el escritorio.`, "success");
+        await refreshScreen();
+      } else {
+        setStatus("El paquete se instaló, pero no se detectó una aplicación gráfica automática. Revisa la lista de aplicaciones.", "error");
+      }
       scheduleScreenRefresh();
     } catch (error) {
       if (client?.sessionId) {
@@ -349,6 +343,7 @@
     }
   });
 
+  checkLocalRuntime();
   window.addEventListener("pagehide", () => {
     clearTimeout(screenTimer);
     if (screenUrl) URL.revokeObjectURL(screenUrl);
