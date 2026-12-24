@@ -109,11 +109,13 @@ async def create_session(
             name=name,
             command=["/bin/sh", "-lc", "while :; do sleep 3600; done"],
             detach=True,
+            user="0:0",
             network_mode="none",
             mem_limit=MEMORY_LIMIT,
             nano_cpus=int(CPU_LIMIT * 1_000_000_000),
             pids_limit=PIDS_LIMIT,
             cap_drop=["ALL"],
+            cap_add=["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"],
             security_opt=["no-new-privileges:true"],
             read_only=False,
             tmpfs={

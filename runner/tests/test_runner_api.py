@@ -90,7 +90,9 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
     assert container.exec_command == ["dpkg", "-i", "/tmp/package.deb"]
     settings = container.kwargs
     assert settings["network_mode"] == "none"
+    assert settings["user"] == "0:0"
     assert settings["cap_drop"] == ["ALL"]
+    assert settings["cap_add"] == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
     assert settings["security_opt"] == ["no-new-privileges:true"]
     assert settings["mem_limit"]
     assert settings["pids_limit"]
