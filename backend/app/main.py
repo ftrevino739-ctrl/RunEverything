@@ -48,9 +48,25 @@ app.add_middleware(
 )
 
 
+def runner_is_configured() -> bool:
+    return all(
+        os.getenv(name, "").strip()
+        for name in (
+            "RUNEVERYTHING_INTERNAL_TOKEN",
+            "RUNEVERYTHING_RUNNER_URL",
+            "RUNEVERYTHING_RUNNER_TOKEN",
+        )
+    )
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "RunEverything API", "execution": "disabled"}
+    return {
+        "status": "ok",
+        "service": "RunEverything API",
+        "execution": "session-gateway" if runner_is_configured() else "not-configured",
+        "desktop_transport": "png-snapshots",
+    }
 
 
 def parse_deb_metadata(output: str) -> dict[str, str]:
@@ -146,8 +162,10 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
         "format": "deb",
         "metadata": metadata,
         "execution": {
-            "available": False,
-            "reason": "Private runner sessions are available to authenticated server components; browser launch and desktop streaming are not enabled.",
+            "available": runner_is_configured(),
+            "mode": "session-capability",
+            "desktop_transport": "png-snapshots",
+            "reason": None if runner_is_configured() else "The private runner is not configured on this API server.",
         },
     }
 
