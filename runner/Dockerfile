@@ -3,7 +3,7 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates dbus-x11 dpkg openbox x11-utils xvfb xterm \
+       ca-certificates dbus-x11 dpkg imagemagick libgtk-3-bin openbox util-linux x11-utils xdotool xvfb xterm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 10001 --shell /bin/bash appuser
