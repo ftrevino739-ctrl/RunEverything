@@ -40,7 +40,8 @@ services:
     image: curlimages/curl:8.12.1
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     environment:
       RUNEVERYTHING_INTERNAL_TOKEN: ${RUNEVERYTHING_INTERNAL_TOKEN:?Set RUNEVERYTHING_INTERNAL_TOKEN in .env}
     entrypoint:
@@ -75,6 +76,16 @@ services:
       RUNEVERYTHING_ALLOWED_ORIGINS: ${RUNEVERYTHING_ALLOWED_ORIGINS:?Set exact frontend origin in .env}
     volumes:
       - uploads:/var/lib/runeverything/uploads
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 15s
     ports:
       - "${RUNEVERYTHING_BIND_ADDRESS:-127.0.0.1}:${RUNEVERYTHING_PORT:-8000}:8000"
     networks:
