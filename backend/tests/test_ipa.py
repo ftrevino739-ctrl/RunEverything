@@ -251,9 +251,10 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
     monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
     client = TestClient(main.app)
+    ipa_bytes = make_ipa_bytes()
     upload = client.post(
         "/api/files/ipa",
-        files={"file": ("transfer.ipa", make_ipa_bytes(), "application/octet-stream")},
+        files={"file": ("transfer.ipa", ipa_bytes, "application/octet-stream")},
     )
     assert upload.status_code == 200
     data = upload.json()
@@ -267,7 +268,7 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
     )
 
     assert response.status_code == 200
-    assert response.content == make_ipa_bytes()
+    assert response.content == ipa_bytes
     assert not package.exists()
     assert not token.exists()
     replay = client.get(
