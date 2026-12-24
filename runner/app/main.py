@@ -163,6 +163,18 @@ class ClickInput(BaseModel):
     button: Literal["left", "middle", "right"] = "left"
 
 
+class MouseMoveInput(BaseModel):
+    x: int = Field(ge=0, le=DESKTOP_WIDTH - 1)
+    y: int = Field(ge=0, le=DESKTOP_HEIGHT - 1)
+
+
+class MouseButtonInput(BaseModel):
+    x: int = Field(ge=0, le=DESKTOP_WIDTH - 1)
+    y: int = Field(ge=0, le=DESKTOP_HEIGHT - 1)
+    button: Literal["left", "middle", "right"] = "left"
+    action: Literal["down", "up"]
+
+
 class TextInput(BaseModel):
     text: str = Field(min_length=1, max_length=256)
 
@@ -430,6 +442,44 @@ def send_click(
     )
     if result.exit_code != 0:
         raise HTTPException(status_code=503, detail="Could not send mouse input")
+    return {"status": "sent"}
+
+
+@app.post("/internal/sessions/{session_id}/input/move")
+def send_mouse_move(
+    session_id: str,
+    request: MouseMoveInput,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    result = container.exec_run(
+        ["xdotool", "mousemove", str(request.x), str(request.y)],
+        user="10001:10001",
+        environment=desktop_environment(),
+    )
+    if result.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not move mouse")
+    return {"status": "sent"}
+
+
+@app.post("/internal/sessions/{session_id}/input/button")
+def send_mouse_button(
+    session_id: str,
+    request: MouseButtonInput,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    button = {"left": "1", "middle": "2", "right": "3"}[request.button]
+    action = "mousedown" if request.action == "down" else "mouseup"
+    result = container.exec_run(
+        ["xdotool", "mousemove", str(request.x), str(request.y), action, button],
+        user="10001:10001",
+        environment=desktop_environment(),
+    )
+    if result.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not send mouse button")
     return {"status": "sent"}
 
 
