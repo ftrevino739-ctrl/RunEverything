@@ -22,6 +22,16 @@ services:
       RUNNER_MAX_PACKAGE_BYTES: ${RUNNER_MAX_PACKAGE_BYTES:-536870912}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/internal/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - runner-private
     # Never publish this service's port to the host or the Internet.
@@ -53,7 +63,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     depends_on:
-      - runner
+      runner:
+        condition: service_healthy
     environment:
       RUNEVERYTHING_INTERNAL_TOKEN: ${RUNEVERYTHING_INTERNAL_TOKEN:?Set RUNEVERYTHING_INTERNAL_TOKEN in .env}
       RUNEVERYTHING_RUNNER_URL: http://runner:8000
