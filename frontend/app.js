@@ -82,7 +82,7 @@
     $("#file-picker-caption").textContent = uploadable
       ? (type === "ipa" ? "The IPA will be safely inspected; launching is not available yet." : "or drag and drop it here · up to 512 MB")
       : "This format is not available in the current build yet.";
-    fileInput.accept = supported ? `.${type}` : `.${type}`;
+    fileInput.accept = `.${type}`;
     fileInput.value = "";
     runFileButton.disabled = !uploadable || $("#connection-state").dataset.state !== "online"
       || (executable && $("#connection-state").dataset.runner !== "ready");
@@ -162,6 +162,13 @@
       Isolation: "Aislamiento",
       Compatibility: "Compatibilidad",
       Description: "Descripción",
+      "Bundle Identifier": "Identificador de paquete",
+      "App Name": "Aplicación",
+      Build: "Compilación",
+      "Minimum iOS": "iOS mínimo",
+      Executable: "Ejecutable",
+      Archive: "Archivo",
+      Execution: "Ejecución",
     };
     const list = $("#metadata");
     list.replaceChildren();
