@@ -28,7 +28,7 @@ The API must not receive the container-runtime socket. A separate runner service
 - No privileged mode, host PID/IPC/network namespaces, devices, or host filesystem mounts.
 - Drop Linux capabilities; enable `no-new-privileges`; retain the runtime's default seccomp profile and add AppArmor/SELinux confinement where available.
 - Network disabled by default (`--network none`). Any future network access must be an explicit policy with DNS and destination controls.
-- Enforce CPU, memory, process-count, disk, and wall-clock limits at the runtime, not only in application code.
+- Enforce CPU, memory, process-count, concurrency, and wall-clock limits at the runtime, not only in application code. The runner currently limits CPU, memory, PIDs, and active session count; container disk quotas and per-user quotas remain deployment work.
 - Use a non-root account to launch the desktop application after package installation. Installation itself may require root inside the container; the container remains disposable and restricted.
 - Keep the root filesystem ephemeral. Mount the package read-only and use bounded temporary storage.
 - Session containers publish no ports and retain `network_mode=none`. Do not publish raw VNC. The current browser transport is authenticated PNG snapshot polling with bounded input actions, not a low-latency VNC/WebRTC stream.
@@ -58,6 +58,6 @@ Do not execute a filename, desktop-entry `Exec` value, or user-supplied command 
 
 ## Current status
 
-Implemented: `.deb` upload/inspection, per-session disposable Docker containers, isolated package installation, virtual Xvfb/Openbox desktop, desktop launcher discovery, `gtk-launch` as the unprivileged user, PNG capture, allowlisted mouse/keyboard input, private backend-to-runner proxy, per-session upload/session capability tokens, and cleanup of expired runner sessions and matching token files. Automated unit/API tests cover these contracts, and CI builds both Docker images.
+Implemented: `.deb` upload/inspection, per-session disposable Docker containers, isolated package installation, virtual Xvfb/Openbox desktop, desktop launcher discovery, `gtk-launch` as the unprivileged user, PNG capture, allowlisted mouse/keyboard input, private backend-to-runner proxy, per-session upload/session capability tokens, and cleanup of expired runner sessions and matching token files. Automated unit/API tests cover these contracts, CI builds both Docker images, and a Docker smoke test starts Xvfb/Openbox, launches XTerm, and captures a PNG frame.
 
 Not yet complete: the frontend must consume the public capability-token API and display/poll the PNG desktop; transport is snapshot polling rather than VNC/WebRTC; account identity, per-user quotas, abuse controls and production deployment hardening are still required. Do not expose unrestricted uploads publicly until those controls are in place.
