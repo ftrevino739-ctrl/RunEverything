@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import plistlib
 import hmac
 import os
 import secrets
@@ -8,7 +9,8 @@ import re
 import subprocess
 import time
 import uuid
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx
@@ -137,6 +139,106 @@ def parse_deb_metadata(output: str) -> dict[str, str]:
     return metadata
 
 
+
+def inspect_ipa(path: Path) -> dict[str, str]:
+    """Validate an IPA archive without extracting or executing its contents."""
+    max_entries = 30000
+    max_expanded_bytes = 1024 * 1024 * 1024
+    max_info_plist_bytes = 2 * 1024 * 1024
+    try:
+        with zipfile.ZipFile(path) as archive:
+            entries = archive.infolist()
+            if not entries or len(entries) > max_entries:
+                raise HTTPException(status_code=422, detail="IPA archive has an invalid number of entries")
+
+            seen: set[str] = set()
+            expanded = 0
+            app_info_paths: list[str] = []
+            for entry in entries:
+                name = entry.filename
+                pure = PurePosixPath(name)
+                if (
+                    not name or "\x00" in name or "\\" in name
+                    or name.startswith("/") or pure.is_absolute()
+                    or any(part in {"", ".", ".."} for part in name.rstrip("/").split("/"))
+                ):
+                    raise HTTPException(status_code=422, detail="IPA contains an unsafe archive path")
+                normalized = str(pure).casefold()
+                if normalized in seen:
+                    raise HTTPException(status_code=422, detail="IPA contains duplicate archive paths")
+                seen.add(normalized)
+
+                unix_mode = (entry.external_attr >> 16) & 0xFFFF
+                if unix_mode and (unix_mode & 0o170000) == 0o120000:
+                    raise HTTPException(status_code=422, detail="IPA contains a symbolic link")
+                if entry.flag_bits & 0x1:
+                    raise HTTPException(status_code=422, detail="Encrypted ZIP entries are not supported")
+
+                if not entry.is_dir():
+                    expanded += entry.file_size
+                    if expanded > max_expanded_bytes:
+                        raise HTTPException(status_code=413, detail="IPA expands beyond the inspection limit")
+                    if entry.file_size > 1024 * 1024 and entry.compress_size == 0:
+                        raise HTTPException(status_code=422, detail="IPA contains an invalid compressed entry")
+                    if entry.compress_size and entry.file_size / entry.compress_size > 200:
+                        raise HTTPException(status_code=422, detail="IPA contains a suspicious compression ratio")
+
+                parts = pure.parts
+                if (
+                    len(parts) == 3 and parts[0] == "Payload"
+                    and parts[1].endswith(".app") and parts[2] == "Info.plist"
+                    and not entry.is_dir()
+                ):
+                    app_info_paths.append(name)
+
+            if len(app_info_paths) != 1:
+                raise HTTPException(status_code=422, detail="IPA must contain exactly one Payload/*.app/Info.plist")
+
+            info_path = app_info_paths[0]
+            app_root = info_path.rsplit("/", 1)[0]
+            info_entry = archive.getinfo(info_path)
+            if info_entry.file_size > max_info_plist_bytes:
+                raise HTTPException(status_code=422, detail="App Info.plist exceeds the inspection limit")
+            try:
+                info = plistlib.loads(archive.read(info_entry))
+            except (plistlib.InvalidFileException, ValueError, TypeError, zipfile.BadZipFile) as exc:
+                raise HTTPException(status_code=422, detail="IPA contains an invalid Info.plist") from exc
+            if not isinstance(info, dict):
+                raise HTTPException(status_code=422, detail="App Info.plist must contain a dictionary")
+
+            bundle_id = info.get("CFBundleIdentifier")
+            executable = info.get("CFBundleExecutable")
+            if not isinstance(bundle_id, str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,255}", bundle_id):
+                raise HTTPException(status_code=422, detail="IPA is missing a valid bundle identifier")
+            if not isinstance(executable, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,255}", executable):
+                raise HTTPException(status_code=422, detail="IPA is missing a valid app executable name")
+            executable_path = f"{app_root}/{executable}"
+            try:
+                executable_entry = archive.getinfo(executable_path)
+            except KeyError as exc:
+                raise HTTPException(status_code=422, detail="IPA app executable is missing from its bundle") from exc
+            if executable_entry.is_dir() or executable_entry.file_size == 0:
+                raise HTTPException(status_code=422, detail="IPA app executable is empty or invalid")
+
+            metadata = {
+                "Bundle Identifier": bundle_id,
+                "App Name": str(info.get("CFBundleDisplayName") or info.get("CFBundleName") or app_root.split("/")[-1])[:255],
+                "Version": str(info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or "Unknown")[:100],
+                "Build": str(info.get("CFBundleVersion") or "Unknown")[:100],
+                "Minimum iOS": str(info.get("MinimumOSVersion") or "Not specified")[:50],
+                "Executable": executable,
+                "Archive": "Valid IPA structure",
+                "Runtime": "SiLike integration pending",
+                "Execution": "Validation only — not yet executable",
+            }
+            return metadata
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=422, detail="Uploaded file is not a valid IPA ZIP archive") from exc
+    except OSError as exc:
+        raise HTTPException(status_code=422, detail="Could not read the uploaded IPA archive") from exc
+
+
+
 def read_deb_metadata(path: Path) -> dict[str, str]:
     try:
         result = subprocess.run(
@@ -215,6 +317,64 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
             "mode": "session-capability",
             "desktop_transport": "png-snapshots",
             "reason": None if runner_is_configured() else "The private runner is not configured on this API server.",
+        },
+    }
+
+
+@app.post("/api/files/ipa")
+async def upload_ipa(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Store and inspect an IPA; this endpoint deliberately does not execute it."""
+    filename = Path(file.filename or "application.ipa").name
+    if Path(filename).suffix.lower() != ".ipa":
+        raise HTTPException(status_code=415, detail="This endpoint accepts .ipa files only")
+
+    file_id = uuid.uuid4().hex
+    destination = UPLOAD_DIR / f"{file_id}.ipa"
+    total = 0
+    digest = hashlib.sha256()
+    try:
+        with destination.open("xb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="IPA exceeds the upload limit")
+                digest.update(chunk)
+                output.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
+    if total == 0:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="The uploaded IPA is empty")
+
+    try:
+        metadata = inspect_ipa(destination)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
+    upload_token = secrets.token_urlsafe(32)
+    try:
+        store_token_digest(UPLOAD_DIR / f"{file_id}.upload-token", upload_token)
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Could not create upload access token") from exc
+
+    return {
+        "id": file_id,
+        "upload_token": upload_token,
+        "filename": filename,
+        "size": total,
+        "sha256": digest.hexdigest(),
+        "format": "ipa",
+        "metadata": metadata,
+        "execution": {
+            "available": False,
+            "mode": "validated-upload",
+            "reason": "The IPA has been validated and stored locally, but the SiLike runtime is not integrated yet.",
         },
     }
 
@@ -490,6 +650,7 @@ async def cleanup_backend_sessions(
             if FILE_ID.fullmatch(file_id):
                 (UPLOAD_DIR / f"{file_id}.deb").unlink(missing_ok=True)
                 (UPLOAD_DIR / f"{file_id}.exe").unlink(missing_ok=True)
+                (UPLOAD_DIR / f"{file_id}.ipa").unlink(missing_ok=True)
                 token_path.unlink(missing_ok=True)
                 expired_uploads += 1
         except OSError:
@@ -584,7 +745,7 @@ async def public_stop_session(
 def delete_file(file_id: str) -> dict[str, str]:
     if not FILE_ID.fullmatch(file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe"]
+    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe", UPLOAD_DIR / f"{file_id}.ipa"]
     path = next((candidate for candidate in paths if candidate.is_file()), None)
     if path is None:
         raise HTTPException(status_code=404, detail="File not found")
