@@ -22,15 +22,13 @@ services:
     environment:
       RUNNER_INTERNAL_TOKEN: ${RUNEVERYTHING_RUNNER_TOKEN:?Set RUNEVERYTHING_RUNNER_TOKEN in .env}
       RUNNER_IMAGE: runeverything-deb-runner:local
-      RUNNER_EXE_IMAGE: ${RUNNER_EXE_IMAGE:-runeverything-exe-runner:local}
+      RUNNER_EXE_IMAGE: runeverything-exe-runner:local
       RUNNER_MAX_ACTIVE_SESSIONS: ${RUNNER_MAX_ACTIVE_SESSIONS:-2}
       RUNNER_MEMORY_LIMIT: ${RUNNER_MEMORY_LIMIT:-1g}
       RUNNER_CPU_LIMIT: ${RUNNER_CPU_LIMIT:-1.0}
       RUNNER_PIDS_LIMIT: ${RUNNER_PIDS_LIMIT:-256}
       RUNNER_MAX_PACKAGE_BYTES: ${RUNNER_MAX_PACKAGE_BYTES:-536870912}
       RUNNER_SESSION_TTL_SECONDS: ${RUNNER_SESSION_TTL_SECONDS:-3600}
-      RUNNER_EXE_IMAGE: runeverything-exe-runner:local
-      RUNNER_EXE_IMAGE: ${RUNNER_EXE_IMAGE:-runeverything-exe-runner:local}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
