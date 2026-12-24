@@ -306,7 +306,7 @@ async def create_runner_session(
                 response = await client.post(
                     f"{base_url}/internal/sessions" if request.format == "deb" else f"{base_url}/internal/sessions/exe",
                     headers={"Authorization": f"Bearer {runner_token}"},
-                    files={"file": (package_path.name, package, "application/vnd.debian.binary-package")},
+                    files={"file": (package_path.name, package, "application/vnd.debian.binary-package" if request.format == "deb" else "application/octet-stream")},
                 )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="Private runner could not be reached") from exc
