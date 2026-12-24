@@ -1,0 +1,58 @@
+services:
+  sandbox-image:
+    image: runeverything-deb-runner:local
+    build:
+      context: ./runner
+      dockerfile: Dockerfile
+    profiles: ["build-only"]
+
+  runner:
+    image: runeverything-runner-service:local
+    build:
+      context: ./runner
+      dockerfile: service.Dockerfile
+    restart: unless-stopped
+    environment:
+      RUNNER_INTERNAL_TOKEN: ${RUNEVERYTHING_RUNNER_TOKEN:?Set RUNEVERYTHING_RUNNER_TOKEN in .env}
+      RUNNER_IMAGE: runeverything-deb-runner:local
+      RUNNER_MAX_ACTIVE_SESSIONS: ${RUNNER_MAX_ACTIVE_SESSIONS:-2}
+      RUNNER_MEMORY_LIMIT: ${RUNNER_MEMORY_LIMIT:-1g}
+      RUNNER_CPU_LIMIT: ${RUNNER_CPU_LIMIT:-1.0}
+      RUNNER_PIDS_LIMIT: ${RUNNER_PIDS_LIMIT:-256}
+      RUNNER_MAX_PACKAGE_BYTES: ${RUNNER_MAX_PACKAGE_BYTES:-536870912}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - runner-private
+    # Never publish this service's port to the host or the Internet.
+
+  api:
+    image: runeverything-api:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - runner
+    environment:
+      RUNEVERYTHING_INTERNAL_TOKEN: ${RUNEVERYTHING_INTERNAL_TOKEN:?Set RUNEVERYTHING_INTERNAL_TOKEN in .env}
+      RUNEVERYTHING_RUNNER_URL: http://runner:8000
+      RUNEVERYTHING_RUNNER_TOKEN: ${RUNEVERYTHING_RUNNER_TOKEN:?Set RUNEVERYTHING_RUNNER_TOKEN in .env}
+      RUNEVERYTHING_UPLOAD_DIR: /var/lib/runeverything/uploads
+      RUNEVERYTHING_MAX_UPLOAD_BYTES: ${RUNEVERYTHING_MAX_UPLOAD_BYTES:-536870912}
+      RUNEVERYTHING_UPLOAD_TTL_SECONDS: ${RUNEVERYTHING_UPLOAD_TTL_SECONDS:-3600}
+      RUNEVERYTHING_ALLOWED_ORIGINS: ${RUNEVERYTHING_ALLOWED_ORIGINS:?Set exact frontend origin in .env}
+    volumes:
+      - uploads:/var/lib/runeverything/uploads
+    ports:
+      - "${RUNEVERYTHING_BIND_ADDRESS:-127.0.0.1}:${RUNEVERYTHING_PORT:-8000}:8000"
+    networks:
+      - default
+      - runner-private
+
+networks:
+  runner-private:
+    internal: true
+
+volumes:
+  uploads:
