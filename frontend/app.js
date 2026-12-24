@@ -1,35 +1,319 @@
-const API_BASE = window.RUNEVERYTHING_API_URL || "";
-const input = document.querySelector("#file");
-const dropzone = document.querySelector("#dropzone");
-const status = document.querySelector("#status");
-const result = document.querySelector("#result");
-input.addEventListener("change", () => { if (input.files[0]) upload(input.files[0]); });
-for (const name of ["dragenter", "dragover"]) dropzone.addEventListener(name, event => { event.preventDefault(); dropzone.classList.add("dragging"); });
-for (const name of ["dragleave", "drop"]) dropzone.addEventListener(name, event => { event.preventDefault(); dropzone.classList.remove("dragging"); });
-dropzone.addEventListener("drop", event => { const file = event.dataTransfer.files[0]; if (file) upload(file); });
-async function upload(file) {
-  result.hidden = true;
-  if (!file.name.toLowerCase().endsWith(".deb")) { status.textContent = "Por ahora solo se acepta el formato .deb."; return; }
-  if (!API_BASE) { status.textContent = "La web está publicada. El servidor de ejecución todavía no está conectado."; return; }
-  status.textContent = "Subiendo e inspeccionando paquete…";
-  const body = new FormData(); body.append("file", file);
-  try {
-    const response = await fetch(`${API_BASE}/api/files/deb`, { method: "POST", body });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "No se pudo procesar el archivo.");
-    render(data); status.textContent = "Paquete inspeccionado.";
-  } catch (error) { status.textContent = error.message; }
-}
-function render(data) {
-  const title = document.createElement("h2"); title.textContent = data.metadata.Package || data.filename;
-  const list = document.createElement("dl"); list.className = "metadata";
-  const labels = { Version: "Versión", Architecture: "Arquitectura", Maintainer: "Responsable", "Installed-Size": "Tamaño instalado", Depends: "Dependencias", Description: "Descripción" };
-  for (const [key, label] of Object.entries(labels)) {
-    const value = data.metadata[key]; if (!value) continue;
-    const dt = document.createElement("dt"); const dd = document.createElement("dd");
-    dt.textContent = label; dd.textContent = value; list.append(dt, dd);
+(() => {
+  "use strict";
+
+  const $ = (selector) => document.querySelector(selector);
+  const fileInput = $("#file");
+  const dropzone = $("#dropzone");
+  const status = $("#status");
+  const apiUrl = $("#api-url");
+  const packageCard = $("#package-card");
+  const sessionPanel = $("#session");
+  const desktopFrame = $("#desktop-frame");
+  const desktopImage = $("#desktop-screen");
+  const desktopPlaceholder = $("#desktop-placeholder");
+  const appSelect = $("#applications");
+
+  const savedUrl = localStorage.getItem("runeverything.apiUrl") || window.RUNEVERYTHING_API_URL || "";
+  apiUrl.value = savedUrl;
+
+  let selectedFile = null;
+  let client = null;
+  let uploadInfo = null;
+  let screenTimer = null;
+  let screenUrl = null;
+  let screenBusy = false;
+  let sessionActive = false;
+  let sessionStarting = false;
+
+  function setStatus(message, kind = "") {
+    status.textContent = message;
+    status.dataset.kind = kind;
   }
-  const notice = document.createElement("p"); notice.className = "notice";
-  notice.textContent = "El paquete se inspeccionó correctamente. La ejecución estará disponible cuando se conecte el entorno Linux aislado.";
-  result.replaceChildren(title, list, notice); result.hidden = false;
-}
+
+  function apiBase() {
+    const value = apiUrl.value.trim().replace(/\/+$/, "");
+    if (!value) throw new Error("Introduce la dirección de tu servidor API.");
+    const parsed = new URL(value);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
+      throw new Error("Por seguridad, el servidor debe usar HTTPS (HTTP solo se permite en localhost).");
+    }
+    return value;
+  }
+
+  function newClient() {
+    return new RunEverythingSessionClient({ baseUrl: apiBase() });
+  }
+
+  $("#save-server").addEventListener("click", () => {
+    try {
+      const base = apiBase();
+      localStorage.setItem("runeverything.apiUrl", base);
+      window.RUNEVERYTHING_API_URL = base;
+      setStatus("Dirección del servidor guardada en este navegador.", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    }
+  });
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (file) selectFile(file);
+  });
+
+  for (const eventName of ["dragenter", "dragover"]) {
+    dropzone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      dropzone.classList.add("dragging");
+    });
+  }
+  for (const eventName of ["dragleave", "drop"]) {
+    dropzone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      dropzone.classList.remove("dragging");
+    });
+  }
+  dropzone.addEventListener("drop", (event) => {
+    const file = event.dataTransfer?.files?.[0];
+    if (file) selectFile(file);
+  });
+
+  function selectFile(file) {
+    if (!file.name.toLowerCase().endsWith(".deb")) {
+      setStatus("Por ahora solo se acepta el formato .deb.", "error");
+      return;
+    }
+    if (file.size === 0 || file.size > 512 * 1024 * 1024) {
+      setStatus("El archivo está vacío o supera el límite de 512 MB.", "error");
+      return;
+    }
+    if (sessionActive || sessionStarting) {
+      setStatus("Detén la sesión actual antes de seleccionar otro paquete.", "error");
+      return;
+    }
+    selectedFile = file;
+    uploadInfo = null;
+    packageCard.hidden = false;
+    $("#package-name").textContent = file.name;
+    $("#package-size").textContent = formatBytes(file.size);
+    $("#metadata").replaceChildren();
+    $("#start-session").disabled = false;
+    setStatus("Paquete seleccionado. Inicia el entorno para subirlo e instalarlo.");
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function renderMetadata(metadata = {}) {
+    const labels = {
+      Version: "Versión",
+      Architecture: "Arquitectura",
+      Maintainer: "Responsable",
+      "Installed-Size": "Tamaño instalado",
+      Depends: "Dependencias",
+      Description: "Descripción",
+    };
+    const list = $("#metadata");
+    list.replaceChildren();
+    for (const [key, label] of Object.entries(labels)) {
+      if (!metadata[key]) continue;
+      const term = document.createElement("dt");
+      const value = document.createElement("dd");
+      term.textContent = label;
+      value.textContent = metadata[key];
+      list.append(term, value);
+    }
+  }
+
+  $("#start-session").addEventListener("click", startSession);
+
+  async function startSession() {
+    if (!selectedFile || sessionStarting || sessionActive) return;
+    sessionStarting = true;
+    $("#start-session").disabled = true;
+    try {
+      client = newClient();
+      setStatus("Subiendo y verificando el paquete…");
+      uploadInfo = await client.upload(selectedFile);
+      renderMetadata(uploadInfo.metadata);
+      if (!uploadInfo.execution?.available) {
+        throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
+      }
+      setStatus("Paquete recibido. Creando contenedor Linux aislado…");
+      const session = await client.createSession(uploadInfo.id);
+      sessionActive = true;
+      packageCard.hidden = true;
+      sessionPanel.hidden = false;
+      $("#session-title").textContent = selectedFile.name;
+      $("#session-state").textContent = "Entorno instalado · escritorio iniciando";
+      setStatus("Sesión iniciada.", "success");
+      await loadApplications();
+      await refreshScreen();
+      scheduleScreenRefresh();
+    } catch (error) {
+      if (client?.sessionId) {
+        try { await client.stop(); } catch (_) { client.clear(); }
+      } else if (client) {
+        client.clear();
+      }
+      sessionActive = false;
+      sessionPanel.hidden = true;
+      $("#start-session").disabled = false;
+      setStatus(error.message || "No se pudo iniciar el entorno.", "error");
+    } finally {
+      sessionStarting = false;
+    }
+  }
+
+  async function loadApplications() {
+    const data = await client.applications();
+    const applications = Array.isArray(data.applications) ? data.applications : [];
+    appSelect.replaceChildren();
+    if (!applications.length) {
+      appSelect.add(new Option("No se encontraron aplicaciones", ""));
+      appSelect.disabled = true;
+      $("#launch-app").disabled = true;
+      return;
+    }
+    for (const application of applications) {
+      appSelect.add(new Option(application.name || application.id, application.id));
+    }
+    appSelect.disabled = false;
+    $("#launch-app").disabled = false;
+  }
+
+  $("#launch-app").addEventListener("click", async () => {
+    if (!sessionActive || !appSelect.value) return;
+    $("#launch-app").disabled = true;
+    try {
+      await client.launch(appSelect.value);
+      $("#session-state").textContent = `Abriendo ${appSelect.selectedOptions[0].textContent}…`;
+      await refreshScreen();
+    } catch (error) {
+      handleSessionError(error);
+    } finally {
+      $("#launch-app").disabled = !sessionActive || appSelect.disabled;
+    }
+  });
+
+  $("#refresh-screen").addEventListener("click", refreshScreen);
+
+  async function refreshScreen() {
+    if (!sessionActive || screenBusy) return;
+    screenBusy = true;
+    $("#refresh-screen").disabled = true;
+    try {
+      const blob = await client.screen();
+      const nextUrl = URL.createObjectURL(blob);
+      const previous = screenUrl;
+      screenUrl = nextUrl;
+      desktopImage.src = nextUrl;
+      desktopImage.hidden = false;
+      desktopPlaceholder.hidden = true;
+      if (previous) URL.revokeObjectURL(previous);
+      $("#session-state").textContent = "Escritorio activo · 1280 × 800";
+    } catch (error) {
+      handleSessionError(error);
+    } finally {
+      screenBusy = false;
+      $("#refresh-screen").disabled = !sessionActive;
+    }
+  }
+
+  function scheduleScreenRefresh() {
+    clearTimeout(screenTimer);
+    if (!sessionActive) return;
+    screenTimer = setTimeout(async () => {
+      await refreshScreen();
+      scheduleScreenRefresh();
+    }, 1200);
+  }
+
+  function handleSessionError(error) {
+    setStatus(error.message || "Error de comunicación con la sesión.", "error");
+    if (error.status === 401 || error.status === 404 || error.status === 409) {
+      clearTimeout(screenTimer);
+      sessionActive = false;
+      client?.clear();
+      $("#session-state").textContent = "Sesión expirada o cerrada.";
+      $("#stop-session").disabled = true;
+      $("#launch-app").disabled = true;
+      $("#refresh-screen").disabled = true;
+    }
+  }
+
+  $("#stop-session").addEventListener("click", async () => {
+    if (!sessionActive || !client) return;
+    $("#stop-session").disabled = true;
+    clearTimeout(screenTimer);
+    try {
+      await client.stop();
+      setStatus("Sesión detenida y acceso revocado.", "success");
+    } catch (error) {
+      setStatus(`No se pudo confirmar el cierre: ${error.message}`, "error");
+      client.clear();
+    } finally {
+      sessionActive = false;
+      sessionPanel.hidden = true;
+      packageCard.hidden = false;
+      $("#start-session").disabled = !selectedFile;
+      $("#stop-session").disabled = false;
+      $("#launch-app").disabled = true;
+      $("#refresh-screen").disabled = true;
+      appSelect.replaceChildren(new Option("Sin sesión", ""));
+      desktopImage.hidden = true;
+      desktopPlaceholder.hidden = false;
+      if (screenUrl) URL.revokeObjectURL(screenUrl);
+      screenUrl = null;
+    }
+  });
+
+  desktopFrame.addEventListener("click", async (event) => {
+    if (!sessionActive || !screenUrl) return;
+    desktopFrame.focus();
+    const rect = desktopImage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(1279, Math.round((event.clientX - rect.left) * 1280 / rect.width)));
+    const y = Math.max(0, Math.min(799, Math.round((event.clientY - rect.top) * 800 / rect.height)));
+    try {
+      await client.input("click", { x, y, button: event.button === 2 ? "right" : "left" });
+    } catch (error) {
+      handleSessionError(error);
+    }
+  });
+  desktopFrame.addEventListener("contextmenu", (event) => event.preventDefault());
+
+  const keyMap = {
+    Enter: "Return", Escape: "Escape", Tab: "Tab", " ": "space",
+    Backspace: "BackSpace", Delete: "Delete",
+    ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down",
+    Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down",
+    F5: "F5", F11: "F11",
+  };
+  document.addEventListener("keydown", async (event) => {
+    if (!sessionActive || !desktopFrame.matches(":focus-within")) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+    let key = keyMap[event.key];
+    if (event.ctrlKey && ["a", "c", "v", "x", "l", "w", "q"].includes(event.key.toLowerCase())) {
+      key = `ctrl+${event.key.toLowerCase()}`;
+    } else if (event.altKey && event.key === "F4") {
+      key = "alt+F4";
+    }
+    if (key) {
+      event.preventDefault();
+      try { await client.input("key", { key }); } catch (error) { handleSessionError(error); }
+      return;
+    }
+    if (!event.ctrlKey && !event.altKey && !event.metaKey && event.key.length === 1 && event.key >= " ") {
+      event.preventDefault();
+      try { await client.input("text", { text: event.key }); } catch (error) { handleSessionError(error); }
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    clearTimeout(screenTimer);
+    if (screenUrl) URL.revokeObjectURL(screenUrl);
+  });
+})();
