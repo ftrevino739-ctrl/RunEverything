@@ -73,7 +73,9 @@
       const response = await this.request("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file_id: fileId, upload_token: this.uploadToken, format }),
+        body: JSON.stringify(format === "deb"
+          ? { file_id: fileId, upload_token: this.uploadToken }
+          : { file_id: fileId, upload_token: this.uploadToken, format }),
       });
       const data = await response.json();
       if (!data.id || !data.session_token) {
