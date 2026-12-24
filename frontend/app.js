@@ -55,10 +55,10 @@
       if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}.`);
       const health = await response.json();
       if (health.execution !== "session-gateway" || health.status !== "ok") {
-        setStatus("API conectada, pero el runner Linux no está disponible todavía.", "error");
+        setStatus("API conectada, pero el runner no está disponible todavía.", "error");
         return;
       }
-      setStatus("Servidor y runner Linux disponibles. Ya puedes iniciar una sesión.", "success");
+      setStatus("Servidor y runner disponibles. Ya puedes iniciar una sesión.", "success");
     } catch (error) {
       setStatus(`Dirección guardada, pero no se pudo verificar el servidor: ${error.message}`, "error");
     }
@@ -87,8 +87,8 @@
   });
 
   function selectFile(file) {
-    if (!file.name.toLowerCase().endsWith(".deb")) {
-      setStatus("Por ahora solo se acepta el formato .deb.", "error");
+    if (!/\\.(deb|exe)$/i.test(file.name)) {
+      setStatus("Selecciona un archivo .deb o .exe.", "error");
       return;
     }
     if (file.size === 0 || file.size > 512 * 1024 * 1024) {
@@ -106,7 +106,7 @@
     $("#package-size").textContent = formatBytes(file.size);
     $("#metadata").replaceChildren();
     $("#start-session").disabled = false;
-    setStatus("Paquete seleccionado. Inicia el entorno para subirlo e instalarlo.");
+    setStatus("Archivo seleccionado. Inicia el entorno aislado para ejecutarlo.");
   }
 
   function formatBytes(bytes) {
@@ -143,20 +143,21 @@
     $("#start-session").disabled = true;
     try {
       client = newClient();
-      setStatus("Subiendo y verificando el paquete…");
+      const format = selectedFile.name.toLowerCase().endsWith(".exe") ? "exe" : "deb";
+      setStatus("Subiendo y verificando el archivo…");
       uploadInfo = await client.upload(selectedFile);
       renderMetadata(uploadInfo.metadata);
       if (!uploadInfo.execution?.available) {
         throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
       }
       setStatus("Paquete recibido. Creando contenedor Linux aislado…");
-      const session = await client.createSession(uploadInfo.id);
+      const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
       packageCard.hidden = true;
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
-      $("#session-state").textContent = "Entorno instalado · escritorio iniciando";
-      setStatus("Sesión iniciada.", "success");
+      $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
+      setStatus(format === "exe" ? "Sesión Wine iniciada. La compatibilidad depende de la aplicación." : "Sesión iniciada.", "success");
       await loadApplications();
       await refreshScreen();
       scheduleScreenRefresh();
