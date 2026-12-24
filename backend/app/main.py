@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx
+from starlette.background import BackgroundTask
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -437,6 +438,7 @@ async def download_ipa_for_local_runtime(
             "Cross-Origin-Resource-Policy": "same-origin",
             "X-Content-Type-Options": "nosniff",
         },
+        background=BackgroundTask(lambda: package_path.unlink(missing_ok=True)),
     )
 
 
