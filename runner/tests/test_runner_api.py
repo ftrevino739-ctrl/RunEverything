@@ -29,7 +29,7 @@ class FakeContainer:
         self.started = True
 
     def put_archive(self, path, data):
-        assert path == "/tmp"
+        assert path == "/root"
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             member = archive.getmember("package.deb")
             assert member.size > 0
@@ -103,7 +103,7 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
     assert data["desktop"]["mode"] == "authenticated-png-snapshots"
     assert data["execution"]["available"] is False
     assert container.started and container.archive_received
-    assert ["dpkg", "-i", "/tmp/package.deb"] in [entry[0] for entry in container.exec_commands]
+    assert ["dpkg", "-i", "/root/package.deb"] in [entry[0] for entry in container.exec_commands]
     assert any(entry[0][0] == "/bin/sh" and "Xvfb :99" in entry[0][2] for entry in container.exec_commands)
     settings = container.kwargs
     assert settings["network_mode"] == "none"
