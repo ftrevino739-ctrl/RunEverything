@@ -31,6 +31,14 @@ class FakeAsyncClient:
     async def __aexit__(self, *args):
         return None
 
+    async def get(self, url, headers=None):
+        FakeAsyncClient.last_request = {"method": "GET", "url": url, "headers": headers}
+        return FakeResponse()
+
+    async def delete(self, url, headers=None):
+        FakeAsyncClient.last_request = {"method": "DELETE", "url": url, "headers": headers}
+        return FakeResponse()
+
     async def post(self, url, headers=None, files=None):
         name, stream, mime = files["file"]
         FakeAsyncClient.last_request = {
@@ -94,3 +102,30 @@ def test_internal_runner_proxy_rejects_invalid_file_id(tmp_path, monkeypatch):
     )
 
     assert response.status_code == 400
+
+
+def test_internal_runner_proxy_forwards_session_query_and_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setenv("RUNEVERYTHING_INTERNAL_TOKEN", "api-secret")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_URL", "http://runner.internal:8000")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    session_id = "c" * 32
+    client = TestClient(main.app)
+    headers = {"Authorization": "Bearer api-secret"}
+
+    state = client.get(f"/internal/sessions/{session_id}", headers=headers)
+    assert state.status_code == 201
+    assert FakeAsyncClient.last_request == {
+        "method": "GET",
+        "url": f"http://runner.internal:8000/internal/sessions/{session_id}",
+        "headers": {"Authorization": "Bearer runner-secret"},
+    }
+
+    stopped = client.delete(f"/internal/sessions/{session_id}", headers=headers)
+    assert stopped.status_code == 201
+    assert FakeAsyncClient.last_request == {
+        "method": "DELETE",
+        "url": f"http://runner.internal:8000/internal/sessions/{session_id}",
+        "headers": {"Authorization": "Bearer runner-secret"},
+    }
