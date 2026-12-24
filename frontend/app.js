@@ -81,7 +81,10 @@
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
-    if (file) selectFile(file);
+    if (!file) return;
+    $("#file-picker-title").textContent = file.name;
+    $("#file-picker-caption").textContent = formatBytes(file.size);
+    runFileButton.disabled = $("#connection-state").dataset.state !== "online" || !["deb", "exe"].includes(fileTypeSelect.value);
   });
 
   for (const eventName of ["dragenter", "dragover"]) {
@@ -98,7 +101,11 @@
   }
   dropzone.addEventListener("drop", (event) => {
     const file = event.dataTransfer?.files?.[0];
-    if (file) selectFile(file);
+    if (!file) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    fileInput.files = transfer.files;
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
   function selectFile(file) {
