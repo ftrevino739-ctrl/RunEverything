@@ -67,3 +67,18 @@ Call this endpoint from a private scheduler (for example, a host cron job or an
 orchestrator job) at a regular interval. Do not expose the maintenance endpoint to
 the public internet. Cleanup is best-effort: the response reports removed session
 IDs and individual cleanup failures so operators can monitor the runner.
+
+## Virtual desktop and session controls
+
+The sandbox image includes Xvfb, Openbox, ImageMagick, xdotool and GTK launch helpers. After a `.deb` installs, the runner starts a private 1280×800 virtual X display. GUI processes are started as the unprivileged `appuser` (UID 10001), while package installation is performed as root only inside the disposable container.
+
+Private runner endpoints, all protected by `RUNNER_INTERNAL_TOKEN`:
+
+- `GET /internal/sessions/{id}/applications`: enumerate `.desktop` launchers as data; it does not execute them.
+- `POST /internal/sessions/{id}/launch` with `{"application_id":"..."}`: launches only an enumerated desktop ID using `gtk-launch` as `appuser`.
+- `GET /internal/sessions/{id}/screen`: returns a no-store PNG screenshot of the virtual display.
+- `POST /internal/sessions/{id}/input/click` with `{x,y,button}`: sends bounded mouse coordinates and a left/middle/right click.
+- `POST /internal/sessions/{id}/input/text` with `{text}`: types at most 256 printable characters.
+- `POST /internal/sessions/{id}/input/key` with `{key}`: accepts a strict keyboard shortcut allowlist.
+
+The API and backend relay screenshots as PNG snapshots; this first implementation uses polling rather than VNC/WebRTC. No ports are published from session containers, and their Docker network remains `none`. Browser access is mediated by per-session capability tokens at the backend; the internal runner token is never sent to the browser. Do not make the runner API public.
