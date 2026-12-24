@@ -136,7 +136,7 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
         "metadata": metadata,
         "execution": {
             "available": False,
-            "reason": "The isolated Linux runner is not implemented yet.",
+            "reason": "Private runner sessions are available to authenticated server components; browser launch and desktop streaming are not enabled.",
         },
     }
 
