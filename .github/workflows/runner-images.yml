@@ -18,6 +18,9 @@ on:
       - "runner/service.Dockerfile"
       - "runner/requirements.txt"
       - "runner/app/**"
+      - "backend/**"
+      - "compose.yaml"
+      - ".env.example"
       - ".github/workflows/runner-images.yml"
   workflow_dispatch:
 
