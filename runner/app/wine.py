@@ -1,0 +1,139 @@
+"""Windows executable compatibility runner using one Wine prefix per disposable container."""
+from __future__ import annotations
+
+import io
+import tarfile
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
+
+from app import main
+
+router = APIRouter()
+EXE_IMAGE = __import__("os").getenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:dev")
+
+
+@router.post("/internal/sessions/exe", status_code=201)
+async def create_exe_session(
+    file: UploadFile = File(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    main.authenticate(authorization)
+    filename = Path(file.filename or "program.exe").name
+    if Path(filename).suffix.lower() != ".exe":
+        raise HTTPException(status_code=415, detail="Only .exe files are supported by the Wine runner")
+
+    size = 0
+    while chunk := await file.read(1024 * 1024):
+        size += len(chunk)
+        if size > main.MAX_PACKAGE_BYTES:
+            await file.close()
+            raise HTTPException(status_code=413, detail="Executable exceeds the runner upload limit")
+    if size == 0:
+        await file.close()
+        raise HTTPException(status_code=400, detail="Uploaded executable is empty")
+
+    session_id = uuid.uuid4().hex
+    name = main.container_name(session_id)
+    client = main.get_docker_client()
+    try:
+        active = client.containers.list(filters={"label": ["app=runeverything", "runeverything.disposable=true"]})
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not check active runner capacity") from exc
+    if len(active) >= main.MAX_ACTIVE_SESSIONS:
+        raise HTTPException(status_code=429, detail="Runner session capacity has been reached")
+
+    container = None
+    try:
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            file.file.seek(0)
+            info = tarfile.TarInfo("program.exe")
+            info.size = size
+            info.mode = 0o400
+            tar.addfile(info, file.file)
+        container = client.containers.create(
+            image=EXE_IMAGE,
+            name=name,
+            command=["/bin/sh", "-lc", "while :; do sleep 3600; done"],
+            detach=True,
+            user="0:0",
+            network_mode="none",
+            mem_limit=main.MEMORY_LIMIT,
+            nano_cpus=int(main.CPU_LIMIT * 1_000_000_000),
+            pids_limit=main.PIDS_LIMIT,
+            cap_drop=["ALL"],
+            cap_add=["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"],
+            security_opt=["no-new-privileges:true"],
+            tmpfs={
+                "/tmp": "rw,nosuid,nodev,size=256m",
+                "/run": "rw,nosuid,nodev,size=64m",
+                "/var/tmp": "rw,nosuid,nodev,size=64m",
+            },
+            labels={
+                "app": "runeverything",
+                "runeverything.session": session_id,
+                "runeverything.disposable": "true",
+                "runeverything.format": "exe",
+            },
+        )
+        container.start()
+        if not container.put_archive("/home/appuser/Downloads", archive.getvalue()):
+            raise RuntimeError("Could not transfer executable into isolated container")
+        staged = container.exec_run(["test", "-s", "/home/appuser/Downloads/program.exe"], user="0:0")
+        if staged.exit_code != 0:
+            raise RuntimeError("Executable transfer did not complete")
+        main.start_virtual_desktop(container)
+        prefix_env = {
+            **main.desktop_environment(),
+            "WINEPREFIX": "/home/appuser/.wine",
+            "WINEARCH": "win64",
+            "WINEDEBUG": "-all",
+        }
+        init = container.exec_run(["wineboot", "--init"], user="10001:10001", environment=prefix_env)
+        if init.exit_code != 0:
+            raise HTTPException(status_code=422, detail="Wine could not initialize a clean per-session Windows prefix")
+        desktop = """[Desktop Entry]
+Type=Application
+Name=Uploaded Windows application (Wine)
+Exec=wine /home/appuser/Downloads/program.exe
+Terminal=false
+Categories=Utility;
+"""
+        container.exec_run(
+            ["/bin/sh", "-lc", "mkdir -p /home/appuser/.local/share/applications && cat > /home/appuser/.local/share/applications/runeverything-exe.desktop <<'EOF'\n" + desktop + "EOF\nchown -R 10001:10001 /home/appuser/.local"],
+            user="0:0",
+        )
+        return {
+            "id": session_id,
+            "status": "ready",
+            "format": "exe",
+            "runtime": "wine",
+            "container": "isolated",
+            "desktop": {
+                "available": True,
+                "mode": "authenticated-png-snapshots",
+                "width": main.DESKTOP_WIDTH,
+                "height": main.DESKTOP_HEIGHT,
+                "input": True,
+            },
+            "compatibility": "Wine is a compatibility layer, not Windows. Some installers and applications may not work.",
+        }
+    except HTTPException:
+        if container is not None:
+            try:
+                container.remove(force=True, v=True)
+            except Exception:
+                pass
+        raise
+    except Exception as exc:
+        if container is not None:
+            try:
+                container.remove(force=True, v=True)
+            except Exception:
+                pass
+        raise HTTPException(status_code=503, detail="Could not create isolated Wine session") from exc
+    finally:
+        await file.close()
