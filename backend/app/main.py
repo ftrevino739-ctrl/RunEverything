@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = Path(os.environ.get("RUNEVERYTHING_UPLOAD_DIR", APP_DIR.parent / "uploads"))
-SILIKE_ASSETS_DIR = Path(os.environ.get("RUNEVERYTHING_SILIKE_ASSETS_DIR", "/opt/runeverything/silike"))
+SILIKE_ASSETS_DIR = Path(os.environ.get("RUNEVERYTHING_SILIKE_ASSETS_DIR", APP_DIR.parent.parent / "local-runtime" / "silike"))
 MAX_UPLOAD_BYTES = int(os.environ.get("RUNEVERYTHING_MAX_UPLOAD_BYTES", 512 * 1024 * 1024))
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 FILE_ID = re.compile(r"^[a-f0-9]{32}$")
