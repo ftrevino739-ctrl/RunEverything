@@ -31,13 +31,15 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 
 ## IPA milestones
 
-### IPA-1 — intake and archive validation
+### IPA-1 — intake and archive validation — implemented
 
-- Add an IPA-specific upload endpoint and client route.
-- Validate ZIP structure and `Payload/*.app` layout safely.
-- Read `Info.plist` as data; never execute the uploaded app or helper scripts on the API host.
-- Store only in the local upload area with random IDs, SHA-256, size limits and expiry.
-- Unit tests: valid IPA, missing Payload, malformed ZIP, path traversal, duplicate paths, symlink entry, oversized archive and oversized expanded content.
+- [x] Add an IPA-specific upload endpoint and browser client route.
+- [x] Validate ZIP structure and `Payload/*.app` layout without extracting files.
+- [x] Read `Info.plist` as data; never execute the uploaded app or helper scripts on the API host.
+- [x] Store in the local upload area with random IDs, SHA-256, size limits, one-time token digests and TTL cleanup.
+- [x] Reject traversal paths, duplicate normalized paths, symlinks, encrypted ZIP entries, suspicious compression ratios, malformed archives and oversized expanded content.
+- [x] Test valid and malformed IPAs, missing app metadata/executable, invalid bundle IDs, path traversal, symlinks, duplicate entries, compression bombs, upload size limits and deletion/token revocation.
+- [ ] Runtime install/launch remains a later milestone; a successful upload is validation only.
 
 ### IPA-2 — boot the runtime in RunEverything
 
