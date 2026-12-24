@@ -80,11 +80,13 @@ services:
       RUNEVERYTHING_RUNNER_URL: http://runner:8000
       RUNEVERYTHING_RUNNER_TOKEN: ${RUNEVERYTHING_RUNNER_TOKEN:?Set RUNEVERYTHING_RUNNER_TOKEN in .env}
       RUNEVERYTHING_UPLOAD_DIR: /var/lib/runeverything/uploads
+      RUNEVERYTHING_SILIKE_ASSETS_DIR: /opt/runeverything/silike
       RUNEVERYTHING_MAX_UPLOAD_BYTES: ${RUNEVERYTHING_MAX_UPLOAD_BYTES:-536870912}
       RUNEVERYTHING_UPLOAD_TTL_SECONDS: ${RUNEVERYTHING_UPLOAD_TTL_SECONDS:-3600}
       RUNEVERYTHING_ALLOWED_ORIGINS: ${RUNEVERYTHING_ALLOWED_ORIGINS:?Set exact frontend origin in .env}
     volumes:
       - uploads:/var/lib/runeverything/uploads
+      - ./local-runtime/silike:/opt/runeverything/silike:ro
     healthcheck:
       test:
         - CMD
