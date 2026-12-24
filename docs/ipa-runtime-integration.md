@@ -1,0 +1,78 @@
+# IPA runtime integration plan
+
+## Priority and current truth
+
+IPA is the first new runtime target. APK is second and DMG is third. This document records the integration boundary and acceptance criteria; it does not claim IPA execution is implemented.
+
+Current RunEverything support remains `.deb` and `.exe`. The existing Docker runner is a Linux desktop/Wine runner. It is not an iOS runtime and must not be relabelled as one.
+
+## What the SiLike source establishes
+
+The inspected `rippleicethorn/SiLike-Android` source describes a browser-hosted iOS compatibility runtime:
+
+- The guest runtime is WebAssembly and uses browser workers, shared memory, OPFS-backed storage and WebGPU when available.
+- The page expects a cross-origin-isolated origin (COOP/COEP/CORP headers) for SharedArrayBuffer and its worker pool.
+- The Android port's `LocalHostServer` serves the page and bundled runtime from localhost and adds those isolation headers. Its desktop JVM host can serve the same shell.
+- The page's IPA flow installs a selected IPA into the guest environment. The source's current browser page fetches its sample catalogue/IPA; it does not expose a general-purpose guest networking bridge in the inspected `silike.js`.
+- The SiLike README explicitly lists missing Darwin/CFNetwork interfaces, including `CFHTTPMessage*`, as a cause of apps that install and launch but remain on a white startup screen.
+
+The SiLike README also distinguishes the Apache-2.0 web-shell files from the bundled runtime and system-image assets. Before copying bundled runtime binaries into RunEverything or redistributing them, their applicable terms and provenance must be verified. This is a repository integration requirement, not something the user needs to decide.
+
+## Target architecture
+
+Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is a separate browser/WASM execution target.
+
+1. **Local isolated web host.** Serve the SiLike-compatible shell from the local RunEverything runtime, not from an iframe to `run.silike.app`. The host must emit the required cross-origin isolation headers on the document and every relevant response. GitHub Pages alone cannot be assumed to provide those headers.
+2. **IPA intake and inspection.** Upload the IPA to the local API, enforce the configured size limit, calculate SHA-256, and inspect the ZIP central directory without extracting arbitrary paths. Validate that it contains a plausible `Payload/*.app/Info.plist`; report bundle identifier, version, executable, supported architectures and encryption status where those facts can be established. Reject traversal paths, symlinks, duplicate normalized paths, malformed archives and decompression bombs.
+3. **Browser runtime.** Start the guest runtime in the isolated browser origin. The browser owns the WASM memory, worker pool, OPFS guest disk and WebGPU canvas. Do not pretend this guest is a Docker desktop process. The current PNG/Xvfb session transport is not the correct display path for the WASM runtime; the page must render the guest canvas directly and expose bounded input.
+4. **Session boundary.** Give each run a random session identifier and short-lived capability. Keep IPA bytes and guest storage isolated per session; clear them when the session expires or is stopped. Do not expose the Docker socket, internal runner tokens or host filesystem to the guest.
+5. **Network, later milestone.** First prove offline boot/install/launch. Then implement guest-side Darwin networking APIs and a controlled bridge. Browser WASM cannot open arbitrary host TCP/UDP sockets directly. A bridge needs DNS resolution, TCP/TLS semantics, WebSocket/HTTP support, and eventually UDP/datagrams for real-time apps. Egress must be opt-in and deny loopback, private, link-local and cloud-metadata destinations; apply per-session bandwidth, connection and time limits. Never simply change Docker `network_mode=none` to `bridge`.
+6. **Compatibility reporting.** Show separate states for archive validation, install, launch, graphics, and networking. A successful install is not proof that an app launches; a visible home screen is not proof that login or gameplay works.
+
+## IPA milestones
+
+### IPA-1 — intake and archive validation
+
+- Add an IPA-specific upload endpoint and client route.
+- Validate ZIP structure and `Payload/*.app` layout safely.
+- Read `Info.plist` as data; never execute the uploaded app or helper scripts on the API host.
+- Store only in the local upload area with random IDs, SHA-256, size limits and expiry.
+- Unit tests: valid IPA, missing Payload, malformed ZIP, path traversal, duplicate paths, symlink entry, oversized archive and oversized expanded content.
+
+### IPA-2 — boot the runtime in RunEverything
+
+- Resolve and document the exact permitted SiLike shell/runtime asset set.
+- Reuse/adapt the local-host approach only where compatible; do not embed the remote SiLike website.
+- Verify COOP/COEP/CORP and `crossOriginIsolated === true`.
+- Boot the runtime, install a known non-encrypted sample IPA, launch it, render the canvas, and verify mouse/touch input.
+- Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
+- Do not enable the IPA Run action until this end-to-end test passes.
+
+### IPA-3 — persistent session lifecycle
+
+- Tie OPFS guest storage and uploaded IPA to a single local session.
+- Add stop/expiry cleanup and tests proving sessions do not share files or guest state.
+- Preserve the existing .deb/.exe paths unchanged.
+
+### IPA-4 — guest networking
+
+- Inventory the guest runtime's imported Darwin symbols and actual network calls.
+- Implement the smallest needed CFNetwork/Foundation compatibility layer with explicit tests.
+- Add a browser-safe host bridge using a constrained WebSocket or WebTransport tunnel to a local network broker.
+- Add DNS, TCP/TLS and HTTP tests before UDP.
+- Test a controlled HTTPS endpoint first; only then test apps that require login or real-time services.
+- Roblox is a stress-test candidate, not a compatibility promise. It may require APIs, graphics behavior, UDP and platform services beyond basic internet access.
+
+## Later targets
+
+### APK-1 — Android
+
+After IPA-1 through IPA-3 are complete, add a dedicated Android runtime. It must have its own guest isolation, graphics/input path, storage lifecycle and network policy. Do not reuse SiLike's iOS guest runtime for APK files.
+
+### DMG-1 — macOS
+
+Only after APK has a working end-to-end path, investigate whether a legally and technically viable macOS runtime exists for the target deployment. A DMG is a disk image, not itself an executable runtime; inspect and mount/extract it safely before deciding how to launch its contents. Do not claim native macOS compatibility from a Linux or Wine container.
+
+## Definition of done for the IPA priority
+
+IPA support is not complete until a clean CI run proves: safe IPA upload and inspection; isolated session creation; cross-origin-isolated WASM boot; install and launch of a known unencrypted test IPA; visible guest graphics; working input; stop/expiry cleanup; and no regression in existing .deb/.exe tests. Networking is a separate milestone and must be reported separately.
