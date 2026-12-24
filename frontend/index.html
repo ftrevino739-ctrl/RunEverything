@@ -3,80 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090a0c">
-  <meta name="description" content="RunEverything — un escritorio virtual para probar aplicaciones aisladas.">
-  <title>RunEverything · Desktop</title>
+  <meta name="theme-color" content="#e9edf5">
+  <meta name="description" content="RunEverything — un pequeño escritorio para abrir aplicaciones en entornos aislados.">
+  <title>RunEverything</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <noscript><p class="noscript">RunEverything necesita JavaScript activado.</p></noscript>
-  <main class="app-shell">
-    <header class="topbar">
-      <a class="wordmark" href="./"><span class="brand-mark">R</span><span>RunEverything</span><span class="edition">DESKTOP</span></a>
-      <div class="topbar-right">
-        <span id="connection-state" class="connection-state" data-state="checking"><i></i><span>Comprobando equipo…</span></span>
-        <a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">SOURCE ↗</a>
-      </div>
+  <noscript><p>RunEverything necesita JavaScript activado.</p></noscript>
+  <main class="desktop-shell">
+    <header class="system-bar">
+      <div class="system-brand"><span class="system-symbol">R</span><strong>RunEverything</strong><span class="system-divider">|</span><span>Desktop</span></div>
+      <div class="system-right"><span id="connection-state" class="connection-state" data-state="checking"><i></i><span>Comprobando…</span></span><span id="clock" class="clock"></span></div>
     </header>
 
-    <section class="workspace">
-      <section id="welcome" class="welcome">
-        <div class="welcome-card">
-          <div class="eyebrow">VIRTUAL APP LAB / 01</div>
-          <h1>Tu escritorio.<br><em>Tus aplicaciones.</em></h1>
-          <p class="intro">Prueba aplicaciones en un entorno aislado, directamente desde este escritorio.</p>
-          <div class="formats" aria-label="Formatos disponibles">
-            <span class="format active">DEB <small>READY</small></span>
-            <span class="format active">EXE <small>WINE</small></span>
-            <span class="format future">APK <small>NEXT</small></span>
-            <span class="format future">IPA</span>
-            <span class="format future">DMG</span>
-          </div>
-          <label class="dropzone" id="dropzone" for="file">
-            <span class="upload-mark">[ + ]</span>
-            <strong>Arrastra un archivo aquí</strong>
-            <span class="muted">.deb o .exe · máximo 512 MB</span>
-            <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
-          </label>
-          <p id="status" class="status" role="status" aria-live="polite">Conectando con el motor local…</p>
-        </div>
-      </section>
-
-      <section id="package-card" class="package-card" hidden aria-live="polite">
-        <div class="package-title"><span class="eyebrow">PACKAGE QUEUED</span><h2 id="package-name"></h2><span id="package-size" class="muted"></span></div>
-        <dl id="metadata" class="metadata"></dl>
-        <button id="start-session" class="button primary" type="button">Iniciar entorno</button>
-      </section>
-
-      <section id="session" class="session" hidden aria-live="polite">
-        <div class="sessionbar">
-          <div class="session-ident"><span class="live-dot"></span><div><strong id="session-title">Aplicación en ejecución</strong><small id="session-state">Preparando entorno…</small></div></div>
-          <div class="session-actions">
-            <select id="applications" aria-label="Aplicación" disabled><option>Buscando aplicaciones…</option></select>
-            <button id="refresh-apps" class="button" type="button" disabled>APPS</button>
-            <button id="launch-app" class="button" type="button" disabled>OPEN</button>
-            <button id="refresh-screen" class="button" type="button" disabled>SYNC</button>
-            <button id="stop-session" class="button danger" type="button">STOP</button>
-          </div>
-        </div>
-        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio remoto. Haz clic y arrastra para controlar el ratón; escribe para usar el teclado.">
-          <img id="desktop-screen" alt="Escritorio virtual" draggable="false">
-          <div id="desktop-placeholder" class="desktop-placeholder"><span>[ RUNEVERYTHING ]</span><small>Iniciando entorno gráfico…</small></div>
-        </div>
-        <div class="desktop-hint">MOUSE: CLICK / DRAG &nbsp; · &nbsp; KEYBOARD: TYPE &nbsp; · &nbsp; ESC: BROWSER FOCUS</div>
-      </section>
+    <section class="desktop-area" aria-label="Escritorio">
+      <button id="execute-shortcut" class="desktop-shortcut" type="button" aria-label="Abrir Execute">
+        <span class="app-icon"><span class="app-icon-glyph">›_</span></span>
+        <span class="shortcut-label">Execute</span>
+      </button>
+      <div class="desktop-note">A simple place to run your apps.</div>
     </section>
 
-    <nav class="dock" aria-label="Barra ASCII de herramientas">
-      <span class="dock-brand">[ R ]</span>
-      <span class="dock-item">[ FILE ]</span>
-      <span class="dock-item">[ DESKTOP ]</span>
-      <span class="dock-item">[ INPUT ]</span>
-      <span class="dock-spacer"></span>
-      <span class="dock-status">LOCAL / SANDBOXED</span>
-    </nav>
+    <footer class="taskbar" aria-label="Barra de tareas">
+      <button class="taskbar-start" type="button" aria-label="Inicio">[ R ]</button>
+      <span class="taskbar-separator">|</span>
+      <button id="taskbar-execute" class="taskbar-app" type="button"><span class="taskbar-app-icon">›_</span><span>Execute</span></button>
+      <span class="taskbar-spacer"></span>
+      <span class="taskbar-runtime">LOCAL RUNTIME</span>
+      <span class="taskbar-clock" id="taskbar-clock"></span>
+    </footer>
   </main>
+
+  <dialog id="execute-dialog" class="execute-dialog">
+    <form id="execute-form" class="dialog-content">
+      <div class="dialog-heading">
+        <div class="dialog-app-icon">›_</div>
+        <div><p class="dialog-eyebrow">RUN EVERYTHING</p><h1>Execute</h1><p class="dialog-subtitle">Choose a file type and select the file you want to open.</p></div>
+        <button id="close-dialog" class="icon-button" type="button" aria-label="Close">×</button>
+      </div>
+      <label class="field-label" for="file-type">File type</label>
+      <select id="file-type" class="select-control">
+        <option value="exe">Windows application (.exe)</option>
+        <option value="deb">Linux package (.deb)</option>
+        <option value="apk">Android package (.apk) — coming soon</option>
+        <option value="ipa">iOS app (.ipa) — experimental roadmap</option>
+        <option value="dmg">macOS disk image (.dmg) — coming soon</option>
+      </select>
+      <label class="field-label" for="file">Choose file</label>
+      <label id="dropzone" class="file-picker" for="file">
+        <span class="file-picker-symbol">↑</span>
+        <span class="file-picker-title" id="file-picker-title">Choose a .exe file</span>
+        <span class="file-picker-caption" id="file-picker-caption">or drag and drop it here · up to 512 MB</span>
+        <input id="file" type="file" accept=".exe,application/vnd.microsoft.portable-executable">
+      </label>
+      <p id="status" class="status" role="status" aria-live="polite">Connecting to the local runtime…</p>
+      <div class="dialog-actions">
+        <button id="cancel-execute" class="apple-button secondary" type="button">Cancel</button>
+        <button id="run-file" class="apple-button primary" type="submit" disabled>Execute</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section id="package-card" class="package-card" hidden aria-live="polite">
+    <div class="package-title"><h2 id="package-name"></h2><span id="package-size" class="muted"></span></div>
+    <dl id="metadata" class="metadata"></dl>
+    <button id="start-session" class="apple-button primary" type="button">Start</button>
+  </section>
+
+  <section id="session" class="session-window" hidden aria-live="polite">
+    <div class="session-titlebar">
+      <div class="window-controls"><button id="stop-session" class="window-close" type="button" aria-label="Stop">×</button><span></span><span></span></div>
+      <div class="session-window-title" id="session-title">Application</div>
+      <div class="session-window-tools">
+        <select id="applications" aria-label="Application" disabled><option>Loading…</option></select>
+        <button id="refresh-apps" class="apple-button compact" type="button" disabled>Refresh</button>
+        <button id="launch-app" class="apple-button compact" type="button" disabled>Open</button>
+        <button id="refresh-screen" class="apple-button compact" type="button" disabled>Sync</button>
+      </div>
+    </div>
+    <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Remote app desktop. Click and drag to control the mouse; type to use the keyboard.">
+      <img id="desktop-screen" alt="Virtual application desktop" draggable="false">
+      <div id="desktop-placeholder" class="desktop-placeholder"><span>Starting application…</span></div>
+    </div>
+    <div class="session-status"><span id="session-state">Preparing isolated environment…</span><span>SECURE SESSION</span></div>
+  </section>
+
   <script src="./session-api.js"></script>
   <script src="./app.js"></script>
+  <script>
+    (() => {
+      const clock = () => {
+        const now = new Date();
+        const value = now.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+        document.querySelector("#clock").textContent = value;
+        document.querySelector("#taskbar-clock").textContent = value;
+      };
+      clock(); setInterval(clock, 30000);
+    })();
+  </script>
 </body>
 </html>
