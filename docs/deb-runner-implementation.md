@@ -16,11 +16,11 @@ The API must not receive the container-runtime socket. A separate runner service
 
 1. API validates the upload, size, checksum, and package metadata. Metadata inspection must not execute package scripts.
 2. API creates a short-lived session record and passes an opaque package reference to the private runner service.
-3. Runner creates one fresh container for that session. The uploaded package is mounted read-only at a fixed path; no host directories, credentials, runtime sockets, or user home directories are mounted.
+3. Runner creates one fresh container for that session. The package is transferred as an archive into the container; no host directories, credentials, runtime sockets, or user home directories are mounted.
 4. Container installs the package inside its own disposable filesystem. Package maintainer scripts therefore run only inside this sandbox.
-5. Runner starts a virtual X display and a window manager, then exposes the display through an authenticated browser-streaming gateway.
-6. Browser receives a short-lived session token. It never receives runner-host credentials or direct access to the container runtime.
-7. Stop, disconnect timeout, quota exhaustion, or session TTL expiry destroys the container and temporary files.
+5. Runner starts a private 1280×800 Xvfb display and Openbox. Installed `.desktop` launchers are enumerated as data and launched by desktop ID as the unprivileged `appuser`.
+6. The runner captures PNG screenshots and accepts bounded mouse/keyboard actions through authenticated private endpoints. The backend exposes these through a per-session bearer capability; the internal runner credential never reaches the browser.
+7. Stop or the scheduled session-TTL cleanup destroys the container and revokes the backend capability.
 
 ## Minimum container restrictions
 
@@ -31,7 +31,7 @@ The API must not receive the container-runtime socket. A separate runner service
 - Enforce CPU, memory, process-count, disk, and wall-clock limits at the runtime, not only in application code.
 - Use a non-root account to launch the desktop application after package installation. Installation itself may require root inside the container; the container remains disposable and restricted.
 - Keep the root filesystem ephemeral. Mount the package read-only and use bounded temporary storage.
-- Do not publish raw VNC. Put the browser gateway behind TLS and short-lived, session-scoped authorization.
+- Session containers publish no ports and retain `network_mode=none`. Do not publish raw VNC. The current browser transport is authenticated PNG snapshot polling with bounded input actions, not a low-latency VNC/WebRTC stream.
 
 ## Launch selection
 
@@ -58,4 +58,6 @@ Do not execute a filename, desktop-entry `Exec` value, or user-supplied command 
 
 ## Current status
 
-The current API accepts and inspects `.deb` uploads only. It does not install or execute packages, create sessions, or stream a desktop. Do not enable an execution button until the runner lifecycle and acceptance tests above are implemented.
+Implemented: `.deb` upload/inspection, per-session disposable Docker containers, isolated package installation, virtual Xvfb/Openbox desktop, desktop launcher discovery, `gtk-launch` as the unprivileged user, PNG capture, allowlisted mouse/keyboard input, private backend-to-runner proxy, per-session upload/session capability tokens, and cleanup of expired runner sessions and matching token files. Automated unit/API tests cover these contracts, and CI builds both Docker images.
+
+Not yet complete: the frontend must consume the public capability-token API and display/poll the PNG desktop; transport is snapshot polling rather than VNC/WebRTC; account identity, per-user quotas, abuse controls and production deployment hardening are still required. Do not expose unrestricted uploads publicly until those controls are in place.
