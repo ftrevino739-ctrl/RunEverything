@@ -110,7 +110,7 @@ jobs:
 
           upload_response=$(curl -sS -w "\n%{http_code}" -F file=@/tmp/runeverything-smoke.deb http://127.0.0.1:8000/api/files/deb)
           upload_code=$(printf "%s\n" "$upload_response" | tail -n 1)
-          upload=$(printf "%s\n" "$upload_response" | sed "$d")
+          upload=$(printf "%s\n" "$upload_response" | sed '$d')
           if [[ "$upload_code" != "200" ]]; then
             echo "Package upload failed ($upload_code): $upload"
             docker compose --env-file .env.example logs api runner
@@ -124,7 +124,7 @@ jobs:
             -d "{\"file_id\":\"$file_id\",\"upload_token\":\"$upload_token\"}" \
             http://127.0.0.1:8000/api/sessions)
           session_code=$(printf "%s\n" "$session_response" | tail -n 1)
-          session=$(printf "%s\n" "$session_response" | sed "$d")
+          session=$(printf "%s\n" "$session_response" | sed '$d')
           if [[ "$session_code" != "201" ]]; then
             echo "Session creation failed ($session_code): $session"
             docker compose --env-file .env.example logs api runner
