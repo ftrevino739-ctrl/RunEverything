@@ -231,7 +231,7 @@ async def ios_runtime_index() -> HTMLResponse:
         raise HTTPException(status_code=503, detail="SiLike index document could not be read") from exc
     bridge_tag = '<script src="/ios-runtime-bridge.js"></script>'
     if "</body>" in document and bridge_tag not in document:
-        document = document.replace("</body>", f"  {bridge_tag}\\n</body>")
+        document = document.replace("</body>", f"  {bridge_tag}</body>")
     return HTMLResponse(
         content=document,
         headers={
