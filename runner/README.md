@@ -58,7 +58,7 @@ execution is unavailable until those parts are implemented and tested.
 
 ## Session expiration
 
-Every disposable container is labelled with its RunEverything session ID and creation time.
+Every disposable container is labelled with its RunEverything session ID and creation time. The runner refuses new sessions when `RUNNER_MAX_ACTIVE_SESSIONS` is reached (default: 4), counting only currently running RunEverything containers.
 The private endpoint `POST /internal/maintenance/cleanup` removes only RunEverything
 containers older than `RUNNER_SESSION_TTL_SECONDS` (default: 3600 seconds; minimum:
 60 seconds). It requires the same internal bearer token as session management.
