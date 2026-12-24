@@ -56,3 +56,12 @@ jobs:
           docker exec --user 0:0 "$name" test -s /tmp/runeverything-smoke.png
       - name: Build private runner API image
         run: docker build --pull -t runeverything-runner-service:ci -f runner/service.Dockerfile runner
+
+      - name: Build API image
+        run: docker build --pull -t runeverything-api:ci -f backend/Dockerfile backend
+      - name: Validate self-hosting Compose configuration
+        env:
+          RUNEVERYTHING_INTERNAL_TOKEN: ci-internal-token-not-for-production
+          RUNEVERYTHING_RUNNER_TOKEN: ci-runner-token-not-for-production
+          RUNEVERYTHING_ALLOWED_ORIGINS: https://example.invalid
+        run: docker compose --env-file .env.example config --quiet
