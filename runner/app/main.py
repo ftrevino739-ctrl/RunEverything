@@ -173,8 +173,8 @@ class KeyInput(BaseModel):
 def health() -> dict[str, Any]:
     try:
         get_docker_client()
-    except HTTPException:
-        return {"status": "degraded", "runtime": "unavailable"}
+    except HTTPException as exc:
+        raise HTTPException(status_code=503, detail="Docker runtime unavailable") from exc
     return {"status": "ok", "runtime": "docker", "execution": "isolated"}
 
 
