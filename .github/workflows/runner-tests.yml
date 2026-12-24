@@ -1,4 +1,4 @@
-name: Runner tests
+name: Runner and Wine tests
 
 on:
   push:
