@@ -52,7 +52,9 @@ async def create_exe_session(
             file.file.seek(0)
             info = tarfile.TarInfo("program.exe")
             info.size = size
-            info.mode = 0o400
+            info.mode = 0o500
+            info.uid = 10001
+            info.gid = 10001
             tar.addfile(info, file.file)
         container = client.containers.create(
             image=EXE_IMAGE,
