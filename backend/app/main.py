@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import secrets
 import re
 import subprocess
 import uuid
@@ -11,7 +12,8 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
@@ -127,8 +129,16 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
         destination.unlink(missing_ok=True)
         raise
 
+    upload_token = secrets.token_urlsafe(32)
+    try:
+        store_token_digest(UPLOAD_DIR / f"{file_id}.upload-token", upload_token)
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Could not create upload access token") from exc
+
     return {
         "id": file_id,
+        "upload_token": upload_token,
         "filename": filename,
         "size": total,
         "sha256": digest.hexdigest(),
@@ -143,6 +153,39 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
 
 class SessionRequest(BaseModel):
     file_id: str
+
+
+class PublicSessionRequest(BaseModel):
+    file_id: str
+    upload_token: str = Field(min_length=32, max_length=128)
+
+
+class LaunchRequest(BaseModel):
+    application_id: str = Field(min_length=1, max_length=128)
+
+
+def store_token_digest(path: Path, token: str) -> None:
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="ascii") as output:
+        output.write(digest)
+
+
+def token_matches(path: Path, token: str) -> bool:
+    try:
+        expected = path.read_text(encoding="ascii").strip()
+    except OSError:
+        return False
+    supplied = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return bool(expected) and hmac.compare_digest(expected, supplied)
+
+
+def authenticate_session(session_id: str, authorization: str | None) -> None:
+    if not FILE_ID.fullmatch(session_id):
+        raise HTTPException(status_code=400, detail="Invalid session ID")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not supplied or not token_matches(UPLOAD_DIR / f"{session_id}.session-token", supplied):
+        raise HTTPException(status_code=401, detail="Invalid or expired session token")
 
 
 def authenticate_internal(authorization: str | None) -> None:
@@ -190,6 +233,7 @@ async def create_runner_session(
             pass
         raise HTTPException(status_code=response.status_code, detail=detail)
     package_path.unlink(missing_ok=True)
+    (UPLOAD_DIR / f"{request.file_id}.upload-token").unlink(missing_ok=True)
     return response.json()
 
 
@@ -237,6 +281,143 @@ async def delete_runner_session(
     return response.json()
 
 
+
+@app.post("/api/sessions", status_code=201)
+async def create_public_session(request: PublicSessionRequest) -> dict[str, Any]:
+    if not FILE_ID.fullmatch(request.file_id):
+        raise HTTPException(status_code=400, detail="Invalid file ID")
+    package_path = UPLOAD_DIR / f"{request.file_id}.deb"
+    if not package_path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded package not found")
+    upload_token_path = UPLOAD_DIR / f"{request.file_id}.upload-token"
+    if not token_matches(upload_token_path, request.upload_token):
+        raise HTTPException(status_code=401, detail="Invalid or expired upload token")
+
+    internal_token = os.getenv("RUNEVERYTHING_INTERNAL_TOKEN", "")
+    if not internal_token:
+        raise HTTPException(status_code=503, detail="Session service is not configured")
+    session = await create_runner_session(
+        SessionRequest(file_id=request.file_id),
+        authorization=f"Bearer {internal_token}",
+    )
+    session_id = str(session.get("id", ""))
+    if not FILE_ID.fullmatch(session_id):
+        raise HTTPException(status_code=502, detail="Runner returned an invalid session ID")
+
+    session_token = secrets.token_urlsafe(32)
+    token_path = UPLOAD_DIR / f"{session_id}.session-token"
+    try:
+        store_token_digest(token_path, session_token)
+    except OSError as exc:
+        try:
+            await call_runner("DELETE", f"/internal/sessions/{session_id}")
+        except HTTPException:
+            pass
+        raise HTTPException(status_code=503, detail="Could not create session access token") from exc
+
+    return {**session, "session_token": session_token}
+
+
+async def call_runner(method: str, path: str, json_data: dict[str, Any] | None = None):
+    base_url, runner_token = runner_config()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
+            response = await client.request(
+                method,
+                f"{base_url}{path}",
+                headers={"Authorization": f"Bearer {runner_token}"},
+                json=json_data,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Private runner could not be reached") from exc
+    if response.status_code >= 400:
+        detail = "Private runner rejected the request"
+        try:
+            detail = str(response.json().get("detail", detail))[:1000]
+        except (ValueError, AttributeError):
+            pass
+        raise HTTPException(status_code=response.status_code, detail=detail)
+    return response
+
+
+@app.get("/api/sessions/{session_id}/applications")
+async def public_applications(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_session(session_id, authorization)
+    response = await call_runner("GET", f"/internal/sessions/{session_id}/applications")
+    return response.json()
+
+
+@app.post("/api/sessions/{session_id}/launch")
+async def public_launch(
+    session_id: str,
+    request: LaunchRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_session(session_id, authorization)
+    response = await call_runner(
+        "POST",
+        f"/internal/sessions/{session_id}/launch",
+        {"application_id": request.application_id},
+    )
+    return response.json()
+
+
+@app.get("/api/sessions/{session_id}/screen")
+async def public_screen(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    authenticate_session(session_id, authorization)
+    response = await call_runner("GET", f"/internal/sessions/{session_id}/screen")
+    return Response(
+        content=response.content,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store, max-age=0", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/api/sessions/{session_id}/input/{input_type}")
+async def public_input(
+    session_id: str,
+    input_type: str,
+    request: dict[str, Any],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_session(session_id, authorization)
+    if input_type not in {"click", "text", "key"}:
+        raise HTTPException(status_code=404, detail="Unknown input type")
+    response = await call_runner(
+        "POST",
+        f"/internal/sessions/{session_id}/input/{input_type}",
+        request,
+    )
+    return response.json()
+
+
+@app.get("/api/sessions/{session_id}")
+async def public_session_state(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_session(session_id, authorization)
+    response = await call_runner("GET", f"/internal/sessions/{session_id}")
+    return response.json()
+
+
+@app.delete("/api/sessions/{session_id}")
+async def public_stop_session(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate_session(session_id, authorization)
+    response = await call_runner("DELETE", f"/internal/sessions/{session_id}")
+    (UPLOAD_DIR / f"{session_id}.session-token").unlink(missing_ok=True)
+    return response.json()
+
+
 @app.delete("/api/files/{file_id}")
 def delete_file(file_id: str) -> dict[str, str]:
     if not FILE_ID.fullmatch(file_id):
@@ -245,4 +426,5 @@ def delete_file(file_id: str) -> dict[str, str]:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     path.unlink()
+    (UPLOAD_DIR / f"{file_id}.upload-token").unlink(missing_ok=True)
     return {"status": "deleted"}
