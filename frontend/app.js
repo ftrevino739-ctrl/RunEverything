@@ -93,7 +93,8 @@
     $("#package-size").textContent = formatBytes(file.size);
     $("#metadata").replaceChildren();
     $("#start-session").disabled = false;
-    setStatus("Archivo seleccionado. Inicia el entorno aislado para ejecutarlo.");
+    setStatus("Archivo seleccionado. Iniciando su entorno aislado automáticamente…");
+    void startSession();
   }
 
   function formatBytes(bytes) {
