@@ -1,0 +1,39 @@
+name: Wine executable runner
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "runner/wine.Dockerfile"
+      - "runner/app/wine.py"
+      - "runner/app/main.py"
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/e2e_wine_smoke.sh"
+      - ".github/workflows/wine-runner.yml"
+      - "compose.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wine-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build disposable Wine image
+        run: docker build --pull -t runeverything-exe-runner:ci -f runner/wine.Dockerfile runner
+      - name: Verify Wine runtime and virtual display
+        run: |
+          docker run -d --name wine-runtime-smoke --network none runeverything-exe-runner:ci
+          trap 'docker rm -f wine-runtime-smoke >/dev/null 2>&1 || true' EXIT
+          docker exec wine-runtime-smoke wine --version
+          docker exec wine-runtime-smoke /bin/sh -lc 'Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & sleep 2; xdpyinfo -display :99 >/dev/null'
+      - name: Build API and runner service images
+        run: |
+          docker build -t runeverything-runner-service:ci -f runner/service.Dockerfile runner
+          docker build -t runeverything-api:ci -f backend/Dockerfile backend
+      - name: Run Wine executable end-to-end test
+        run: bash scripts/e2e_wine_smoke.sh
