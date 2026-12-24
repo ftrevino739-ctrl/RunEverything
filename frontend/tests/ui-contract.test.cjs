@@ -16,7 +16,7 @@ test("published page loads the capability client before the UI controller", () =
 test("page exposes the complete Debian desktop session controls", () => {
   for (const id of [
     "api-url", "save-server", "file", "start-session", "stop-session",
-    "applications", "launch-app", "refresh-screen", "desktop-frame",
+    "applications", "launch-app", "refresh-apps", "refresh-screen", "desktop-frame",
     "desktop-screen", "session-state",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
