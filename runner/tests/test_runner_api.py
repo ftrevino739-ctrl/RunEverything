@@ -1,5 +1,3 @@
-import io
-import os
 import sys
 import tarfile
 from pathlib import Path
@@ -96,8 +94,8 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
     assert settings["security_opt"] == ["no-new-privileges:true"]
     assert settings["mem_limit"]
     assert settings["pids_limit"]
-    assert settings["ports"] if "ports" in settings else True
     assert "volumes" not in settings
+    assert "ports" not in settings
 
 
 def test_failed_install_removes_container(monkeypatch):
@@ -153,6 +151,21 @@ def test_runner_rejects_non_deb_and_empty_upload(monkeypatch):
     assert container.started is False
 
 
+def test_runner_enforces_upload_size_limit(monkeypatch):
+    container = FakeContainer()
+    client = client_for(monkeypatch, FakeDocker(container))
+    monkeypatch.setattr(main, "MAX_PACKAGE_BYTES", 3)
+
+    response = client.post(
+        "/internal/sessions",
+        headers={"Authorization": "Bearer test-secret"},
+        files={"file": ("large.deb", b"four", "application/vnd.debian.binary-package")},
+    )
+
+    assert response.status_code == 413
+    assert container.started is False
+
+
 def test_session_id_validation_prevents_arbitrary_container_lookup(monkeypatch):
     container = FakeContainer()
     client = client_for(monkeypatch, FakeDocker(container))
@@ -161,5 +174,11 @@ def test_session_id_validation_prevents_arbitrary_container_lookup(monkeypatch):
         "/internal/sessions/not-valid",
         headers={"Authorization": "Bearer test-secret"},
     )
+    delete = client.delete(
+        "/internal/sessions/not-valid",
+        headers={"Authorization": "Bearer test-secret"},
+    )
 
     assert response.status_code == 400
+    assert delete.status_code == 400
+    assert container.started is False

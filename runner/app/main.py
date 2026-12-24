@@ -170,9 +170,10 @@ def get_session(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     authenticate(authorization)
+    name = container_name(session_id)
     client = get_docker_client()
     try:
-        container = client.containers.get(container_name(session_id))
+        container = client.containers.get(name)
         container.reload()
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
@@ -185,9 +186,10 @@ def delete_session(
     authorization: str | None = Header(default=None),
 ) -> dict[str, str]:
     authenticate(authorization)
+    name = container_name(session_id)
     client = get_docker_client()
     try:
-        container = client.containers.get(container_name(session_id))
+        container = client.containers.get(name)
         container.remove(force=True, v=True)
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
