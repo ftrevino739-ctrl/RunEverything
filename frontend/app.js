@@ -12,6 +12,9 @@
   const desktopImage = $("#desktop-screen");
   const desktopPlaceholder = $("#desktop-placeholder");
   const appSelect = $("#applications");
+  const executeDialog = $("#execute-dialog");
+  const fileTypeSelect = $("#file-type");
+  const runFileButton = $("#run-file");
 
   const LOCAL_API = "http://127.0.0.1:8000";
 
@@ -42,15 +45,40 @@
       if (health.execution !== "session-gateway" || health.status !== "ok") throw new Error("Runner no disponible");
       indicator.dataset.state = "online";
       indicator.querySelector("span").textContent = "Equipo conectado";
-      setStatus("Motor local conectado. Selecciona un .deb o .exe para probarlo.", "success");
+      setStatus("Ready. Open Execute to choose an application package.", "success");
+      runFileButton.disabled = false;
       fileInput.disabled = false;
     } catch (_) {
       indicator.dataset.state = "offline";
       indicator.querySelector("span").textContent = "Motor local desconectado";
-      setStatus("Para ejecutar archivos gratis, inicia RunEverything en tu equipo. La página web no necesita un servidor de pago.", "error");
+      setStatus("Start the local RunEverything runtime to execute files.", "error");
       fileInput.disabled = true;
+      runFileButton.disabled = true;
     }
   }
+
+  function openExecute() { if (!executeDialog.open) executeDialog.showModal(); }
+  $("#execute-shortcut").addEventListener("click", openExecute);
+  $("#taskbar-execute").addEventListener("click", openExecute);
+  $("#close-dialog").addEventListener("click", () => executeDialog.close());
+  $("#cancel-execute").addEventListener("click", () => executeDialog.close());
+  $("#execute-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const file = fileInput.files?.[0];
+    if (!file) { setStatus("Choose a file first.", "error"); return; }
+    executeDialog.close();
+    selectFile(file);
+  });
+  fileTypeSelect.addEventListener("change", () => {
+    const type = fileTypeSelect.value;
+    const supported = ["deb", "exe"].includes(type);
+    const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "APK support is coming soon", ipa: "IPA support is planned through SiLike", dmg: "DMG support is coming soon" };
+    $("#file-picker-title").textContent = labels[type];
+    $("#file-picker-caption").textContent = supported ? "or drag and drop it here · up to 512 MB" : "This format is not executable in the current build yet.";
+    fileInput.accept = supported ? `.${type}` : `.${type}`;
+    fileInput.value = "";
+    runFileButton.disabled = !supported || $("#connection-state").dataset.state !== "online";
+  });
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
@@ -94,7 +122,7 @@
     $("#package-size").textContent = formatBytes(file.size);
     $("#metadata").replaceChildren();
     $("#start-session").disabled = false;
-    setStatus("Archivo seleccionado. Iniciando su entorno aislado automáticamente…");
+    setStatus("File selected. Starting its isolated environment…");
     void startSession();
   }
 
@@ -136,13 +164,13 @@
     try {
       client = newClient();
       const format = selectedFile.name.toLowerCase().endsWith(".exe") ? "exe" : "deb";
-      setStatus("Subiendo y verificando el archivo…");
+      setStatus("Uploading and verifying file…");
       uploadInfo = await client.upload(selectedFile);
       renderMetadata(uploadInfo.metadata);
       if (!uploadInfo.execution?.available) {
         throw new Error(uploadInfo.execution?.reason || "El servidor no tiene un runner configurado.");
       }
-      setStatus(format === "exe" ? "Archivo recibido. Creando contenedor Wine aislado…" : "Paquete recibido. Creando contenedor Linux aislado…");
+      setStatus(format === "exe" ? "Creating isolated Windows compatibility environment…" : "Creating isolated Linux environment…");
       const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
       packageCard.hidden = true;
@@ -150,14 +178,14 @@
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
       $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
-      setStatus(format === "exe" ? "Sesión Wine iniciada. La compatibilidad depende de la aplicación." : "Paquete instalado en el entorno aislado.", "success");
+      setStatus(format === "exe" ? "Isolated Windows environment started." : "Package installed in the isolated environment.", "success");
       await loadApplications();
       if (!appSelect.disabled && appSelect.value) {
         await client.launch(appSelect.value);
-        setStatus(`Aplicación ${appSelect.selectedOptions[0].textContent} iniciada. Ya puedes usarla en el escritorio.`, "success");
+        setStatus(`Application ${appSelect.selectedOptions[0].textContent} started.`, "success");
         await refreshScreen();
       } else {
-        setStatus("El paquete se instaló, pero no se detectó una aplicación gráfica automática. Revisa la lista de aplicaciones.", "error");
+        setStatus("The package installed, but no graphical application was detected.", "error");
       }
       scheduleScreenRefresh();
     } catch (error) {
@@ -168,6 +196,7 @@
       }
       sessionActive = false;
       sessionPanel.hidden = true;
+      welcome.hidden = false;
       $("#start-session").disabled = false;
       setStatus(error.message || "No se pudo iniciar el entorno.", "error");
     } finally {
