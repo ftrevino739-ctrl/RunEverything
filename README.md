@@ -12,19 +12,17 @@ Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. Incluye
 - **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
 - **Formatos disponibles:** `.deb` y `.exe` mediante Wine. `.apk`, `.ipa` y `.dmg` siguen pendientes.
 
-## Inicio rápido en un host Linux con Docker
+## Ejecutar gratis desde tu propio equipo
 
-Consulta [la guía de despliegue](docs/self-hosting.md).
+La página de GitHub Pages no necesita un servidor alquilado. Para ejecutar programas, tu equipo debe aportar el motor local. En Fedora/Linux, clona este repositorio y ejecuta:
 
 ```bash
-cp .env.example .env
-# Edita .env y genera dos secretos distintos con: openssl rand -hex 32
-docker compose --profile build-only build sandbox-image exe-sandbox-image
-docker compose build runner api
-docker compose up -d runner api cleanup
+bash scripts/install-local.sh
 ```
 
-El API queda enlazado a `127.0.0.1:8000`. Coloca un proxy TLS delante y configura el origen HTTPS exacto en `RUNEVERYTHING_ALLOWED_ORIGINS`. El runner y el socket Docker nunca se exponen al navegador.
+El instalador crea secretos locales, construye los entornos Debian/Wine y levanta la API en `127.0.0.1:8000`. Después abre [RunEverything](https://ftrevino739-ctrl.github.io/RunEverything/); la web detecta el motor local automáticamente. No publiques el puerto ni compartas el archivo `.env`.
+
+En Fedora, si Docker aún no está instalado, el script muestra los comandos para instalarlo y habilitarlo. La primera construcción descarga imágenes y puede tardar; después el inicio es local y no requiere pagar hosting. Consulta [la guía local y de self-hosting](docs/self-hosting.md).
 
 ## Desarrollo local
 
