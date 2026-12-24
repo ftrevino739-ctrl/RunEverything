@@ -155,6 +155,10 @@ class TextInput(BaseModel):
     text: str = Field(min_length=1, max_length=256)
 
 
+class LaunchInput(BaseModel):
+    application_id: str = Field(min_length=1, max_length=128)
+
+
 class KeyInput(BaseModel):
     key: Literal[
         "Return", "Escape", "Tab", "space", "BackSpace", "Delete",
@@ -343,10 +347,11 @@ def get_applications(
 @app.post("/internal/sessions/{session_id}/launch")
 def launch_application(
     session_id: str,
-    application_id: str,
+    request: LaunchInput,
     authorization: str | None = Header(default=None),
 ) -> dict[str, str]:
     authenticate(authorization)
+    application_id = request.application_id
     if not APPLICATION_ID.fullmatch(application_id):
         raise HTTPException(status_code=400, detail="Invalid desktop application ID")
     container = get_session_container(session_id)
