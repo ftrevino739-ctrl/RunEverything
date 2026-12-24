@@ -1,0 +1,45 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+
+test("published page loads the capability client before the UI controller", () => {
+  const clientIndex = html.indexOf('src="./session-api.js"');
+  const appIndex = html.indexOf('src="./app.js"');
+  assert.notEqual(clientIndex, -1);
+  assert.ok(appIndex > clientIndex);
+});
+
+test("page exposes the complete Debian desktop session controls", () => {
+  for (const id of [
+    "api-url", "save-server", "file", "start-session", "stop-session",
+    "applications", "launch-app", "refresh-screen", "desktop-frame",
+    "desktop-screen", "session-state",
+  ]) {
+    assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
+  }
+  assert.match(html, /accept="\.deb,application\/vnd\.debian\.binary-package"/);
+});
+
+test("UI uses capability APIs and maps pointer input to the virtual desktop", () => {
+  for (const expression of [
+    "new RunEverythingSessionClient",
+    "client.upload(selectedFile)",
+    "client.createSession(uploadInfo.id)",
+    "client.applications()",
+    "client.launch(appSelect.value)",
+    "client.screen()",
+    'client.input("click"',
+    'client.input("text"',
+    'client.input("key"',
+    "client.stop()",
+    "URL.revokeObjectURL",
+  ]) {
+    assert.ok(app.includes(expression), `missing session operation: ${expression}`);
+  }
+  assert.match(app, /1280 \/ rect\.width/);
+  assert.match(app, /800 \/ rect\.height/);
+});
