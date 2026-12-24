@@ -56,7 +56,8 @@
       }
       const form = new FormData();
       form.append("file", file, file.name || "package.deb");
-      const response = await this.request("/api/files/deb", { method: "POST", body: form });
+      const format = String(file.name || "").toLowerCase().endsWith(".exe") ? "exe" : "deb";
+      const response = await this.request(`/api/files/${format}`, { method: "POST", body: form });
       const data = await response.json();
       if (!data.id || !data.upload_token) {
         throw new RunEverythingApiError("El servidor no devolvió una autorización de subida válida.");
@@ -65,14 +66,14 @@
       return data;
     }
 
-    async createSession(fileId) {
+    async createSession(fileId, format = "deb") {
       if (!this.uploadToken) {
         throw new RunEverythingApiError("Primero debes subir un paquete.");
       }
       const response = await this.request("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file_id: fileId, upload_token: this.uploadToken }),
+        body: JSON.stringify({ file_id: fileId, upload_token: this.uploadToken, format }),
       });
       const data = await response.json();
       if (!data.id || !data.session_token) {
