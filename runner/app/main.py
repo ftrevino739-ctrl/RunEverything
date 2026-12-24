@@ -280,7 +280,7 @@ async def create_session(
                 container.remove(force=True, v=True)
             except Exception:
                 pass
-        raise HTTPException(status_code=503, detail="Could not create isolated package session") from exc
+        raise HTTPException(status_code=503, detail=f"Could not create isolated package session: {type(exc).__name__}: {str(exc)[:300]}") from exc
     finally:
         await file.close()
 
