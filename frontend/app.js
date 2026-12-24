@@ -227,7 +227,7 @@
         const runtimeMessage = ipaRuntimeAvailable
           ? "IPA validated. The local SiLike runtime is ready; open it to install the app."
           : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}.`;
-        setStatus(runtimeMessage, "success");
+        setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
       $("#start-session").textContent = "Start";
