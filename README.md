@@ -25,7 +25,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\scripts\install-local.ps1
 ```
 
-El instalador crea secretos locales, construye los entornos Debian/Wine y levanta la API en `127.0.0.1:8000`. Después abre [RunEverything](https://ftrevino739-ctrl.github.io/RunEverything/) en el mismo equipo. La primera construcción descarga imágenes y puede tardar; no se paga hosting. No publiques el puerto 8000 ni compartas el archivo `.env`.
+El instalador crea secretos locales, construye los entornos Debian/Wine y levanta la API en `127.0.0.1:8000`. Para los siguientes arranques, haz doble clic en `Start-RunEverything.cmd`: intenta iniciar Docker Desktop minimizado, levanta el motor local y abre [RunEverything](https://ftrevino739-ctrl.github.io/RunEverything/) automáticamente. Docker sigue instalado y activo en segundo plano, pero no necesitas abrir su ventana manualmente. La primera construcción descarga imágenes y puede tardar; no se paga hosting. No publiques el puerto 8000 ni compartas el archivo `.env`.
 
 ## Ejecutar gratis desde Fedora/Linux
 
