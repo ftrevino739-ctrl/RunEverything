@@ -15,11 +15,16 @@ import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 SESSION_ID = re.compile(r"^[a-f0-9]{32}$")
+APPLICATION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+DESKTOP_WIDTH = 1280
+DESKTOP_HEIGHT = 800
 MAX_PACKAGE_BYTES = int(os.getenv("RUNNER_MAX_PACKAGE_BYTES", str(512 * 1024 * 1024)))
 RUNNER_IMAGE = os.getenv("RUNNER_IMAGE", "runeverything-deb-runner:dev")
 MEMORY_LIMIT = os.getenv("RUNNER_MEMORY_LIMIT", "1g")
@@ -67,6 +72,97 @@ def _package_archive(upload: UploadFile, size: int):
         tar.addfile(info, upload.file)
     archive.seek(0)
     return archive
+
+
+def desktop_environment() -> dict[str, str]:
+    return {
+        "DISPLAY": ":99",
+        "HOME": "/home/appuser",
+        "XDG_RUNTIME_DIR": "/tmp/runtime-app",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/runeverything-dbus",
+    }
+
+
+def start_virtual_desktop(container) -> None:
+    # This is a fixed command. No package metadata or user input is interpolated.
+    script = """set -eu
+mkdir -p /tmp/runtime-app
+chown 10001:10001 /tmp/runtime-app
+chmod 700 /tmp/runtime-app
+Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -noreset >/tmp/runeverything-xvfb.log 2>&1 &
+for attempt in $(seq 1 40); do
+  if xdpyinfo -display :99 >/dev/null 2>&1; then break; fi
+  sleep 0.25
+done
+xdpyinfo -display :99 >/dev/null
+dbus-daemon --session --fork --address=unix:path=/tmp/runeverything-dbus --print-pid=4 >/tmp/runeverything-dbus.log 2>&1 || true
+runuser -u appuser -- env DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/runtime-app DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/runeverything-dbus openbox >/tmp/runeverything-openbox.log 2>&1 &
+sleep 1
+"""
+    result = container.exec_run(["/bin/sh", "-lc", script], user="0:0")
+    if result.exit_code != 0:
+        raise RuntimeError("Could not start the isolated virtual desktop")
+
+
+def get_session_container(session_id: str):
+    name = container_name(session_id)
+    client = get_docker_client()
+    try:
+        container = client.containers.get(name)
+        container.reload()
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Session not found") from exc
+    if container.status != "running":
+        raise HTTPException(status_code=409, detail="Session container is not running")
+    return container
+
+
+def command_output(result) -> bytes:
+    output = result.output or b""
+    if isinstance(output, tuple):
+        output = b"\\n".join(part for part in output if part)
+    return output if isinstance(output, bytes) else str(output).encode("utf-8", errors="replace")
+
+
+def list_desktop_applications(container) -> list[dict[str, str]]:
+    listing = container.exec_run(
+        ["/bin/sh", "-lc", "find /usr/share/applications /usr/local/share/applications -maxdepth 1 -type f -name '*.desktop' -print 2>/dev/null | sort | head -200"],
+        user="0:0",
+    )
+    if listing.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not inspect installed desktop applications")
+    applications: list[dict[str, str]] = []
+    awk_script = 'BEGIN { inside=0 } /^\\[Desktop Entry\\]$/ { inside=1; next } /^\\[/ { if (inside) exit } inside && /^Name=/ { sub(/^Name=/, ""); print; exit }'
+    for raw_path in command_output(listing).decode("utf-8", errors="replace").splitlines():
+        path = raw_path.strip()
+        app_id = Path(path).name.removesuffix(".desktop")
+        if not APPLICATION_ID.fullmatch(app_id):
+            continue
+        name_result = container.exec_run(["awk", awk_script, path], user="0:0")
+        display_name = command_output(name_result).decode("utf-8", errors="replace").strip()[:160]
+        applications.append({"id": app_id, "name": display_name or app_id})
+    return applications
+
+
+class ClickInput(BaseModel):
+    x: int = Field(ge=0, le=DESKTOP_WIDTH - 1)
+    y: int = Field(ge=0, le=DESKTOP_HEIGHT - 1)
+    button: Literal["left", "middle", "right"] = "left"
+
+
+class TextInput(BaseModel):
+    text: str = Field(min_length=1, max_length=256)
+
+
+class KeyInput(BaseModel):
+    key: Literal[
+        "Return", "Escape", "Tab", "space", "BackSpace", "Delete",
+        "Left", "Right", "Up", "Down", "Home", "End",
+        "Page_Up", "Page_Down", "F5", "F11",
+        "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+a", "ctrl+l",
+        "ctrl+w", "ctrl+q", "alt+F4",
+    ]
 
 
 @app.get("/internal/health")
@@ -140,12 +236,23 @@ async def create_session(
                 output = b"\n".join(part for part in output if part)
             detail = output.decode("utf-8", errors="replace")[-4000:] if isinstance(output, bytes) else str(output)[-4000:]
             raise HTTPException(status_code=422, detail=f"Package installation failed inside sandbox: {detail}")
+        start_virtual_desktop(container)
         return {
             "id": session_id,
-            "status": "installed",
+            "status": "ready",
             "format": "deb",
             "container": "isolated",
-            "execution": {"available": False, "reason": "Desktop launch and browser streaming are not connected yet."},
+            "desktop": {
+                "available": True,
+                "mode": "authenticated-png-snapshots",
+                "width": DESKTOP_WIDTH,
+                "height": DESKTOP_HEIGHT,
+                "input": True,
+            },
+            "execution": {
+                "available": False,
+                "reason": "Desktop control is available only through the private runner API until the public session gateway is enabled.",
+            },
         }
     except HTTPException:
         if container is not None:
@@ -221,6 +328,120 @@ def get_session(
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
     return {"id": session_id, "status": container.status, "container": "isolated"}
+
+
+@app.get("/internal/sessions/{session_id}/applications")
+def get_applications(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    return {"id": session_id, "applications": list_desktop_applications(container)}
+
+
+@app.post("/internal/sessions/{session_id}/launch")
+def launch_application(
+    session_id: str,
+    application_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    if not APPLICATION_ID.fullmatch(application_id):
+        raise HTTPException(status_code=400, detail="Invalid desktop application ID")
+    container = get_session_container(session_id)
+    known_ids = {item["id"] for item in list_desktop_applications(container)}
+    if application_id not in known_ids:
+        raise HTTPException(status_code=404, detail="Desktop application is not installed")
+    try:
+        container.exec_run(
+            ["gtk-launch", application_id],
+            detach=True,
+            user="10001:10001",
+            environment=desktop_environment(),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not start desktop application") from exc
+    return {"id": session_id, "application_id": application_id, "status": "launching"}
+
+
+@app.get("/internal/sessions/{session_id}/screen")
+def get_screen(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    result = container.exec_run(
+        ["import", "-display", ":99", "-window", "root", "png:-"],
+        user="0:0",
+        environment=desktop_environment(),
+    )
+    image_bytes = command_output(result)
+    if result.exit_code != 0 or not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        raise HTTPException(status_code=503, detail="Could not capture virtual desktop")
+    return Response(
+        content=image_bytes,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store, max-age=0", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/internal/sessions/{session_id}/input/click")
+def send_click(
+    session_id: str,
+    request: ClickInput,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    button = {"left": "1", "middle": "2", "right": "3"}[request.button]
+    result = container.exec_run(
+        ["xdotool", "mousemove", "--sync", str(request.x), str(request.y), "click", button],
+        user="10001:10001",
+        environment=desktop_environment(),
+    )
+    if result.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not send mouse input")
+    return {"status": "sent"}
+
+
+@app.post("/internal/sessions/{session_id}/input/text")
+def send_text(
+    session_id: str,
+    request: TextInput,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    if any(ord(char) < 32 or ord(char) == 127 for char in request.text):
+        raise HTTPException(status_code=400, detail="Text contains unsupported control characters")
+    container = get_session_container(session_id)
+    result = container.exec_run(
+        ["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", request.text],
+        user="10001:10001",
+        environment=desktop_environment(),
+    )
+    if result.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not send keyboard text")
+    return {"status": "sent"}
+
+
+@app.post("/internal/sessions/{session_id}/input/key")
+def send_key(
+    session_id: str,
+    request: KeyInput,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    authenticate(authorization)
+    container = get_session_container(session_id)
+    result = container.exec_run(
+        ["xdotool", "key", request.key],
+        user="10001:10001",
+        environment=desktop_environment(),
+    )
+    if result.exit_code != 0:
+        raise HTTPException(status_code=503, detail="Could not send keyboard key")
+    return {"status": "sent"}
 
 
 @app.delete("/internal/sessions/{session_id}")
