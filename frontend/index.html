@@ -40,7 +40,7 @@
 
       <label class="dropzone" id="dropzone" for="file">
         <span class="upload-mark" aria-hidden="true">↑</span>
-        <strong>Seleccionar archivo .deb</strong>
+        <strong>Seleccionar archivo .deb o .exe</strong>
         <span class="muted">O arrástralo aquí · máximo 512 MB</span>
         <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
       </label>
@@ -53,7 +53,7 @@
           <span id="package-size" class="muted"></span>
         </div>
         <dl id="metadata" class="metadata"></dl>
-        <button id="start-session" class="button primary" type="button">Iniciar entorno Linux</button>
+        <button id="start-session" class="button primary" type="button">Iniciar entorno aislado</button>
       </section>
 
       <section id="session" class="session panel" hidden aria-live="polite">
@@ -67,15 +67,15 @@
           <button id="launch-app" class="button secondary" type="button" disabled>Abrir</button>
           <button id="refresh-screen" class="button secondary" type="button" disabled>Actualizar pantalla</button>
         </div>
-        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio Linux remoto. Haz clic para controlar el ratón y el teclado.">
-          <img id="desktop-screen" alt="Captura del escritorio Linux remoto" draggable="false">
+        <div id="desktop-frame" class="desktop-frame" tabindex="0" aria-label="Escritorio remoto aislado. Haz clic para controlar el ratón y el teclado.">
+          <img id="desktop-screen" alt="Captura del escritorio remoto" draggable="false">
           <div id="desktop-placeholder" class="desktop-placeholder">El escritorio virtual aparecerá aquí.</div>
         </div>
         <p class="hint">Haz clic en el escritorio para enviar el ratón. Escribe para enviar texto. Teclas especiales disponibles: Enter, Escape, Tab, flechas y atajos básicos. La pantalla se actualiza periódicamente.</p>
       </section>
     </section>
 
-    <footer><span>RunEverything</span><span>Sesiones Linux aisladas · transporte PNG</span></footer>
+    <footer><span>RunEverything</span><span>Sesiones aisladas · transporte PNG</span></footer>
   </main>
   <script src="./session-api.js"></script>
   <script src="./app.js"></script>
