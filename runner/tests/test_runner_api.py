@@ -41,11 +41,11 @@ class FakeContainer:
         if command and command[0] == "dpkg":
             return SimpleNamespace(exit_code=self.exit_code, output=self.output)
         if command and command[0] == "find":
-            return SimpleNamespace(exit_code=0, output=b"/usr/share/applications/xterm.desktop\\n")
+            return SimpleNamespace(exit_code=0, output=b"/usr/share/applications/xterm.desktop\n")
         if command and command[0] == "awk":
-            return SimpleNamespace(exit_code=0, output=b"Sample Terminal\\n")
+            return SimpleNamespace(exit_code=0, output=b"Sample Terminal\n")
         if command and command[0] == "import":
-            return SimpleNamespace(exit_code=0, output=b"\\x89PNG\\r\\n\\x1a\\nmock-png")
+            return SimpleNamespace(exit_code=0, output=b"\x89PNG\r\n\x1a\nmock-png")
         return SimpleNamespace(exit_code=0, output=b"")
 
     def remove(self, force=False, v=False):
@@ -260,7 +260,7 @@ def test_screen_endpoint_returns_png_without_cache(monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
     assert response.headers["cache-control"] == "no-store, max-age=0"
-    assert response.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_mouse_and_keyboard_input_are_allowlisted(monkeypatch):
