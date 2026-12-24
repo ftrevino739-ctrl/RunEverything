@@ -20,20 +20,19 @@ permissions:
 jobs:
   wine-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Build disposable Wine image
-        run: docker build --pull -t runeverything-exe-runner:ci -f runner/wine.Dockerfile runner
-      - name: Verify Wine runtime and virtual display
+      - name: Build isolated Wine image
+        run: docker build --pull -t runeverything-exe-runner:local -f runner/wine.Dockerfile runner
+      - name: Build API and private runner images
         run: |
-          docker run -d --name wine-runtime-smoke --network none runeverything-exe-runner:ci
-          trap 'docker rm -f wine-runtime-smoke >/dev/null 2>&1 || true' EXIT
-          docker exec wine-runtime-smoke wine --version
-          docker exec wine-runtime-smoke /bin/sh -lc 'Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & sleep 2; xdpyinfo -display :99 >/dev/null'
-      - name: Build API and runner service images
-        run: |
-          docker build -t runeverything-runner-service:ci -f runner/service.Dockerfile runner
-          docker build -t runeverything-api:ci -f backend/Dockerfile backend
-      - name: Run Wine executable end-to-end test
+          docker build --pull -t runeverything-deb-runner:local -f runner/Dockerfile runner
+          docker build --pull -t runeverything-runner-service:local -f runner/service.Dockerfile runner
+          docker build --pull -t runeverything-api:local -f backend/Dockerfile backend
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Verify E2E script syntax
+        run: bash -n scripts/e2e_wine_smoke.sh
+      - name: Install cross compiler and run PE upload, Wine launch and screenshot test
         run: bash scripts/e2e_wine_smoke.sh
