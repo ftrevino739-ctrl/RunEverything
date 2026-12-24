@@ -9,7 +9,19 @@ This Compose deployment runs the API and private runner on one Docker host. It i
 - A TLS reverse proxy and a domain name if the browser is not on the same machine.
 - The Docker daemon is used by the runner to create disposable containers.
 
-## Configure
+## Quick start on your own Fedora/Linux PC (free)
+
+The GitHub Pages frontend is static; it does not need paid hosting. The runtime must run on the computer that will execute the uploaded package. Clone this repository on that computer and run:
+
+```bash
+bash scripts/install-local.sh
+```
+
+The script checks Docker/Compose, creates independent random secrets in a private `.env`, builds the Debian and Wine sandbox images, and starts the API/runner on `127.0.0.1:8000`. Open the GitHub Pages URL in a browser on the same computer. The frontend checks this local API automatically; there is no server URL field and no rented server. The script does not install Docker automatically; on Fedora it prints the installation commands if Docker is missing. The first image build requires an Internet connection and may take several minutes.
+
+The browser must be on the same computer as the runtime. Do not expose port 8000 to the Internet. The API is deliberately bound to loopback.
+
+## Configure manually
 
 ```bash
 cp .env.example .env
