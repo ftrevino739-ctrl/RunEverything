@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import re
 import subprocess
@@ -8,7 +9,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import httpx
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
@@ -136,6 +139,102 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
             "reason": "The isolated Linux runner is not implemented yet.",
         },
     }
+
+
+class SessionRequest(BaseModel):
+    file_id: str
+
+
+def authenticate_internal(authorization: str | None) -> None:
+    expected = os.getenv("RUNEVERYTHING_INTERNAL_TOKEN", "")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid internal credentials")
+
+
+def runner_config() -> tuple[str, str]:
+    base_url = os.getenv("RUNEVERYTHING_RUNNER_URL", "").rstrip("/")
+    token = os.getenv("RUNEVERYTHING_RUNNER_TOKEN", "")
+    if not base_url or not token:
+        raise HTTPException(status_code=503, detail="Private runner is not configured")
+    return base_url, token
+
+
+@app.post("/internal/sessions", status_code=201)
+async def create_runner_session(
+    request: SessionRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_internal(authorization)
+    if not FILE_ID.fullmatch(request.file_id):
+        raise HTTPException(status_code=400, detail="Invalid file ID")
+    package_path = UPLOAD_DIR / f"{request.file_id}.deb"
+    if not package_path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded package not found")
+    base_url, runner_token = runner_config()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
+            with package_path.open("rb") as package:
+                response = await client.post(
+                    f"{base_url}/internal/sessions",
+                    headers={"Authorization": f"Bearer {runner_token}"},
+                    files={"file": (package_path.name, package, "application/vnd.debian.binary-package")},
+                )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Private runner could not be reached") from exc
+    if response.status_code >= 400:
+        detail = "Private runner rejected the package"
+        try:
+            detail = str(response.json().get("detail", detail))[:1000]
+        except (ValueError, AttributeError):
+            pass
+        raise HTTPException(status_code=response.status_code, detail=detail)
+    package_path.unlink(missing_ok=True)
+    return response.json()
+
+
+@app.get("/internal/sessions/{session_id}")
+async def get_runner_session(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_internal(authorization)
+    if not FILE_ID.fullmatch(session_id):
+        raise HTTPException(status_code=400, detail="Invalid session ID")
+    base_url, runner_token = runner_config()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = await client.get(
+                f"{base_url}/internal/sessions/{session_id}",
+                headers={"Authorization": f"Bearer {runner_token}"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Private runner could not be reached") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail="Runner session was not found")
+    return response.json()
+
+
+@app.delete("/internal/sessions/{session_id}")
+async def delete_runner_session(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    authenticate_internal(authorization)
+    if not FILE_ID.fullmatch(session_id):
+        raise HTTPException(status_code=400, detail="Invalid session ID")
+    base_url, runner_token = runner_config()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = await client.delete(
+                f"{base_url}/internal/sessions/{session_id}",
+                headers={"Authorization": f"Bearer {runner_token}"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Private runner could not be reached") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail="Runner session was not found")
+    return response.json()
 
 
 @app.delete("/api/files/{file_id}")
