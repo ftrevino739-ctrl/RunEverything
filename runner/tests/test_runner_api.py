@@ -103,6 +103,7 @@ def test_create_session_installs_inside_hardened_networkless_container(monkeypat
     assert data["desktop"]["mode"] == "authenticated-png-snapshots"
     assert data["execution"]["available"] is False
     assert container.started and container.archive_received
+    assert ["test", "-s", "/root/package.deb"] in [entry[0] for entry in container.exec_commands]
     assert ["dpkg", "-i", "/root/package.deb"] in [entry[0] for entry in container.exec_commands]
     assert any(entry[0][0] == "/bin/sh" and "Xvfb :99" in entry[0][2] for entry in container.exec_commands)
     settings = container.kwargs
