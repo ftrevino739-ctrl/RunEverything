@@ -1,33 +1,33 @@
 # Backend API boundary
 
-The API accepts and inspects `.deb` uploads as untrusted data. It also has an authenticated, server-to-server proxy for creating, querying, and deleting sessions through the private runner. The proxy is not a browser API: its internal bearer token must never be placed in frontend code.
+The browser-facing API accepts `.deb` uploads and exposes individual desktop sessions through unguessable capability tokens. A separate server-to-server proxy communicates with the private runner. The runner's internal bearer token is never included in frontend responses.
 
 ## Configuration
 
-- `RUNEVERYTHING_UPLOAD_DIR`: upload storage directory (default: `backend/uploads`).
+- `RUNEVERYTHING_UPLOAD_DIR`: upload and token-digest storage directory (default: `backend/uploads`).
 - `RUNEVERYTHING_MAX_UPLOAD_BYTES`: maximum upload size (default: 512 MiB).
-- `RUNEVERYTHING_ALLOWED_ORIGINS`: comma-separated browser origins allowed by CORS. Defaults to localhost development origins; set the exact production frontend origin when deploying the API.
-- `RUNEVERYTHING_INTERNAL_TOKEN`: secret required by the API's `/internal/sessions` proxy routes.
-- `RUNEVERYTHING_RUNNER_URL`: private base URL of the runner service; it must not be a public browser endpoint.
-- `RUNEVERYTHING_RUNNER_TOKEN`: separate bearer token used by the API when calling the runner.
+- `RUNEVERYTHING_ALLOWED_ORIGINS`: comma-separated browser origins allowed by CORS. Set the exact production frontend origin.
+- `RUNEVERYTHING_INTERNAL_TOKEN`: secret required by the API's private session proxy.
+- `RUNEVERYTHING_RUNNER_URL`: private runner base URL; never a public browser endpoint.
+- `RUNEVERYTHING_RUNNER_TOKEN`: independent bearer token used by the API when calling the runner.
 
-The internal API token and runner token are separate secrets. Store them only in server-side environment configuration or a secret manager. Do not expose them through GitHub Pages, JavaScript, HTML, build-time public variables, or browser storage.
+Internal API and runner tokens belong only in server-side environment configuration or a secret manager. Never place them in GitHub Pages, JavaScript, HTML, build-time public variables, or browser storage.
 
-CORS is not authentication. The current browser upload endpoint does not provide user identity, quotas, or rate limiting. Do not expose unrestricted uploads or enable public session creation until user authentication, per-user quotas, rate limiting, private runner networking, and short-lived stream authorization are deployed.
+## Upload and capability flow
 
-## Upload handling
+1. `POST /api/files/deb` streams and validates the `.deb`, computes SHA-256 and inspects metadata without running package scripts. It returns a one-time `upload_token`; only its SHA-256 digest is stored in a mode-0600 sidecar file.
+2. `POST /api/sessions` accepts `{file_id, upload_token}`. It verifies the upload capability, sends the package to the private runner, and returns a new `session_token` with the runner session ID. The staged upload and upload token are removed after the runner accepts the package.
+3. The browser sends `Authorization: Bearer <session_token>` for that session's operations. The backend stores only a SHA-256 digest of the token, and revokes it when the session is stopped.
 
-Uploads are streamed to an opaque UUID filename, size-limited while receiving, and SHA-256 hashed. Metadata is read with `dpkg-deb --field`; package maintainer scripts and application binaries are not run. Invalid packages are deleted after inspection fails.
+Session endpoints:
 
-## Private runner proxy
+- `GET /api/sessions/{id}`: session state.
+- `GET /api/sessions/{id}/applications`: installed desktop launchers.
+- `POST /api/sessions/{id}/launch` with `{application_id}`: launch one enumerated application.
+- `GET /api/sessions/{id}/screen`: no-store PNG screenshot for the virtual desktop.
+- `POST /api/sessions/{id}/input/click`, `/input/text`, `/input/key`: bounded mouse and allowlisted keyboard input.
+- `DELETE /api/sessions/{id}`: stop the container and revoke its session token.
 
-- `POST /internal/sessions` accepts a JSON `file_id` for a previously inspected upload and forwards the package to the configured private runner.
-- `GET /internal/sessions/{session_id}` retrieves the runner's session state.
-- `DELETE /internal/sessions/{session_id}` stops and removes the runner session.
-- All three routes require `Authorization: Bearer <RUNEVERYTHING_INTERNAL_TOKEN>`.
-- The API uses `RUNEVERYTHING_RUNNER_TOKEN` for the runner's own bearer authentication.
-- The staged upload is removed after the runner confirms successful installation.
+## Limits before public deployment
 
-These routes only connect installation and container lifecycle. The runner still does not launch the installed GUI application or stream its desktop to the browser. Keep the execution UI disabled until the browser gateway, user authentication, session ownership checks, and cleanup lifecycle are deployed.
-
-The API host still parses untrusted archive metadata, so keep the host patched. All installation and application execution must remain inside the disposable runner described in `deb-runner-implementation.md`.
+Capability tokens are bearer secrets, not user identity. The current upload endpoint does not yet provide account authentication, per-user quotas, rate limiting, or abuse detection. Do not expose unrestricted uploads or long-running sessions to the public internet until those controls are deployed. Configure strict CORS, TLS, upload quotas, concurrency limits, retention policy, and monitoring. The first desktop transport is PNG snapshot polling; it is not a low-latency VNC/WebRTC stream.
