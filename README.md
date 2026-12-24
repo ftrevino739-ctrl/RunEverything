@@ -7,10 +7,13 @@ The project is being built around isolated execution environments. The first tar
 ## Current status
 
 - Public GitHub repository and GitHub Pages frontend are deployed.
-- The first backend milestone accepts and inspects Debian package uploads.
-- Uploaded packages are treated as untrusted data. The API does not install or execute them.
-- Browser-based execution, disposable runner sessions, and desktop streaming are not implemented yet.
-- The `.deb` runner's security boundary and acceptance criteria are documented in [`docs/deb-runner-implementation.md`](docs/deb-runner-implementation.md).
+- The backend accepts and inspects `.deb` uploads and issues one-time upload capabilities.
+- The private runner installs `.deb` files inside disposable, network-isolated Docker containers with CPU, memory and process limits.
+- Each session starts a virtual Xvfb/Openbox desktop; the runner can enumerate installed launchers, start them as an unprivileged user, capture PNG frames and accept bounded mouse/keyboard input.
+- The backend exposes session-scoped capability-token endpoints for session state, app launch, PNG screen capture, input and stop. Internal runner credentials stay server-side.
+- The first desktop transport is authenticated PNG snapshot polling, not a low-latency VNC/WebRTC stream. Frontend integration is still pending.
+- Account authentication, per-user quotas, upload rate limits and production deployment hardening are not complete. Do not deploy unrestricted public execution yet.
+- See [`docs/deb-runner-implementation.md`](docs/deb-runner-implementation.md) and [`docs/backend-api.md`](docs/backend-api.md) for current contracts and limits.
 
 ## Development
 
