@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cleanup() { docker compose --env-file .env.example down -v >/dev/null 2>&1 || true; }
+session_id=""
+cleanup() {
+  if [[ -n "$session_id" ]]; then
+    docker ps -aq --filter "label=runeverything.session=$session_id" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  fi
+  docker compose --env-file .env.example down -v >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 
 docker build -t runeverything-deb-runner:local -f runner/Dockerfile runner
