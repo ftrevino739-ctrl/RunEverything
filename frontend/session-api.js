@@ -19,6 +19,7 @@
         throw new RunEverythingApiError("Configura RUNEVERYTHING_API_URL para conectar el servidor.");
       }
       this.fetch = options.fetch ?? root.fetch.bind(root);
+      this.XMLHttpRequest = options.XMLHttpRequest ?? root.XMLHttpRequest;
       this.uploadToken = null;
       this.sessionId = null;
       this.sessionToken = null;
@@ -50,15 +51,46 @@
       return response;
     }
 
-    async upload(file) {
+    async upload(file, onProgress = () => {}) {
       if (!(file instanceof Blob)) {
         throw new RunEverythingApiError("Selecciona un archivo válido.");
       }
       const form = new FormData();
       form.append("file", file, file.name || "package.deb");
       const format = String(file.name || "").toLowerCase().endsWith(".exe") ? "exe" : "deb";
-      const response = await this.request(`/api/files/${format}`, { method: "POST", body: form });
-      const data = await response.json();
+      const path = `/api/files/${format}`;
+
+      // Use XHR in browsers so the UI can report real bytes sent; retain fetch for test/runtime hosts
+      // that do not provide XMLHttpRequest.
+      let data;
+      if (this.XMLHttpRequest) {
+        data = await new Promise((resolve, reject) => {
+          const xhr = new this.XMLHttpRequest();
+          xhr.open("POST", `${this.baseUrl}${path}`);
+          xhr.responseType = "json";
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) onProgress(Math.min(100, Math.round(event.loaded / event.total * 100)));
+          };
+          xhr.onload = () => {
+            let payload = xhr.response;
+            if (!payload && xhr.responseText) {
+              try { payload = JSON.parse(xhr.responseText); } catch (_) { payload = {}; }
+            }
+            if (xhr.status < 200 || xhr.status >= 300) {
+              reject(new RunEverythingApiError(payload?.detail || "No se pudo subir el archivo.", xhr.status));
+              return;
+            }
+            resolve(payload || {});
+          };
+          xhr.onerror = () => reject(new RunEverythingApiError("Error de red durante la subida."));
+          xhr.onabort = () => reject(new RunEverythingApiError("La subida fue cancelada."));
+          xhr.send(form);
+        });
+      } else {
+        const response = await this.request(path, { method: "POST", body: form });
+        data = await response.json();
+        onProgress(100);
+      }
       if (!data.id || !data.upload_token) {
         throw new RunEverythingApiError("El servidor no devolvió una autorización de subida válida.");
       }
