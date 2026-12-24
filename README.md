@@ -9,6 +9,7 @@ Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. El prim
 - **Runner:** instalación dentro de contenedores Docker desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas.
 - **Escritorio:** Xvfb 1280×800, Openbox, lanzamiento como usuario sin privilegios y controles de ratón/teclado.
 - **Transporte:** capturas PNG autenticadas cada ~1,2 segundos. No es todavía VNC/WebRTC y no ofrece la fluidez de un escritorio remoto de baja latencia.
+- **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
 - **Formatos disponibles:** solo `.deb`. `.exe`, `.apk`, `.ipa` y `.dmg` todavía no están implementados.
 
 ## Inicio rápido en un host Linux con Docker
