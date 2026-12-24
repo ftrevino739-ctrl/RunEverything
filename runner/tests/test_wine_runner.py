@@ -11,7 +11,6 @@ if str(RUNNER_DIR) not in sys.path:
     sys.path.insert(0, str(RUNNER_DIR))
 
 from app import main
-from app import wine
 
 
 class Container:
