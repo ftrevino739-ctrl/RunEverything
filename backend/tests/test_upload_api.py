@@ -38,6 +38,10 @@ def test_upload_deb_stores_file_and_returns_inspection_metadata(tmp_path, monkey
     assert data["metadata"]["Package"] == "sample-app"
     assert data["execution"]["available"] is False
     assert len(data["sha256"]) == 64
+    assert len(data["upload_token"]) >= 40
+    token_path = tmp_path / f'{data["id"]}.upload-token'
+    assert main.token_matches(token_path, data["upload_token"])
+    assert token_path.stat().st_mode & 0o777 == 0o600
     stored = tmp_path / f'{data["id"]}.deb'
     assert stored.is_file()
     assert stored.read_bytes() == b"not-a-real-deb-for-this-mocked-test"
@@ -97,6 +101,7 @@ def test_delete_removes_uploaded_package(tmp_path, monkeypatch):
     assert deleted.status_code == 200
     assert deleted.json() == {"status": "deleted"}
     assert not (tmp_path / f"{file_id}.deb").exists()
+    assert not (tmp_path / f"{file_id}.upload-token").exists()
 
 
 def test_delete_rejects_malformed_file_id(tmp_path, monkeypatch):
