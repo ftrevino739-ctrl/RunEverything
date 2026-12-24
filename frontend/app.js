@@ -45,14 +45,22 @@
     return new RunEverythingSessionClient({ baseUrl: apiBase() });
   }
 
-  $("#save-server").addEventListener("click", () => {
+  $("#save-server").addEventListener("click", async () => {
     try {
       const base = apiBase();
       localStorage.setItem("runeverything.apiUrl", base);
       window.RUNEVERYTHING_API_URL = base;
-      setStatus("Dirección del servidor guardada en este navegador.", "success");
+      setStatus("Comprobando el servidor…");
+      const response = await fetch(`${base}/api/health`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}.`);
+      const health = await response.json();
+      if (health.execution !== "session-gateway" || health.status !== "ok") {
+        setStatus("API conectada, pero el runner Linux no está disponible todavía.", "error");
+        return;
+      }
+      setStatus("Servidor y runner Linux disponibles. Ya puedes iniciar una sesión.", "success");
     } catch (error) {
-      setStatus(error.message, "error");
+      setStatus(`Dirección guardada, pero no se pudo verificar el servidor: ${error.message}`, "error");
     }
   });
 
