@@ -127,7 +127,7 @@ def command_output(result) -> bytes:
 
 def list_desktop_applications(container) -> list[dict[str, str]]:
     listing = container.exec_run(
-        ["/bin/sh", "-lc", "find /usr/share/applications /usr/local/share/applications -maxdepth 1 -type f -name '*.desktop' -print 2>/dev/null | sort | head -200"],
+        ["/bin/sh", "-lc", "find /usr/share/applications /usr/local/share/applications /home/appuser/.local/share/applications -maxdepth 1 -type f -name '*.desktop' -print 2>/dev/null | sort | head -200"],
         user="0:0",
     )
     if listing.exit_code != 0:
@@ -473,3 +473,8 @@ def delete_session(
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
     return {"id": session_id, "status": "deleted"}
+
+
+# Register the Windows compatibility runner without changing the Debian route.
+from app.wine import router as wine_router
+app.include_router(wine_router)
