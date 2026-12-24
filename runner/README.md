@@ -54,3 +54,16 @@ execution is unavailable until those parts are implemented and tested.
 - `RUNNER_IMAGE`: sandbox image name (default `runeverything-deb-runner:dev`).
 - `RUNNER_MAX_PACKAGE_BYTES`: upload limit (default 512 MiB).
 - `RUNNER_MEMORY_LIMIT`, `RUNNER_CPU_LIMIT`, `RUNNER_PIDS_LIMIT`: per-container resource limits.
+
+
+## Session expiration
+
+Every disposable container is labelled with its RunEverything session ID and creation time.
+The private endpoint `POST /internal/maintenance/cleanup` removes only RunEverything
+containers older than `RUNNER_SESSION_TTL_SECONDS` (default: 3600 seconds; minimum:
+60 seconds). It requires the same internal bearer token as session management.
+
+Call this endpoint from a private scheduler (for example, a host cron job or an
+orchestrator job) at a regular interval. Do not expose the maintenance endpoint to
+the public internet. Cleanup is best-effort: the response reports removed session
+IDs and individual cleanup failures so operators can monitor the runner.
