@@ -27,7 +27,7 @@ Put the first in `RUNEVERYTHING_INTERNAL_TOKEN`, the second in `RUNEVERYTHING_RU
 Build both runner images and start the services:
 
 ```bash
-docker compose --profile build-only build sandbox-image
+docker compose --profile build-only build sandbox-image exe-sandbox-image
 docker compose build runner api
 docker compose up -d runner api cleanup
 docker compose ps
@@ -55,4 +55,4 @@ The health response should report `execution: session-gateway`. The runner itsel
 
 ## Current supported format
 
-Only Linux `.deb` packages are supported by the current runner. `.exe`, `.apk`, `.ipa`, and `.dmg` require separate OS-specific execution environments and are not enabled by this deployment.
+Linux `.deb` packages run in the Debian sandbox. Windows `.exe` files run in a separate Wine image and a fresh Wine prefix per disposable session. Wine is a compatibility layer, not Windows: kernel drivers, anti-cheat, some .NET components, DRM, launchers and applications requiring Windows-specific services may fail. Sessions have no network by default. `.apk`, `.ipa`, and `.dmg` are not supported.
