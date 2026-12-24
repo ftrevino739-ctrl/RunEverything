@@ -76,10 +76,10 @@ Los tokens de capacidad no equivalen a cuentas de usuario. Aún faltan autentica
 
 ## Roadmap de formatos
 
-1. Linux `.deb`: primera ruta funcional.
-2. Windows `.exe`: implementado mediante Wine; compatibilidad parcial, no Windows nativo.
-3. Android `.apk`: emulador Android aislado.
-4. Apple `.ipa`: simulador/dispositivo compatible y restricciones de firma/licencia.
-5. macOS `.dmg`: entorno macOS compatible y restricciones de licencia de Apple.
+El siguiente desarrollo de compatibilidad se hará en este orden:
 
-Cada formato usa su propio runtime. El contenedor Wine es distinto del contenedor Debian y no ejecuta un Windows nativo.
+1. **Apple `.ipa` — prioridad actual.** Integrar un runtime compatible con iOS basado en SiLike, primero con IPA de prueba sin cifrar. Después se investigarán red, APIs Darwin/CFNetwork y compatibilidad de aplicaciones complejas. No equivale a ejecutar iOS nativo y no se promete compatibilidad con Roblox.
+2. **Android `.apk` — segunda prioridad.** Añadir un runtime Android separado, con su propio aislamiento y puente gráfico.
+3. **macOS `.dmg` — tercera prioridad.** Investigar un entorno macOS compatible; está sujeto a requisitos técnicos y de licencia de Apple.
+
+Los formatos existentes `.deb` y `.exe` permanecen disponibles. Cada formato nuevo tendrá su propio runtime, validación de archivos y pruebas; no se reutilizará el contenedor Wine o Debian como si fuera un sistema operativo distinto.
