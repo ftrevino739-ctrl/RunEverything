@@ -79,7 +79,8 @@ def desktop_environment() -> dict[str, str]:
         "DISPLAY": ":99",
         "HOME": "/home/appuser",
         "XDG_RUNTIME_DIR": "/tmp/runtime-app",
-        "XDG_DATA_DIRS": "/usr/local/share:/usr/share",
+        "XDG_DATA_HOME": "/home/appuser/.local/share",
+        "XDG_DATA_DIRS": "/home/appuser/.local/share:/usr/local/share:/usr/share",
         "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/runeverything-dbus",
     }
 
