@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
@@ -168,8 +168,41 @@ async def ios_runtime_health() -> dict[str, Any]:
 
 
 @app.get("/ios-runtime/", include_in_schema=False)
-async def ios_runtime_index() -> FileResponse:
-    return silike_asset_response("index.html", document=True)
+async def ios_runtime_index() -> HTMLResponse:
+    index_path = resolve_silike_asset("index.html")
+    try:
+        document = index_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise HTTPException(status_code=503, detail="SiLike index document could not be read") from exc
+    bridge_tag = '<script src="/ios-runtime-bridge.js"></script>'
+    if "</body>" in document and bridge_tag not in document:
+        document = document.replace("</body>", f"  {bridge_tag}\\n</body>")
+    return HTMLResponse(
+        content=document,
+        headers={
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/ios-runtime-bridge.js", include_in_schema=False)
+async def ios_runtime_bridge() -> FileResponse:
+    bridge = APP_DIR / "ios_runtime_bridge.js"
+    if not bridge.is_file():
+        raise HTTPException(status_code=503, detail="Local IPA bridge is not installed")
+    return FileResponse(
+        bridge,
+        media_type="text/javascript",
+        headers={
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.get("/ios-runtime/{asset_path:path}", include_in_schema=False)
@@ -375,6 +408,36 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
             "reason": None if runner_is_configured() else "The private runner is not configured on this API server.",
         },
     }
+
+
+@app.get("/api/files/{file_id}/ipa")
+async def download_ipa_for_local_runtime(
+    file_id: str,
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    """Consume the upload capability and stream the staged IPA to the same-origin local runtime."""
+    if not FILE_ID.fullmatch(file_id):
+        raise HTTPException(status_code=400, detail="Invalid file ID")
+    package_path = UPLOAD_DIR / f"{file_id}.ipa"
+    token_path = UPLOAD_DIR / f"{file_id}.upload-token"
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not package_path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded IPA not found")
+    if not supplied or not token_matches(token_path, supplied):
+        raise HTTPException(status_code=401, detail="Invalid or expired IPA upload token")
+    try:
+        token_path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Could not consume IPA upload token") from exc
+    return FileResponse(
+        package_path,
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.post("/api/files/ipa")
