@@ -70,6 +70,11 @@
       return data;
     }
 
+    async iosRuntimeHealth() {
+      const response = await this.request("/api/ios/runtime/health");
+      return response.json();
+    }
+
     async createSession(fileId, format = "deb") {
       if (!this.uploadToken) {
         throw new RunEverythingApiError("Primero debes subir un paquete.");
