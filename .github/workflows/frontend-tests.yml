@@ -25,5 +25,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check frontend/session-api.js
+          node --check frontend/app.js
       - name: Test browser session client
         run: node --test frontend/tests/*.test.cjs
