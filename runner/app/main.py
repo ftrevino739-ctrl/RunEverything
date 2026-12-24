@@ -8,10 +8,10 @@ Docker container with no network, no host mounts and strict resource limits.
 from __future__ import annotations
 
 import hmac
+import io
 import os
 import re
 import tarfile
-import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,16 +63,15 @@ def container_name(session_id: str) -> str:
     return f"runeverything-session-{session_id}"
 
 
-def _package_archive(upload: UploadFile, size: int):
-    archive = tempfile.TemporaryFile()
+def _package_archive(upload: UploadFile, size: int) -> bytes:
+    archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
         upload.file.seek(0)
         info = tarfile.TarInfo("package.deb")
         info.size = size
         info.mode = 0o400
         tar.addfile(info, upload.file)
-    archive.seek(0)
-    return archive
+    return archive.getvalue()
 
 
 def desktop_environment() -> dict[str, str]:
@@ -212,7 +211,7 @@ async def create_session(
         raise HTTPException(status_code=429, detail="Runner session capacity has been reached")
 
     container = None
-    archive = None
+    archive: bytes | None = None
     try:
         archive = _package_archive(file, size)
         container = client.containers.create(
@@ -283,8 +282,6 @@ async def create_session(
                 pass
         raise HTTPException(status_code=503, detail="Could not create isolated package session") from exc
     finally:
-        if archive is not None:
-            archive.close()
         await file.close()
 
 
