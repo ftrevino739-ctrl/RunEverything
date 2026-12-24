@@ -68,5 +68,7 @@ jobs:
         run: docker build --pull -t runeverything-api:ci -f backend/Dockerfile backend
       - name: Validate self-hosting Compose configuration
         run: docker compose --env-file .env.example config --quiet
+      - name: Check end-to-end script syntax
+        run: bash -n scripts/e2e_smoke.sh
       - name: End-to-end API, runner and desktop session test
         run: bash scripts/e2e_smoke.sh
