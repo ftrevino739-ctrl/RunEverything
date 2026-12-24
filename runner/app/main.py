@@ -128,7 +128,7 @@ def command_output(result) -> bytes:
 
 def list_desktop_applications(container) -> list[dict[str, str]]:
     listing = container.exec_run(
-        ["/bin/sh", "-lc", "find /usr/share/applications /usr/local/share/applications /home/appuser/.local/share/applications -maxdepth 1 -type f -name '*.desktop' -print 2>/dev/null | sort | head -200"],
+        ["/bin/sh", "-lc", "find /usr/share/applications /usr/local/share/applications /home/appuser/.local/share/applications -maxdepth 5 -type f -name '*.desktop' -print 2>/dev/null | sort | head -200"],
         user="0:0",
     )
     if listing.exit_code != 0:
@@ -137,7 +137,18 @@ def list_desktop_applications(container) -> list[dict[str, str]]:
     awk_script = 'BEGIN { inside=0 } /^\\[Desktop Entry\\]$/ { inside=1; next } /^\\[/ { if (inside) exit } inside && /^Name=/ { sub(/^Name=/, ""); print; exit }'
     for raw_path in command_output(listing).decode("utf-8", errors="replace").splitlines():
         path = raw_path.strip()
-        app_id = Path(path).name.removesuffix(".desktop")
+        desktop_path = Path(path)
+        app_id = desktop_path.name.removesuffix(".desktop")
+        for applications_root in (
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+            Path("/home/appuser/.local/share/applications"),
+        ):
+            try:
+                app_id = str(desktop_path.relative_to(applications_root)).replace("/", "-").removesuffix(".desktop")
+                break
+            except ValueError:
+                continue
         if not APPLICATION_ID.fullmatch(app_id):
             continue
         name_result = container.exec_run(["awk", awk_script, path], user="0:0")
