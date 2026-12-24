@@ -5,12 +5,12 @@ Un mini escritorio web con una sola aplicación: **Execute**. El usuario elige e
 ## Estado real del proyecto
 
 - **Frontend:** mini escritorio de estilo Windows con una sola app Execute, selector de formato y archivo, controles claros inspirados en Apple, inicio/detención de sesiones, captura PNG y entrada de ratón/teclado.
-- **API:** inspección de paquetes, tokens de subida de un solo uso, tokens de sesión, proxy privado al runner y limpieza de sesiones/archivos expirados. El endpoint `.ipa` ya recibe archivos, calcula SHA-256 y valida el ZIP y `Payload/*.app/Info.plist` sin extraer ni ejecutar el contenido.
+- **API:** inspección de paquetes, tokens de subida de un solo uso, tokens de sesión, proxy privado al runner y limpieza de sesiones/archivos expirados. El endpoint `.ipa` recibe archivos, calcula SHA-256 y valida ZIP/`Info.plist` sin extraerlos ni ejecutarlos. También existe un host local SiLike con COOP/COEP, un puente de transferencia de un solo uso y un volumen de assets montado en solo lectura.
 - **Runner:** entornos Debian y Wine separados por formato, contenedores desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas. Cada sesión `.exe` crea un prefijo Wine limpio. Los instaladores se completan desde el escritorio remoto; después usa **Actualizar lista** para detectar los accesos directos instalados.
 - **Escritorio:** interfaz web a pantalla completa con barra ASCII inferior, Xvfb 1280×800, Openbox y controles de ratón (movimiento, clic y arrastre) y teclado.
 - **Transporte:** capturas PNG autenticadas cada ~0,7 segundos. Sigue siendo un transporte por imágenes, no VNC/WebRTC; la latencia depende del equipo y de la carga de Docker.
 - **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
-- **Formatos ejecutables:** `.deb` y `.exe` mediante Wine. **IPA:** recepción y validación segura de estructura ya implementadas; todavía no se instala ni se ejecuta porque el runtime SiLike no está integrado. **APK y DMG:** pendientes. El selector permite validar IPA, pero no muestra una falsa opción de lanzamiento.
+- **Formatos ejecutables:** `.deb` y `.exe` mediante Wine. **IPA:** recepción/validación segura, host local aislado y transferencia autenticada hacia el selector de instalación de SiLike implementados. El runtime y la imagen de sistema no se distribuyen en este repositorio; deben estar presentes en `local-runtime/silike`. Aún falta verificar el arranque real, instalación y lanzamiento de una IPA de prueba. **APK y DMG:** pendientes.
 
 ## Ejecutar gratis desde Windows 11
 
