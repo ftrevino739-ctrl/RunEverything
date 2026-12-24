@@ -50,14 +50,18 @@
       return response;
     }
 
-    async upload(file) {
+    async upload(file, format = null) {
       if (!(file instanceof Blob)) {
         throw new RunEverythingApiError("Selecciona un archivo válido.");
       }
       const form = new FormData();
       form.append("file", file, file.name || "package.deb");
-      const format = String(file.name || "").toLowerCase().endsWith(".exe") ? "exe" : "deb";
-      const response = await this.request(`/api/files/${format}`, { method: "POST", body: form });
+      const inferred = String(file.name || "").split(".").pop().toLowerCase();
+      const selectedFormat = format || (["deb", "exe", "ipa"].includes(inferred) ? inferred : "deb");
+      if (!["deb", "exe", "ipa"].includes(selectedFormat)) {
+        throw new RunEverythingApiError("Formato de archivo no admitido.");
+      }
+      const response = await this.request(`/api/files/${selectedFormat}`, { method: "POST", body: form });
       const data = await response.json();
       if (!data.id || !data.upload_token) {
         throw new RunEverythingApiError("El servidor no devolvió una autorización de subida válida.");
