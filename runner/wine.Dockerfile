@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive WINEDEBUG=-all
 RUN dpkg --add-architecture i386 \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates dbus-x11 imagemagick openbox util-linux x11-utils xdotool xvfb \
+       ca-certificates dbus-x11 imagemagick libgtk-3-bin openbox util-linux x11-utils xdotool xvfb \
        wine wine64 wine32:i386 winbind fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
