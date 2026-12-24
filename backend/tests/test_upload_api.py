@@ -110,3 +110,28 @@ def test_delete_rejects_malformed_file_id(tmp_path, monkeypatch):
     response = client.delete("/api/files/not-a-valid-id")
 
     assert response.status_code == 400
+
+def test_upload_exe_stores_binary_and_returns_wine_runtime_metadata(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/files/exe",
+        files={"file": ("sample.exe", b"MZ" + b"\x00" * 128, "application/octet-stream")},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "exe"
+    assert data["metadata"]["Runtime"] == "Wine"
+    assert data["compatibility"].startswith("Wine is not Windows")
+    assert len(data["sha256"]) == 64
+    assert main.token_matches(tmp_path / f'{data["id"]}.upload-token', data["upload_token"])
+    assert (tmp_path / f'{data["id"]}.exe').read_bytes() == b"MZ" + b"\x00" * 128
+
+
+def test_upload_exe_rejects_other_extensions_and_empty_files(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    wrong = client.post("/api/files/exe", files={"file": ("sample.msi", b"data")})
+    empty = client.post("/api/files/exe", files={"file": ("empty.exe", b"")})
+    assert wrong.status_code == 415
+    assert empty.status_code == 400
+    assert list(tmp_path.iterdir()) == []
+
