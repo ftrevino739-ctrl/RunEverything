@@ -22,6 +22,12 @@
         <span class="shortcut-label">Execute</span>
       </button>
       <div class="desktop-note">A simple place to run your apps.</div>
+      <section id="execution-progress" class="execution-progress" hidden aria-live="polite">
+        <div class="execution-progress-heading"><span id="execution-progress-label">Subida del archivo</span><strong id="execution-progress-value">1%</strong></div>
+        <div id="execution-progress-track" class="execution-progress-track" role="progressbar" aria-label="Progreso de subida" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1">
+          <span id="execution-progress-fill"></span>
+        </div>
+      </section>
     </section>
 
     <footer class="taskbar" aria-label="Barra de tareas">
