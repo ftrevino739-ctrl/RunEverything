@@ -1,6 +1,6 @@
 # Backend API boundary
 
-The browser-facing API accepts `.deb`, `.exe` and `.ipa` uploads. IPA uploads are validated and staged only; they do not create an executable desktop session yet. Existing desktop sessions use unguessable capability tokens. A separate server-to-server proxy communicates with the private runner. The runner's internal bearer token is never included in frontend responses.
+The browser-facing API accepts `.deb`, `.exe` and `.ipa` uploads. IPA files are validated and can be handed to a locally hosted SiLike page through a one-time capability; IPA is not yet managed as a persistent RunEverything desktop session. Existing `.deb`/`.exe` sessions use unguessable capability tokens. A separate server-to-server proxy communicates with the private runner. The runner's internal bearer token is never included in frontend responses.
 
 ## Configuration
 
@@ -15,7 +15,8 @@ Internal API and runner tokens belong only in server-side environment configurat
 
 ## Upload and capability flow
 
-1. `POST /api/files/deb` streams and validates the `.deb`, computes SHA-256 and inspects metadata without running package scripts. `POST /api/files/exe` stages a Windows executable for the private Wine runner. Both return a one-time `upload_token`; only its SHA-256 digest is stored in a mode-0600 sidecar file.\n2. `POST /api/files/ipa` streams an IPA, enforces the upload limit, computes SHA-256, and inspects the ZIP structure and `Payload/*.app/Info.plist` without extracting or executing files. It rejects unsafe paths, duplicate normalized paths, symlinks, encrypted ZIP entries, suspicious compression ratios and oversized expanded archives. The response includes basic bundle metadata and a one-time upload capability.
+1. `POST /api/files/deb` streams and validates the `.deb`, computes SHA-256 and inspects metadata without running package scripts. `POST /api/files/exe` stages a Windows executable for the private Wine runner. Both return a one-time `upload_token`; only its SHA-256 digest is stored in a mode-0600 sidecar file.
+2. `POST /api/files/ipa` streams an IPA, enforces the upload limit, computes SHA-256, and inspects the ZIP structure and `Payload/*.app/Info.plist` without extracting or executing files. It rejects unsafe paths, duplicate normalized paths, symlinks, encrypted ZIP entries, suspicious compression ratios and oversized expanded archives. The response includes basic bundle metadata and a one-time upload capability.
 3. `GET /api/files/{id}/ipa` accepts that upload capability as a Bearer token, consumes it, and streams the IPA to the same-origin local SiLike page. The staged file is removed after the response is sent. This is a local browser handoff, not a remote upload or a Docker runner session.
 4. The local host serves the shell at `/ios-runtime/`, injects the IPA bridge, and applies COOP/COEP/CORP. `GET /api/ios/runtime/health` reports whether the required local shell, runtime and system-image directories are present. The runtime assets must be supplied locally under `local-runtime/silike`; they are not bundled in this repository.
 5. `POST /api/sessions` accepts `{file_id, upload_token}`. It verifies the upload capability, sends the package to the private runner, and returns a new `session_token` with the runner session ID. The staged upload and upload token are removed after the runner accepts the package.
