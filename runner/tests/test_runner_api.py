@@ -344,3 +344,30 @@ def test_runner_rejects_new_session_when_capacity_is_full(monkeypatch):
 
     assert response.status_code == 429
     assert container.started is False
+
+
+def test_runner_health_reports_docker_runtime_ready(monkeypatch):
+    fake = FakeDocker(FakeContainer())
+    monkeypatch.setattr(main, "get_docker_client", lambda: fake)
+
+    response = TestClient(main.app).get("/internal/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "runtime": "docker",
+        "execution": "isolated",
+    }
+
+
+def test_runner_health_fails_when_docker_runtime_is_unavailable(monkeypatch):
+    from fastapi import HTTPException
+
+    def unavailable():
+        raise HTTPException(status_code=503, detail="Docker unavailable")
+
+    monkeypatch.setattr(main, "get_docker_client", unavailable)
+    response = TestClient(main.app).get("/internal/health")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Docker runtime unavailable"
