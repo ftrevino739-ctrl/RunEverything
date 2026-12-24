@@ -182,9 +182,17 @@ async def ios_runtime_health() -> dict[str, Any]:
 
     root = prepared.get("root", {}) if prepared else {}
     root_url = root.get("url") if isinstance(root, dict) else None
-    if not isinstance(root_url, str) or not re.fullmatch(
-        r"\\./root-image/[a-f0-9]{64}\\.parts\\.json", root_url
-    ):
+    root_prefix = "./root-image/"
+    root_suffix = ".parts.json"
+    root_name = root_url[len(root_prefix):-len(root_suffix)] if isinstance(root_url, str) else ""
+    valid_root_url = (
+        isinstance(root_url, str)
+        and root_url.startswith(root_prefix)
+        and root_url.endswith(root_suffix)
+        and len(root_name) == 64
+        and all(character in "0123456789abcdef" for character in root_name)
+    )
+    if not valid_root_url:
         missing.append("root image manifest reference in prepared.json")
     else:
         manifest_path = SILIKE_ASSETS_DIR / root_url[2:]
