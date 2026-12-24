@@ -146,7 +146,15 @@ def test_ipa_upload_stores_archive_and_returns_one_time_capability(tmp_path, mon
     assert data["metadata"]["Bundle Identifier"] == "com.example.upload"
     assert len(data["sha256"]) == 64
     assert main.token_matches(tmp_path / f'{data["id"]}.upload-token', data["upload_token"])
-    assert (tmp_path / f'{data["id"]}.ipa').is_file()
+    stored = tmp_path / f'{data["id"]}.ipa'
+    token = tmp_path / f'{data["id"]}.upload-token'
+    assert stored.is_file()
+    assert token.is_file()
+
+    deleted = client.delete(f'/api/files/{data["id"]}')
+    assert deleted.status_code == 200
+    assert not stored.exists()
+    assert not token.exists()
 
 
 def test_ipa_upload_rejects_wrong_extension_and_oversized_archive(tmp_path, monkeypatch):
