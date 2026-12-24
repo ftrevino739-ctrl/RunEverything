@@ -201,3 +201,47 @@ def test_inspect_ipa_rejects_suspicious_compression_ratio(tmp_path):
 
     with pytest.raises(HTTPException, match="compression ratio"):
         inspect_ipa(path)
+
+
+def test_local_runtime_health_requires_shell_runtime_and_system_image(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
+    for name in ("index.html", "silike.js", "silike.css", "prepared.json"):
+        (tmp_path / name).write_text("asset", encoding="utf-8")
+
+    client = TestClient(main.app)
+    incomplete = client.get("/api/ios/runtime/health")
+    assert incomplete.status_code == 200
+    assert incomplete.json()["available"] is False
+    assert "runtime/" in incomplete.json()["missing"]
+    assert "root-image/" in incomplete.json()["missing"]
+
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "root-image").mkdir()
+    ready = client.get("/api/ios/runtime/health")
+    assert ready.json()["available"] is True
+    assert ready.json()["launch_url"] == "/ios-runtime/"
+
+
+def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
+    (tmp_path / "index.html").write_text("<!doctype html><title>SiLike local</title>", encoding="utf-8")
+
+    response = TestClient(main.app).get("/ios-runtime/")
+
+    assert response.status_code == 200
+    assert response.headers["cross-origin-opener-policy"] == "same-origin"
+    assert response.headers["cross-origin-embedder-policy"] == "require-corp"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
+    root = tmp_path / "assets"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not for serving", encoding="utf-8")
+    (root / "leak.txt").symlink_to(outside)
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", root)
+
+    with pytest.raises(HTTPException, match="not found"):
+        main.resolve_silike_asset("leak.txt")
