@@ -167,3 +167,29 @@ def test_ipa_upload_rejects_wrong_extension_and_oversized_archive(tmp_path, monk
     )
     assert oversized.status_code == 413
     assert list(tmp_path.iterdir()) == []
+
+
+def test_inspect_ipa_rejects_duplicate_normalized_paths(tmp_path):
+    path = tmp_path / "duplicate.ipa"
+    with zipfile.ZipFile(path, "w") as archive:
+        info = plistlib.dumps({
+            "CFBundleIdentifier": "com.example.sample",
+            "CFBundleExecutable": "Sample",
+        })
+        archive.writestr("Payload/Sample.app/Info.plist", info)
+        archive.writestr("Payload/Sample.app/Info.plist", info)
+        archive.writestr("Payload/Sample.app/Sample", b"binary")
+
+    with pytest.raises(HTTPException, match="duplicate archive paths"):
+        inspect_ipa(path)
+
+
+def test_inspect_ipa_rejects_suspicious_compression_ratio(tmp_path):
+    path = tmp_path / "compressed-bomb.ipa"
+    write_ipa(
+        path,
+        extra_entries=[("Payload/Sample.app/Resources/repeated.bin", b"0" * (1024 * 1024))],
+    )
+
+    with pytest.raises(HTTPException, match="compression ratio"):
+        inspect_ipa(path)
