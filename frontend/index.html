@@ -43,11 +43,11 @@
       </div>
       <label class="field-label" for="file-type">File type</label>
       <select id="file-type" class="select-control">
+        <option value="ipa">iOS app (.ipa) — first priority, in development</option>
+        <option value="apk">Android package (.apk) — second priority</option>
+        <option value="dmg">macOS disk image (.dmg) — third priority</option>
         <option value="exe">Windows application (.exe)</option>
         <option value="deb">Linux package (.deb)</option>
-        <option value="apk">Android package (.apk) — coming soon</option>
-        <option value="ipa">iOS app (.ipa) — experimental roadmap</option>
-        <option value="dmg">macOS disk image (.dmg) — coming soon</option>
       </select>
       <label class="field-label" for="file">Choose file</label>
       <label id="dropzone" class="file-picker" for="file">
