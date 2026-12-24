@@ -5,6 +5,7 @@ The browser-facing API accepts `.deb`, `.exe` and `.ipa` uploads. IPA files are 
 ## Configuration
 
 - `RUNEVERYTHING_UPLOAD_DIR`: upload and token-digest storage directory (default: `backend/uploads`).
+- `RUNEVERYTHING_SILIKE_ASSETS_DIR`: local SiLike shell/runtime asset directory (default: `local-runtime/silike` in source development; Docker Compose mounts it at `/opt/runeverything/silike`).
 - `RUNEVERYTHING_MAX_UPLOAD_BYTES`: maximum upload size (default: 512 MiB).
 - `RUNEVERYTHING_ALLOWED_ORIGINS`: comma-separated browser origins allowed by CORS. Set the exact production frontend origin.
 - `RUNEVERYTHING_INTERNAL_TOKEN`: secret required by the API's private session proxy.
