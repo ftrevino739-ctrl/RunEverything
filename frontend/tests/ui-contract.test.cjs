@@ -21,7 +21,7 @@ test("page exposes the complete Debian desktop session controls", () => {
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
   }
-  assert.match(html, /accept="\.deb,application\/vnd\.debian\.binary-package"/);
+  assert.match(html, /accept="\.deb,\.exe,application\/vnd\.debian\.binary-package,application\/vnd\.microsoft\.portable-executable"/);
 });
 
 test("UI uses capability APIs and maps pointer input to the virtual desktop", () => {
@@ -29,7 +29,7 @@ test("UI uses capability APIs and maps pointer input to the virtual desktop", ()
     "new RunEverythingSessionClient",
     "/api/health",
     "client.upload(selectedFile)",
-    "client.createSession(uploadInfo.id)",
+    "client.createSession(uploadInfo.id, format)",
     "client.applications()",
     "client.launch(appSelect.value)",
     "client.screen()",
