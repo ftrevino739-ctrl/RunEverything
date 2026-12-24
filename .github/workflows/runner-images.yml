@@ -1,0 +1,32 @@
+name: Runner image builds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "runner/Dockerfile"
+      - "runner/service.Dockerfile"
+      - "runner/requirements.txt"
+      - "runner/app/**"
+      - ".github/workflows/runner-images.yml"
+  pull_request:
+    paths:
+      - "runner/Dockerfile"
+      - "runner/service.Dockerfile"
+      - "runner/requirements.txt"
+      - "runner/app/**"
+      - ".github/workflows/runner-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated Debian sandbox image
+        run: docker build --pull -t runeverything-deb-runner:ci -f runner/Dockerfile runner
+      - name: Build private runner API image
+        run: docker build --pull -t runeverything-runner-service:ci -f runner/service.Dockerfile runner
