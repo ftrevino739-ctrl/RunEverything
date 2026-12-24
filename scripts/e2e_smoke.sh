@@ -31,7 +31,7 @@ Exec=xterm
 Terminal=false
 Categories=Utility;
 EOF
-dpkg-deb --build /tmp/re-demo /tmp/runeverything-smoke.deb >/dev/null
+dpkg-deb --build --root-owner-group /tmp/re-demo /tmp/runeverything-smoke.deb >/dev/null
 
 upload_response=$(curl -sS -w $'\n%{http_code}' -F file=@/tmp/runeverything-smoke.deb http://127.0.0.1:8000/api/files/deb)
 upload_code=$(printf '%s\n' "$upload_response" | tail -n 1)
