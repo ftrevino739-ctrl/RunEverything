@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "backend/app/ios_runtime_bridge.js"
       - ".github/workflows/frontend-tests.yml"
   pull_request:
     paths:
@@ -29,5 +30,6 @@ jobs:
         run: |
           node --check frontend/session-api.js
           node --check frontend/app.js
+          node --check backend/app/ios_runtime_bridge.js
       - name: Test browser session client
         run: node --test frontend/tests/*.test.cjs
