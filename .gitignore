@@ -4,3 +4,7 @@ __pycache__/
 backend/uploads/
 .env
 .DS_Store
+
+# Keep large third-party iOS runtime assets local; never commit them by accident.
+local-runtime/silike/**
+!local-runtime/silike/README.md
