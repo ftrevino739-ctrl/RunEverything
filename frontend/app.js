@@ -238,9 +238,17 @@
       sessionActive = false;
       client?.clear();
       $("#session-state").textContent = "Sesión expirada o cerrada.";
-      $("#stop-session").disabled = true;
+      sessionPanel.hidden = true;
+      packageCard.hidden = false;
+      $("#start-session").disabled = !selectedFile;
+      $("#stop-session").disabled = false;
       $("#launch-app").disabled = true;
       $("#refresh-screen").disabled = true;
+      appSelect.replaceChildren(new Option("Sesión expirada", ""));
+      desktopImage.hidden = true;
+      desktopPlaceholder.hidden = false;
+      if (screenUrl) URL.revokeObjectURL(screenUrl);
+      screenUrl = null;
     }
   }
 
