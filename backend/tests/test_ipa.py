@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import plistlib
 import stat
 import sys
@@ -203,20 +204,42 @@ def test_inspect_ipa_rejects_suspicious_compression_ratio(tmp_path):
         inspect_ipa(path)
 
 
-def test_local_runtime_health_requires_shell_runtime_and_system_image(tmp_path, monkeypatch):
+def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
-    for name in ("index.html", "silike.js", "silike.css", "prepared.json"):
+    for name in ("index.html", "silike.js", "silike.css"):
         (tmp_path / name).write_text("asset", encoding="utf-8")
+    (tmp_path / "prepared.json").write_text("not-json", encoding="utf-8")
 
     client = TestClient(main.app)
     incomplete = client.get("/api/ios/runtime/health")
     assert incomplete.status_code == 200
     assert incomplete.json()["available"] is False
-    assert "runtime/" in incomplete.json()["missing"]
-    assert "root-image/" in incomplete.json()["missing"]
+    assert "prepared.json (valid runtime manifest)" in incomplete.json()["missing"]
 
-    (tmp_path / "runtime").mkdir()
-    (tmp_path / "root-image").mkdir()
+    runtime_id = "a" * 64
+    root_id = "b" * 64
+    part_id = "c" * 64
+    runtime_dir = tmp_path / "runtime" / runtime_id
+    root_dir = tmp_path / "root-image"
+    runtime_dir.mkdir(parents=True)
+    root_dir.mkdir()
+    for name in (
+        "silike-runtime.js", "silike-runtime.wasm",
+        "silike-shaders.js", "silike-shaders.wasm",
+        "neo_wgsl.wasm", "bundle_fetch.js", "image_fetch.js",
+    ):
+        (runtime_dir / name).write_bytes(b"runtime")
+    (root_dir / f"{root_id}.parts.json").write_text(
+        json.dumps({"parts": [{"encodedSha256": part_id}]}),
+        encoding="utf-8",
+    )
+    (root_dir / f"{part_id}.part.gz").write_bytes(b"root part")
+    prepared = {
+        "runtime": {"id": runtime_id, "base": f"./runtime/{runtime_id}/"},
+        "root": {"url": f"./root-image/{root_id}.parts.json"},
+    }
+    (tmp_path / "prepared.json").write_text(json.dumps(prepared), encoding="utf-8")
+
     ready = client.get("/api/ios/runtime/health")
     assert ready.json()["available"] is True
     assert ready.json()["launch_url"] == "/ios-runtime/"
