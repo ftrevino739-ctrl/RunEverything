@@ -8,10 +8,17 @@ docker build -t runeverything-deb-runner:local -f runner/Dockerfile runner
 docker compose --env-file .env.example up -d --build runner api
 
 for attempt in $(seq 1 60); do
-  if curl -fsS http://127.0.0.1:8000/api/health >/tmp/runeverything-health.json; then break; fi
+  if curl -fsS http://127.0.0.1:8000/api/health >/tmp/runeverything-health.json; then
+    if grep -q '"execution":"session-gateway"' /tmp/runeverything-health.json; then break; fi
+  fi
   sleep 2
 done
-grep -q '"execution":"session-gateway"' /tmp/runeverything-health.json
+if ! grep -q '"execution":"session-gateway"' /tmp/runeverything-health.json; then
+  echo "API or private runner did not become healthy:"
+  cat /tmp/runeverything-health.json
+  docker compose --env-file .env.example logs api runner
+  exit 1
+fi
 
 mkdir -p /tmp/re-demo/DEBIAN /tmp/re-demo/usr/share/applications
 cat > /tmp/re-demo/DEBIAN/control <<'EOF'
