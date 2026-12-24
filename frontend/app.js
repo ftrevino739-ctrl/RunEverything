@@ -6,7 +6,6 @@
   const dropzone = $("#dropzone");
   const status = $("#status");
   const packageCard = $("#package-card");
-  const welcome = $("#welcome");
   const sessionPanel = $("#session");
   const desktopFrame = $("#desktop-frame");
   const desktopImage = $("#desktop-screen");
@@ -117,7 +116,7 @@
     }
     selectedFile = file;
     uploadInfo = null;
-    packageCard.hidden = false;
+    packageCard.hidden = true;
     $("#package-name").textContent = file.name;
     $("#package-size").textContent = formatBytes(file.size);
     $("#metadata").replaceChildren();
@@ -174,7 +173,6 @@
       const session = await client.createSession(uploadInfo.id, format);
       sessionActive = true;
       packageCard.hidden = true;
-      welcome.hidden = true;
       sessionPanel.hidden = false;
       $("#session-title").textContent = selectedFile.name;
       $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
@@ -196,9 +194,9 @@
       }
       sessionActive = false;
       sessionPanel.hidden = true;
-      welcome.hidden = false;
       $("#start-session").disabled = false;
-      setStatus(error.message || "No se pudo iniciar el entorno.", "error");
+      setStatus(error.message || "Could not start the isolated environment.", "error");
+      if (!executeDialog.open) executeDialog.showModal();
     } finally {
       sessionStarting = false;
     }
@@ -292,7 +290,7 @@
       $("#session-state").textContent = "Sesión expirada o cerrada.";
       sessionPanel.hidden = true;
       welcome.hidden = false;
-      packageCard.hidden = false;
+      packageCard.hidden = true;
       $("#start-session").disabled = !selectedFile;
       $("#stop-session").disabled = false;
       $("#launch-app").disabled = true;
