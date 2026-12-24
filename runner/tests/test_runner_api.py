@@ -70,6 +70,9 @@ class FakeContainers:
             raise KeyError(name)
         return self.container
 
+    def list(self, all=False, filters=None):
+        return []
+
 
 class FakeDocker:
     def __init__(self, container):
@@ -315,3 +318,28 @@ def test_desktop_endpoints_require_runner_authentication(monkeypatch):
 
     assert response.status_code == 401
     assert not container.exec_commands
+
+
+
+def test_runner_rejects_new_session_when_capacity_is_full(monkeypatch):
+    container = FakeContainer()
+    fake_docker = FakeDocker(container)
+
+    def full_capacity(filters=None):
+        assert filters == {
+            "label": ["app=runeverything", "runeverything.disposable=true"]
+        }
+        return [FakeContainer(), FakeContainer()]
+
+    fake_docker.containers.list = full_capacity
+    client = client_for(monkeypatch, fake_docker)
+    monkeypatch.setattr(main, "MAX_ACTIVE_SESSIONS", 2)
+
+    response = client.post(
+        "/internal/sessions",
+        headers={"Authorization": "Bearer test-secret"},
+        files={"file": ("demo.deb", b"deb-package-bytes", "application/vnd.debian.binary-package")},
+    )
+
+    assert response.status_code == 429
+    assert container.started is False
