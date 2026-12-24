@@ -26,6 +26,26 @@ services:
       - runner-private
     # Never publish this service's port to the host or the Internet.
 
+  cleanup:
+    image: curlimages/curl:8.12.1
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      RUNEVERYTHING_INTERNAL_TOKEN: ${RUNEVERYTHING_INTERNAL_TOKEN:?Set RUNEVERYTHING_INTERNAL_TOKEN in .env}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        while true; do
+          curl --fail --silent --show-error -X POST \
+            -H "Authorization: Bearer $RUNEVERYTHING_INTERNAL_TOKEN" \
+            http://api:8000/internal/maintenance/cleanup || true
+          sleep 300
+        done
+    networks:
+      - default
+
   api:
     image: runeverything-api:local
     build:
