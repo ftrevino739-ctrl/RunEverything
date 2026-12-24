@@ -3,32 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" content="#101010">
   <meta name="description" content="RunEverything — ejecuta aplicaciones aisladas desde el navegador.">
-  <title>RunEverything</title>
+  <title>RunEverything · Probar archivos</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <noscript><p class="noscript">RunEverything necesita JavaScript activado para controlar las sesiones.</p></noscript>
   <main class="shell">
     <header class="topbar">
-      <a class="wordmark" href="./">RunEverything</a>
-      <a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <a class="wordmark" href="./"><span class="brand-mark">R</span><span>RunEverything</span></a>
+      <div class="topbar-right"><span id="connection-state" class="connection-state" data-state="checking"><i></i><span>Comprobando equipo…</span></span><a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">GitHub ↗</a></div>
     </header>
 
     <section class="workspace">
-      <div class="eyebrow">ENTORNO DE APLICACIONES</div>
-      <h1>Ejecuta aplicaciones en el navegador.</h1>
-      <p class="intro">Sube una aplicación Linux (.deb) o Windows (.exe) y ábrela en un escritorio aislado.</p>
-
-      <section class="server-panel" aria-labelledby="server-title">
-        <label id="server-title" for="api-url">Servidor de ejecución</label>
-        <div class="server-row">
-          <input id="api-url" type="url" placeholder="https://tu-servidor.example" autocomplete="url" spellcheck="false">
-          <button id="save-server" class="button secondary" type="button">Guardar</button>
-        </div>
-        <p class="hint">Los .exe se ejecutan mediante Wine; no es Windows nativo y algunas aplicaciones no son compatibles. La web estática no ejecuta programas. Introduce la dirección HTTPS de tu API privada.</p>
-      </section>
+      <div class="eyebrow">TU ESCRITORIO DE PRUEBAS</div>
+      <h1>Un archivo. Una aplicación. Tu escritorio.</h1>
+      <p class="intro">Suelta un paquete y pruébalo en un entorno aislado, directamente desde esta ventana.</p>
 
       <div class="formats" aria-label="Formatos disponibles y planeados">
         <span class="format active">DEB <small>Disponible</small></span>
@@ -40,12 +31,12 @@
 
       <label class="dropzone" id="dropzone" for="file">
         <span class="upload-mark" aria-hidden="true">↑</span>
-        <strong>Seleccionar archivo .deb o .exe</strong>
-        <span class="muted">O arrástralo aquí · máximo 512 MB</span>
+        <strong>Arrastra aquí tu archivo .deb o .exe</strong>
+        <span class="muted">o haz clic para buscar en tu equipo · máximo 512 MB</span>
         <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
       </label>
 
-      <p id="status" class="status" role="status" aria-live="polite">Configura el servidor y selecciona un archivo .deb o .exe.</p>
+      <p id="status" class="status" role="status" aria-live="polite">Conecta el motor gratuito de tu equipo y selecciona un archivo.</p>
 
       <section id="package-card" class="panel" hidden aria-live="polite">
         <div class="panel-heading">
@@ -53,12 +44,12 @@
           <span id="package-size" class="muted"></span>
         </div>
         <dl id="metadata" class="metadata"></dl>
-        <button id="start-session" class="button primary" type="button">Iniciar entorno aislado</button>
+        <button id="start-session" class="button primary" type="button">Probar aplicación</button>
       </section>
 
       <section id="session" class="session panel" hidden aria-live="polite">
         <div class="session-heading">
-          <div><span class="eyebrow">SESIÓN AISLADA</span><h2 id="session-title">Escritorio remoto</h2><p id="session-state" class="muted">Preparando entorno…</p></div>
+          <div><span class="eyebrow">TU ESCRITORIO</span><h2 id="session-title">Aplicación en ejecución</h2><p id="session-state" class="muted">Preparando entorno…</p></div>
           <button id="stop-session" class="button danger" type="button">Detener sesión</button>
         </div>
         <div class="desktop-toolbar">
@@ -76,7 +67,7 @@
       </section>
     </section>
 
-    <footer><span>RunEverything</span><span>Sesiones aisladas · transporte PNG</span></footer>
+    <footer><span>RunEverything · laboratorio de aplicaciones</span><span>Gratis · código abierto · ejecución aislada</span></footer>
   </main>
   <script src="./session-api.js"></script>
   <script src="./app.js"></script>
