@@ -36,7 +36,7 @@ test("UI connects to local runtime and uses capability APIs", () => {
     "http://127.0.0.1:8000",
     "/api/health",
     "checkLocalRuntime()",
-    "client.upload(selectedFile)",
+    "client.upload(selectedFile, format)",
     "client.createSession(uploadInfo.id, format)",
     "client.applications()",
     "client.launch(appSelect.value)",
