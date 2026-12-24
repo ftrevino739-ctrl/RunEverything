@@ -186,6 +186,7 @@
       appSelect.add(new Option("No se encontraron aplicaciones", ""));
       appSelect.disabled = true;
       $("#launch-app").disabled = true;
+      $("#refresh-apps").disabled = false;
       return;
     }
     for (const application of applications) {
@@ -193,7 +194,21 @@
     }
     appSelect.disabled = false;
     $("#launch-app").disabled = false;
+    $("#refresh-apps").disabled = false;
   }
+
+  $("#refresh-apps").addEventListener("click", async () => {
+    if (!sessionActive) return;
+    $("#refresh-apps").disabled = true;
+    try {
+      await loadApplications();
+      setStatus("Lista de aplicaciones actualizada.", "success");
+    } catch (error) {
+      handleSessionError(error);
+    } finally {
+      $("#refresh-apps").disabled = !sessionActive;
+    }
+  });
 
   $("#launch-app").addEventListener("click", async () => {
     if (!sessionActive || !appSelect.value) return;
@@ -254,6 +269,7 @@
       $("#start-session").disabled = !selectedFile;
       $("#stop-session").disabled = false;
       $("#launch-app").disabled = true;
+      $("#refresh-apps").disabled = true;
       $("#refresh-screen").disabled = true;
       appSelect.replaceChildren(new Option("Sesión expirada", ""));
       desktopImage.hidden = true;
