@@ -2,11 +2,20 @@ from __future__ import annotations
 
 import plistlib
 import stat
+import sys
 import zipfile
+from io import BytesIO
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app import main
 from app.main import inspect_ipa
 
 
@@ -102,3 +111,59 @@ def test_inspect_ipa_rejects_invalid_bundle_identifier(tmp_path):
 
     with pytest.raises(HTTPException, match="bundle identifier"):
         inspect_ipa(path)
+
+
+def make_ipa_bytes():
+    buffer = BytesIO()
+    info = {
+        "CFBundleIdentifier": "com.example.upload",
+        "CFBundleExecutable": "UploadSample",
+        "CFBundleName": "UploadSample",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+    }
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Payload/UploadSample.app/Info.plist", plistlib.dumps(info))
+        archive.writestr("Payload/UploadSample.app/UploadSample", b"test executable bytes")
+    return buffer.getvalue()
+
+
+def test_ipa_upload_stores_archive_and_returns_one_time_capability(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    client = TestClient(main.app)
+
+    response = client.post(
+        "/api/files/ipa",
+        files={"file": ("sample.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "ipa"
+    assert data["execution"]["available"] is False
+    assert "not integrated" in data["execution"]["reason"]
+    assert data["metadata"]["Bundle Identifier"] == "com.example.upload"
+    assert len(data["sha256"]) == 64
+    assert main.token_matches(tmp_path / f'{data["id"]}.upload-token', data["upload_token"])
+    assert (tmp_path / f'{data["id"]}.ipa').is_file()
+
+
+def test_ipa_upload_rejects_wrong_extension_and_oversized_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024)
+    client = TestClient(main.app)
+
+    wrong = client.post(
+        "/api/files/ipa",
+        files={"file": ("sample.zip", make_ipa_bytes(), "application/zip")},
+    )
+    assert wrong.status_code == 415
+
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 8)
+    oversized = client.post(
+        "/api/files/ipa",
+        files={"file": ("large.ipa", b"0123456789", "application/octet-stream")},
+    )
+    assert oversized.status_code == 413
+    assert list(tmp_path.iterdir()) == []
