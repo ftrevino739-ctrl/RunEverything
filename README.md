@@ -20,7 +20,7 @@ cp .env.example .env
 # Edita .env y genera dos secretos distintos con: openssl rand -hex 32
 docker compose --profile build-only build sandbox-image
 docker compose build runner api
-docker compose up -d runner api
+docker compose up -d runner api cleanup
 ```
 
 El API queda enlazado a `127.0.0.1:8000`. Coloca un proxy TLS delante y configura el origen HTTPS exacto en `RUNEVERYTHING_ALLOWED_ORIGINS`. El runner y el socket Docker nunca se exponen al navegador.
