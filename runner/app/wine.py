@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 import uuid
 from pathlib import Path
@@ -12,7 +13,6 @@ from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from app import main
 
 router = APIRouter()
-EXE_IMAGE = __import__("os").getenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:dev")
 
 
 @router.post("/internal/sessions/exe", status_code=201)
@@ -46,6 +46,7 @@ async def create_exe_session(
         raise HTTPException(status_code=429, detail="Runner session capacity has been reached")
 
     container = None
+    exe_image = os.getenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:dev")
     try:
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
@@ -57,7 +58,7 @@ async def create_exe_session(
             info.gid = 10001
             tar.addfile(info, file.file)
         container = client.containers.create(
-            image=EXE_IMAGE,
+            image=exe_image,
             name=name,
             command=["/bin/sh", "-lc", "while :; do sleep 3600; done"],
             detach=True,
