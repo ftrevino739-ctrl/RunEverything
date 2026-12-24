@@ -182,13 +182,64 @@ async def upload_deb(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+
+@app.post("/api/files/exe")
+async def upload_exe(file: UploadFile = File(...)) -> dict[str, Any]:
+    filename = Path(file.filename or "program.exe").name
+    if Path(filename).suffix.lower() != ".exe":
+        raise HTTPException(status_code=415, detail="This endpoint accepts .exe files only")
+    file_id = uuid.uuid4().hex
+    destination = UPLOAD_DIR / f"{file_id}.exe"
+    total = 0
+    digest = hashlib.sha256()
+    try:
+        with destination.open("xb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Executable exceeds the upload limit")
+                digest.update(chunk)
+                output.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+    if total == 0:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="The uploaded executable is empty")
+    upload_token = secrets.token_urlsafe(32)
+    try:
+        store_token_digest(UPLOAD_DIR / f"{file_id}.upload-token", upload_token)
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Could not create upload access token") from exc
+    return {
+        "id": file_id,
+        "upload_token": upload_token,
+        "filename": filename,
+        "size": total,
+        "sha256": digest.hexdigest(),
+        "format": "exe",
+        "metadata": {"Runtime": "Wine", "Isolation": "Disposable container"},
+        "execution": {
+            "available": runner_is_configured() and bool(os.getenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:local")),
+            "mode": "wine-compatibility",
+            "desktop_transport": "png-snapshots",
+            "reason": None if runner_is_configured() else "The private runner is not configured on this API server.",
+        },
+        "compatibility": "Wine is not Windows. Some Windows programs and installers are incompatible.",
+    }
+
 class SessionRequest(BaseModel):
     file_id: str
+    format: str = "deb"
 
 
 class PublicSessionRequest(BaseModel):
     file_id: str
     upload_token: str = Field(min_length=32, max_length=128)
+    format: str = "deb"
 
 
 class LaunchRequest(BaseModel):
@@ -242,15 +293,18 @@ async def create_runner_session(
     authenticate_internal(authorization)
     if not FILE_ID.fullmatch(request.file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    package_path = UPLOAD_DIR / f"{request.file_id}.deb"
+    if request.format not in {"deb", "exe"}:
+        raise HTTPException(status_code=415, detail="Unsupported executable format")
+    extension = request.format
+    package_path = UPLOAD_DIR / f"{request.file_id}.{extension}"
     if not package_path.is_file():
-        raise HTTPException(status_code=404, detail="Uploaded package not found")
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
     base_url, runner_token = runner_config()
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
             with package_path.open("rb") as package:
                 response = await client.post(
-                    f"{base_url}/internal/sessions",
+                    f"{base_url}/internal/sessions" if request.format == "deb" else f"{base_url}/internal/sessions/exe",
                     headers={"Authorization": f"Bearer {runner_token}"},
                     files={"file": (package_path.name, package, "application/vnd.debian.binary-package")},
                 )
@@ -317,9 +371,11 @@ async def delete_runner_session(
 async def create_public_session(request: PublicSessionRequest) -> dict[str, Any]:
     if not FILE_ID.fullmatch(request.file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    package_path = UPLOAD_DIR / f"{request.file_id}.deb"
+    if request.format not in {"deb", "exe"}:
+        raise HTTPException(status_code=415, detail="Unsupported executable format")
+    package_path = UPLOAD_DIR / f"{request.file_id}.{request.format}"
     if not package_path.is_file():
-        raise HTTPException(status_code=404, detail="Uploaded package not found")
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
     upload_token_path = UPLOAD_DIR / f"{request.file_id}.upload-token"
     if not token_matches(upload_token_path, request.upload_token):
         raise HTTPException(status_code=401, detail="Invalid or expired upload token")
@@ -328,7 +384,7 @@ async def create_public_session(request: PublicSessionRequest) -> dict[str, Any]
     if not internal_token:
         raise HTTPException(status_code=503, detail="Session service is not configured")
     session = await create_runner_session(
-        SessionRequest(file_id=request.file_id),
+        SessionRequest(file_id=request.file_id, format=request.format),
         authorization=f"Bearer {internal_token}",
     )
     session_id = str(session.get("id", ""))
@@ -396,6 +452,7 @@ async def cleanup_backend_sessions(
             file_id = token_path.name.removesuffix(".upload-token")
             if FILE_ID.fullmatch(file_id):
                 (UPLOAD_DIR / f"{file_id}.deb").unlink(missing_ok=True)
+                (UPLOAD_DIR / f"{file_id}.exe").unlink(missing_ok=True)
                 token_path.unlink(missing_ok=True)
                 expired_uploads += 1
         except OSError:
@@ -490,8 +547,9 @@ async def public_stop_session(
 def delete_file(file_id: str) -> dict[str, str]:
     if not FILE_ID.fullmatch(file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    path = UPLOAD_DIR / f"{file_id}.deb"
-    if not path.is_file():
+    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe"]
+    path = next((candidate for candidate in paths if candidate.is_file()), None)
+    if path is None:
         raise HTTPException(status_code=404, detail="File not found")
     path.unlink()
     (UPLOAD_DIR / f"{file_id}.upload-token").unlink(missing_ok=True)
