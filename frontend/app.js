@@ -123,6 +123,7 @@
       Depends: "Dependencias",
       Runtime: "Entorno",
       Isolation: "Aislamiento",
+      Compatibility: "Compatibilidad",
       Description: "Descripción",
     };
     const list = $("#metadata");
