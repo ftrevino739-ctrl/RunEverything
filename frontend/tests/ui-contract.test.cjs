@@ -15,13 +15,18 @@ test("published page loads the capability client before the UI controller", () =
 
 test("page exposes the single-app desktop controls without a server form", () => {
   for (const id of [
-    "connection-state", "file", "start-session", "stop-session",
-    "applications", "launch-app", "refresh-apps", "refresh-screen", "desktop-frame", "welcome",
-    "desktop-screen", "session-state",
+    "connection-state", "execute-shortcut", "taskbar-execute", "execute-dialog", "execute-form",
+    "file-type", "file", "run-file", "status", "stop-session", "applications", "launch-app",
+    "refresh-apps", "refresh-screen", "desktop-frame", "desktop-screen", "session-state",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
   }
-  assert.match(html, /accept="\.deb,\.exe,application\/vnd\.debian\.binary-package,application\/vnd\.microsoft\.portable-executable"/);
+  assert.match(html, /value="apk"/);
+  assert.match(html, /value="ipa"/);
+  assert.match(html, /value="dmg"/);
+  assert.match(html, /class="taskbar"/);
+  assert.match(html, /class="apple-button primary"/);
+  assert.doesNotMatch(html, /id="welcome"|VIRTUAL APP LAB|neon|gold/i);
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
 
@@ -47,7 +52,7 @@ test("UI connects to local runtime and uses capability APIs", () => {
   }
   assert.match(app, /1280 \/ rect\.width/);
   assert.match(app, /800 \/ rect\.height/);
-  assert.match(html, /class="dock"/);
+  assert.match(html, /class="taskbar"/);
   assert.match(app, /pointerdown/);
   assert.match(app, /pointerup/);
 });
