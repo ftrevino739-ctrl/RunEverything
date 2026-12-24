@@ -1,3 +1,14 @@
+"""Tests for Debian package metadata parsing."""
+
+import sys
+from pathlib import Path
+
+# Keep imports stable whether pytest is launched from the repository root
+# or from the backend/ directory in a CI runner.
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
 from app.main import parse_deb_metadata
 
 
