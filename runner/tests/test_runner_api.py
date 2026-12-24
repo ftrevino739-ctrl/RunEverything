@@ -213,7 +213,7 @@ def test_applications_lists_desktop_entries_without_running_them(monkeypatch):
     assert response.json()["applications"] == [
         {"id": "xterm", "name": "Sample Terminal"}
     ]
-    assert any(command[0][0] == "find" for command in container.exec_commands)
+    assert any(command[0][0] == "/bin/sh" and "find /usr/share/applications" in command[0][2] for command in container.exec_commands)
 
 
 def test_launch_only_allows_an_installed_desktop_application(monkeypatch):
@@ -241,7 +241,7 @@ def test_launch_rejects_unknown_application_id(monkeypatch):
 
     response = client.post(
         "/internal/sessions/" + "a" * 32 + "/launch",
-        params={"application_id": "not-installed"},
+        json={"application_id": "not-installed"},
         headers={"Authorization": "Bearer test-secret"},
     )
 
