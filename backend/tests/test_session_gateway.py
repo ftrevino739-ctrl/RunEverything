@@ -187,8 +187,32 @@ def test_health_reports_configured_session_gateway(monkeypatch):
     monkeypatch.setenv("RUNEVERYTHING_RUNNER_URL", "http://runner.internal:8000")
     monkeypatch.setenv("RUNEVERYTHING_RUNNER_TOKEN", "runner-internal")
 
+    async def fake_call_runner(method, path, json_data=None):
+        assert method == "GET"
+        assert path == "/internal/health"
+        return SimpleNamespace(json=lambda: {"status": "ok"})
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
     response = TestClient(main.app).get("/api/health")
 
     assert response.status_code == 200
+    assert response.json()["status"] == "ok"
     assert response.json()["execution"] == "session-gateway"
     assert response.json()["desktop_transport"] == "png-snapshots"
+
+
+def test_health_reports_runner_unavailable(monkeypatch):
+    monkeypatch.setenv("RUNEVERYTHING_INTERNAL_TOKEN", "api-internal")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_URL", "http://runner.internal:8000")
+    monkeypatch.setenv("RUNEVERYTHING_RUNNER_TOKEN", "runner-internal")
+
+    async def failed_call_runner(method, path, json_data=None):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="runner unavailable")
+
+    monkeypatch.setattr(main, "call_runner", failed_call_runner)
+    response = TestClient(main.app).get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
+    assert response.json()["execution"] == "runner-unavailable"
