@@ -20,6 +20,7 @@
   let selectedFile = null;
   let client = null;
   let uploadInfo = null;
+  let ipaRuntimeAvailable = false;
   let screenTimer = null;
   let screenUrl = null;
   let screenBusy = false;
@@ -137,6 +138,7 @@
     }
     selectedFile = file;
     uploadInfo = null;
+    ipaRuntimeAvailable = false;
     packageCard.hidden = true;
     $("#package-name").textContent = file.name;
     $("#package-size").textContent = formatBytes(file.size);
@@ -182,7 +184,27 @@
     }
   }
 
-  $("#start-session").addEventListener("click", startSession);
+  $("#start-session").addEventListener("click", () => {
+    if (fileTypeSelect.value === "ipa") {
+      launchIpaRuntime();
+    } else {
+      startSession();
+    }
+  });
+
+  function launchIpaRuntime() {
+    if (!selectedFile || !uploadInfo?.id || !client?.uploadToken || !ipaRuntimeAvailable) return;
+    const fragment = new URLSearchParams({
+      ipa: uploadInfo.id,
+      token: client.uploadToken,
+      name: selectedFile.name,
+    });
+    const runtimeUrl = `${LOCAL_API}/ios-runtime/#${fragment.toString()}`;
+    window.open(runtimeUrl, "_blank", "noopener,noreferrer");
+    client.uploadToken = null;
+    $("#start-session").disabled = true;
+    setStatus("Local SiLike runtime opened. The one-time IPA transfer will begin there.", "success");
+  }
 
   async function startSession() {
     if (!selectedFile || sessionStarting || sessionActive) return;
@@ -199,9 +221,12 @@
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
         const runtime = await client.iosRuntimeHealth();
-        const runtimeMessage = runtime.available
-          ? "Local SiLike assets are present; browser launch and session controls are still being integrated."
-          : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}. The app cannot be launched yet.`;
+        ipaRuntimeAvailable = Boolean(runtime.available);
+        $("#start-session").textContent = ipaRuntimeAvailable ? "Install in local iOS runtime" : "iOS runtime assets missing";
+        $("#start-session").disabled = !ipaRuntimeAvailable;
+        const runtimeMessage = ipaRuntimeAvailable
+          ? "IPA validated. The local SiLike runtime is ready; open it to install the app."
+          : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}.`;
         setStatus(runtimeMessage, "success");
         return;
       }
