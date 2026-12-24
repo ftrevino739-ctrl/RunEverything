@@ -74,6 +74,7 @@ def setup(monkeypatch):
     container = Container()
     docker = Docker(container)
     monkeypatch.setenv("RUNNER_INTERNAL_TOKEN", "wine-test-secret")
+    monkeypatch.setenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:dev")
     monkeypatch.setattr(main, "get_docker_client", lambda: docker)
     return TestClient(main.app), container
 
@@ -91,7 +92,7 @@ def test_exe_session_uses_networkless_disposable_wine_container(monkeypatch):
     assert payload["runtime"] == "wine"
     assert payload["desktop"]["available"] is True
     settings = container.settings
-    assert settings["image"] == wine.EXE_IMAGE
+    assert settings["image"] == "runeverything-exe-runner:dev"
     assert settings["network_mode"] == "none"
     assert settings["cap_drop"] == ["ALL"]
     assert settings["security_opt"] == ["no-new-privileges:true"]
