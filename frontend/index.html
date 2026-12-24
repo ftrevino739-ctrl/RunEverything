@@ -1,27 +1,45 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="RunEverything — ejecuta aplicaciones desde el navegador.">
   <title>RunEverything</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="shell">
-    <header class="topbar"><a class="wordmark" href="./">RunEverything</a><span class="version">DEB preview</span></header>
+    <header class="topbar">
+      <a class="wordmark" href="./">RunEverything</a>
+      <a class="github-link" href="https://github.com/ftrevino739-ctrl/RunEverything" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </header>
+
     <section class="workspace">
-      <h1>Open an application</h1>
-      <p class="intro">Choose a Debian package to inspect.</p>
+      <div class="eyebrow">APLICACIONES EN EL NAVEGADOR</div>
+      <h1>¿Qué quieres ejecutar?</h1>
+      <p class="intro">Selecciona un paquete para comenzar.</p>
+
+      <div class="formats" aria-label="Formatos compatibles planeados">
+        <span class="format active">DEB <small>En desarrollo</small></span>
+        <span class="format">EXE</span>
+        <span class="format">APK</span>
+        <span class="format">IPA</span>
+        <span class="format">DMG</span>
+      </div>
+
       <label class="dropzone" id="dropzone" for="file">
         <span class="upload-mark" aria-hidden="true">↑</span>
-        <strong>Choose a .deb file</strong>
-        <span class="muted">or drop it here · up to 512 MB</span>
+        <strong>Seleccionar archivo .deb</strong>
+        <span class="muted">También puedes arrastrarlo aquí</span>
         <input id="file" type="file" accept=".deb,application/vnd.debian.binary-package">
       </label>
-      <p id="status" class="status" role="status">No file selected.</p>
+
+      <p id="status" class="status" role="status">Límite de archivo: 512 MB.</p>
       <section id="result" class="result" hidden aria-live="polite"></section>
     </section>
-    <footer>RunEverything · Linux packages first</footer>
+
+    <footer><span>RunEverything</span><span>Linux · Windows · Android · Apple</span></footer>
   </main>
   <script src="./app.js"></script>
 </body>
