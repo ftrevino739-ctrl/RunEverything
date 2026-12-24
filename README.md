@@ -1,16 +1,16 @@
 # RunEverything
 
-Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. El primer entorno implementado es Linux para paquetes Debian `.deb`.
+Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. Incluye un runner Linux `.deb` y un runner Windows `.exe` basado en Wine, ambos aislados en contenedores desechables.
 
 ## Estado real del proyecto
 
 - **Frontend:** selección y subida de paquetes, configuración del servidor API, inicio y detención de sesiones, listado y lanzamiento de aplicaciones, captura periódica PNG y entrada de ratón/teclado.
 - **API:** inspección de paquetes, tokens de subida de un solo uso, tokens de sesión, proxy privado al runner y limpieza de sesiones/archivos expirados.
-- **Runner:** instalación dentro de contenedores Docker desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas.
+- **Runner:** entornos Debian y Wine separados por formato, contenedores desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas. Cada sesión `.exe` crea un prefijo Wine limpio.
 - **Escritorio:** Xvfb 1280×800, Openbox, lanzamiento como usuario sin privilegios y controles de ratón/teclado.
 - **Transporte:** capturas PNG autenticadas cada ~1,2 segundos. No es todavía VNC/WebRTC y no ofrece la fluidez de un escritorio remoto de baja latencia.
-- **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
-- **Formatos disponibles:** solo `.deb`. `.exe`, `.apk`, `.ipa` y `.dmg` todavía no están implementados.
+- **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
+- **Formatos disponibles:** `.deb` y `.exe` mediante Wine. `.apk`, `.ipa` y `.dmg` siguen pendientes.
 
 ## Inicio rápido en un host Linux con Docker
 
@@ -19,7 +19,7 @@ Consulta [la guía de despliegue](docs/self-hosting.md).
 ```bash
 cp .env.example .env
 # Edita .env y genera dos secretos distintos con: openssl rand -hex 32
-docker compose --profile build-only build sandbox-image
+docker compose --profile build-only build sandbox-image exe-sandbox-image
 docker compose build runner api
 docker compose up -d runner api cleanup
 ```
@@ -55,7 +55,7 @@ node --test frontend/tests/*.test.cjs
 
 ## Seguridad y límites
 
-Los paquetes Debian pueden ejecutar scripts durante su instalación. Por eso nunca se instalan en el host del API: se ejecutan en un contenedor desechable con red deshabilitada, sin volúmenes del host, sin puertos publicados y con recursos limitados.
+Los paquetes Debian pueden ejecutar scripts durante su instalación y los ejecutables Windows pueden ejecutar código arbitrario. Ambos se procesan únicamente dentro de contenedores desechables sin red, sin volúmenes del host, sin puertos publicados y con recursos limitados. Wine crea un prefijo independiente por sesión; no es una VM ni un Windows nativo y no garantiza compatibilidad.
 
 El runner monta el socket Docker en el host; quien controle ese servicio puede obtener privilegios equivalentes a root en el host. Mantén el runner en la red privada, restringe el acceso al host y no publiques su puerto.
 
@@ -64,9 +64,9 @@ Los tokens de capacidad no equivalen a cuentas de usuario. Aún faltan autentica
 ## Roadmap de formatos
 
 1. Linux `.deb`: primera ruta funcional.
-2. Windows `.exe`: entorno Windows aislado/licenciado.
+2. Windows `.exe`: implementado mediante Wine; compatibilidad parcial, no Windows nativo.
 3. Android `.apk`: emulador Android aislado.
 4. Apple `.ipa`: simulador/dispositivo compatible y restricciones de firma/licencia.
 5. macOS `.dmg`: entorno macOS compatible y restricciones de licencia de Apple.
 
-Cada formato requiere su propio runtime. No se ejecutan binarios de sistemas operativos distintos dentro del contenedor Debian.
+Cada formato usa su propio runtime. El contenedor Wine es distinto del contenedor Debian y no ejecuta un Windows nativo.
