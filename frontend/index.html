@@ -19,7 +19,7 @@
     <section class="workspace">
       <div class="eyebrow">ENTORNO DE APLICACIONES</div>
       <h1>Ejecuta aplicaciones en el navegador.</h1>
-      <p class="intro">Sube un paquete Debian y abre su escritorio Linux en una sesión aislada.</p>
+      <p class="intro">Sube una aplicación Linux (.deb) o Windows (.exe) y ábrela en un escritorio aislado.</p>
 
       <section class="server-panel" aria-labelledby="server-title">
         <label id="server-title" for="api-url">Servidor de ejecución</label>
@@ -27,7 +27,7 @@
           <input id="api-url" type="url" placeholder="https://tu-servidor.example" autocomplete="url" spellcheck="false">
           <button id="save-server" class="button secondary" type="button">Guardar</button>
         </div>
-        <p class="hint">La web estática no ejecuta programas. Introduce la dirección HTTPS de tu API privada.</p>
+        <p class="hint">Los .exe se ejecutan mediante Wine; no es Windows nativo y algunas aplicaciones no son compatibles. La web estática no ejecuta programas. Introduce la dirección HTTPS de tu API privada.</p>
       </section>
 
       <div class="formats" aria-label="Formatos planeados">
@@ -42,7 +42,7 @@
         <span class="upload-mark" aria-hidden="true">↑</span>
         <strong>Seleccionar archivo .deb</strong>
         <span class="muted">O arrástralo aquí · máximo 512 MB</span>
-        <input id="file" type="file" accept=".deb,application/vnd.debian.binary-package">
+        <input id="file" type="file" accept=".deb,.exe,application/vnd.debian.binary-package,application/vnd.microsoft.portable-executable">
       </label>
 
       <p id="status" class="status" role="status" aria-live="polite">Configura el servidor y selecciona un paquete .deb.</p>
