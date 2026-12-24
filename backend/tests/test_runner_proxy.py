@@ -115,7 +115,7 @@ def test_internal_runner_proxy_forwards_session_query_and_stop(tmp_path, monkeyp
     headers = {"Authorization": "Bearer api-secret"}
 
     state = client.get(f"/internal/sessions/{session_id}", headers=headers)
-    assert state.status_code == 201
+    assert state.status_code == 200
     assert FakeAsyncClient.last_request == {
         "method": "GET",
         "url": f"http://runner.internal:8000/internal/sessions/{session_id}",
@@ -123,7 +123,7 @@ def test_internal_runner_proxy_forwards_session_query_and_stop(tmp_path, monkeyp
     }
 
     stopped = client.delete(f"/internal/sessions/{session_id}", headers=headers)
-    assert stopped.status_code == 201
+    assert stopped.status_code == 200
     assert FakeAsyncClient.last_request == {
         "method": "DELETE",
         "url": f"http://runner.internal:8000/internal/sessions/{session_id}",
