@@ -296,6 +296,7 @@
       $("#start-session").disabled = !selectedFile;
       $("#stop-session").disabled = false;
       $("#launch-app").disabled = true;
+      $("#refresh-apps").disabled = true;
       $("#refresh-screen").disabled = true;
       appSelect.replaceChildren(new Option("Sin sesión", ""));
       desktopImage.hidden = true;
