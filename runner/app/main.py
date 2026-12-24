@@ -240,9 +240,9 @@ async def create_session(
             },
         )
         container.start()
-        if not container.put_archive("/tmp", archive):
+        if not container.put_archive("/root", archive):
             raise RuntimeError("Could not transfer package into isolated container")
-        result = container.exec_run(["dpkg", "-i", "/tmp/package.deb"], demux=True)
+        result = container.exec_run(["dpkg", "-i", "/root/package.deb"], demux=True)
         if result.exit_code != 0:
             output = result.output or b""
             if isinstance(output, tuple):
