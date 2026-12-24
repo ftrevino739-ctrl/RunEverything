@@ -6,7 +6,7 @@ Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. Incluye
 
 - **Frontend:** selección y subida de paquetes, configuración del servidor API, inicio y detención de sesiones, listado y lanzamiento de aplicaciones, captura periódica PNG y entrada de ratón/teclado.
 - **API:** inspección de paquetes, tokens de subida de un solo uso, tokens de sesión, proxy privado al runner y limpieza de sesiones/archivos expirados.
-- **Runner:** entornos Debian y Wine separados por formato, contenedores desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas. Cada sesión `.exe` crea un prefijo Wine limpio.
+- **Runner:** entornos Debian y Wine separados por formato, contenedores desechables, sin red ni montajes del host, con límites de CPU/memoria/PID y límite de sesiones simultáneas. Cada sesión `.exe` crea un prefijo Wine limpio. Los instaladores se completan desde el escritorio remoto; después usa **Actualizar lista** para detectar los accesos directos instalados.
 - **Escritorio:** Xvfb 1280×800, Openbox, lanzamiento como usuario sin privilegios y controles de ratón/teclado.
 - **Transporte:** capturas PNG autenticadas cada ~1,2 segundos. No es todavía VNC/WebRTC y no ofrece la fluidez de un escritorio remoto de baja latencia.
 - **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
@@ -55,7 +55,7 @@ node --test frontend/tests/*.test.cjs
 
 ## Seguridad y límites
 
-Los paquetes Debian pueden ejecutar scripts durante su instalación y los ejecutables Windows pueden ejecutar código arbitrario. Ambos se procesan únicamente dentro de contenedores desechables sin red, sin volúmenes del host, sin puertos publicados y con recursos limitados. Wine crea un prefijo independiente por sesión; no es una VM ni un Windows nativo y no garantiza compatibilidad.
+Los paquetes Debian pueden ejecutar scripts durante su instalación y los ejecutables Windows pueden ejecutar código arbitrario. Ambos se procesan únicamente dentro de contenedores desechables sin red, sin volúmenes del host, sin puertos publicados y con recursos limitados. Wine crea un prefijo independiente por sesión; no es una VM ni un Windows nativo y no garantiza compatibilidad. No incluye un kernel Windows ni controladores Windows: programas con anti-cheat, drivers, DRM, dependencias .NET/COM específicas o servicios del sistema pueden no funcionar. La red de cada sesión está deshabilitada.
 
 El runner monta el socket Docker en el host; quien controle ese servicio puede obtener privilegios equivalentes a root en el host. Mantén el runner en la red privada, restringe el acceso al host y no publiques su puerto.
 
