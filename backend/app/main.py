@@ -221,7 +221,7 @@ async def upload_exe(file: UploadFile = File(...)) -> dict[str, Any]:
         "size": total,
         "sha256": digest.hexdigest(),
         "format": "exe",
-        "metadata": {"Runtime": "Wine", "Isolation": "Disposable container"},
+        "metadata": {"Runtime": "Wine", "Isolation": "Disposable container", "Compatibility": "Partial; not native Windows"},
         "execution": {
             "available": runner_is_configured() and bool(os.getenv("RUNNER_EXE_IMAGE", "runeverything-exe-runner:local")),
             "mode": "wine-compatibility",
