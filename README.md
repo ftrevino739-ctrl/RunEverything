@@ -12,7 +12,22 @@ Ejecuta aplicaciones en un escritorio remoto aislado desde el navegador. Incluye
 - **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
 - **Formatos disponibles:** `.deb` y `.exe` mediante Wine. `.apk`, `.ipa` y `.dmg` siguen pendientes.
 
-## Ejecutar gratis desde tu propio equipo
+## Ejecutar gratis desde Windows 11
+
+1. Instala [Docker Desktop para Windows](https://www.docker.com/products/docker-desktop/).
+2. Durante la instalación usa el motor WSL 2. En Docker Desktop, espera a que aparezca **Engine running**.
+3. Abre PowerShell y ejecuta:
+
+```powershell
+git clone https://github.com/ftrevino739-ctrl/RunEverything.git
+cd RunEverything
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\install-local.ps1
+```
+
+El instalador crea secretos locales, construye los entornos Debian/Wine y levanta la API en `127.0.0.1:8000`. Después abre [RunEverything](https://ftrevino739-ctrl.github.io/RunEverything/) en el mismo equipo. La primera construcción descarga imágenes y puede tardar; no se paga hosting. No publiques el puerto 8000 ni compartas el archivo `.env`.
+
+## Ejecutar gratis desde Fedora/Linux
 
 La página de GitHub Pages no necesita un servidor alquilado. Para ejecutar programas, tu equipo debe aportar el motor local. En Fedora/Linux, clona este repositorio y ejecuta:
 
