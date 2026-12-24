@@ -29,11 +29,11 @@ Build both runner images and start the services:
 ```bash
 docker compose --profile build-only build sandbox-image
 docker compose build runner api
-docker compose up -d runner api
+docker compose up -d runner api cleanup
 docker compose ps
 ```
 
-The API is bound to `127.0.0.1:8000` by default. Put a TLS reverse proxy in front of it and proxy requests to that loopback address. Set the frontend's **Servidor de ejecución** field to the public HTTPS API origin. The runner service has no published port and lives on an internal Docker network.
+The cleanup sidecar calls the authenticated maintenance endpoint every five minutes to remove expired containers, session tokens and abandoned uploads. The API is bound to `127.0.0.1:8000` by default. Put a TLS reverse proxy in front of it and proxy requests to that loopback address. Set the frontend's **Servidor de ejecución** field to the public HTTPS API origin. The runner service has no published port and lives on an internal Docker network.
 
 ## Security boundary
 
