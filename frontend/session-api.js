@@ -121,7 +121,7 @@
 
     async input(kind, payload) {
       this.requireSession();
-      if (!["click", "text", "key"].includes(kind)) {
+      if (!["click", "move", "button", "text", "key"].includes(kind)) {
         throw new RunEverythingApiError("Tipo de entrada no permitido.");
       }
       const response = await this.request(`/api/sessions/${this.sessionId}/input/${kind}`, {
