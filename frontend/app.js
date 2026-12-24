@@ -152,7 +152,6 @@
       $("#session-state").textContent = format === "exe" ? "Entorno Wine aislado · escritorio iniciando" : "Entorno Linux instalado · escritorio iniciando";
       setStatus(format === "exe" ? "Sesión Wine iniciada. La compatibilidad depende de la aplicación." : "Paquete instalado en el entorno aislado.", "success");
       await loadApplications();
-      await refreshScreen();
       if (!appSelect.disabled && appSelect.value) {
         await client.launch(appSelect.value);
         setStatus(`Aplicación ${appSelect.selectedOptions[0].textContent} iniciada. Ya puedes usarla en el escritorio.`, "success");
@@ -307,6 +306,11 @@
   });
 
   let lastPointerMove = 0;
+  let pointerInputQueue = Promise.resolve();
+  function sendPointerInput(kind, payload) {
+    pointerInputQueue = pointerInputQueue.then(() => client.input(kind, payload)).catch(handleSessionError);
+    return pointerInputQueue;
+  }
   const pointerCoordinates = (event) => {
     const rect = desktopImage.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -323,23 +327,23 @@
     desktopFrame.setPointerCapture?.(event.pointerId);
     const point = pointerCoordinates(event);
     if (!point) return;
-    try { await client.input("button", { ...point, button: pointerButton(event.button), action: "down" }); }
+    try { await sendPointerInput("button", { ...point, button: pointerButton(event.button), action: "down" }); }
     catch (error) { handleSessionError(error); }
   });
   desktopFrame.addEventListener("pointerup", async (event) => {
     if (!sessionActive || !screenUrl || event.button > 2) return;
     const point = pointerCoordinates(event);
     if (!point) return;
-    try { await client.input("button", { ...point, button: pointerButton(event.button), action: "up" }); }
+    try { await sendPointerInput("button", { ...point, button: pointerButton(event.button), action: "up" }); }
     catch (error) { handleSessionError(error); }
   });
   desktopFrame.addEventListener("pointermove", (event) => {
     if (!sessionActive || !screenUrl) return;
     const now = performance.now();
-    if (now - lastPointerMove < 45) return;
+    if (now - lastPointerMove < 70) return;
     lastPointerMove = now;
     const point = pointerCoordinates(event);
-    if (point) void client.input("move", point).catch(handleSessionError);
+    if (point) void sendPointerInput("move", point);
   });
   desktopFrame.addEventListener("contextmenu", (event) => event.preventDefault());
 
