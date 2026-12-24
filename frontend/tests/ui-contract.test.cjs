@@ -15,19 +15,19 @@ test("published page loads the capability client before the UI controller", () =
 
 test("page exposes the complete Debian desktop session controls", () => {
   for (const id of [
-    "api-url", "save-server", "file", "start-session", "stop-session",
+    "connection-state", "file", "start-session", "stop-session",
     "applications", "launch-app", "refresh-apps", "refresh-screen", "desktop-frame",
     "desktop-screen", "session-state",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
   }
-  assert.match(html, /accept="\.deb,\.exe,application\/vnd\.debian\.binary-package,application\/vnd\.microsoft\.portable-executable"/);
+  assert.match(html, /accept="\.deb,\.exe,application\/vnd\.debian\.binary-package,application\/vnd\.microsoft\.portable-executable"/);\n  assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
 
 test("UI uses capability APIs and maps pointer input to the virtual desktop", () => {
   for (const expression of [
     "new RunEverythingSessionClient",
-    "/api/health",
+    "http://127.0.0.1:8000",\n    "/api/health",\n    "checkLocalRuntime()",
     "client.upload(selectedFile)",
     "client.createSession(uploadInfo.id, format)",
     "client.applications()",
