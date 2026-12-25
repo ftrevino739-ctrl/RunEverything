@@ -55,7 +55,7 @@ Después, en otra terminal, inicia el agente:
 python scripts/android-host-agent.py
 ```
 
-El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha en `127.0.0.1:8011` y acepta el origen oficial de GitHub Pages. La web puede solicitar acceso a la red local. Solo se permite un AVD activo. El agente desactiva las radios Wi-Fi/datos y activa modo avión, pero esto NO equivale a un firewall de egress del host: no ejecutes APK desconocidos hasta añadir y probar ese aislamiento.
+El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha en `127.0.0.1:8011` y acepta el origen oficial de GitHub Pages. La web puede solicitar acceso a la red local. Solo se permite un AVD activo. Las sesiones se cierran tras 15 minutos sin interacción o una hora de duración máxima. El agente desactiva las radios Wi-Fi/datos y activa modo avión, pero esto NO equivale a un firewall de egress del host: no ejecutes APK desconocidos hasta añadir y probar ese aislamiento.
 
 **DMG (Fedora con Darling):** instala Darling y las herramientas de escritorio `Xvfb`, `xdotool`, `xwd` e ImageMagick; después inicia:
 
