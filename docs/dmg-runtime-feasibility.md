@@ -4,7 +4,7 @@
 
 The backend accepts .dmg uploads and parses the UDIF koly trailer and XML property-list block map without mounting or executing the image. It checks segment count, footer version, data/resource/XML bounds, plist structure and partition-map count. The endpoint reports execution.available=false.
 
-The original shell helper remains for manual debugging. Execute now also has a loopback Fedora/Darling host agent: it consumes the one-time DMG upload capability, mounts read-only, lists .app bundles, creates a separate Xvfb display, returns PNG captures and accepts constrained input. Launch still requires confirmation and runs with the local user's privileges. The host path is wired into the browser client but has not yet been exercised on a real Fedora machine with a real DMG.
+The original shell helper remains for manual debugging. Execute now also has a loopback Fedora/Darling host agent: it consumes the one-time DMG upload capability, mounts read-only, lists .app bundles, creates a separate Xvfb display protected by a per-session MIT-MAGIC-COOKIE-1 Xauthority file (no unrestricted `-ac` access), returns PNG captures and accepts constrained input. The browser shows the mounted desktop immediately and refreshes it while the session is active. Launch still requires confirmation and runs with the local user's privileges. The host path is wired into the browser client but has not yet been exercised on a real Fedora machine with a real DMG.
 
 ## Open-source execution approach
 
