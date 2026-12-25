@@ -88,6 +88,7 @@ class AndroidRuntime:
         self.emulator = find_tool(self.sdk, "emulator/emulator")
         self.adb = find_tool(self.sdk, "platform-tools/adb")
         self.lock = threading.RLock()
+        self.shutdown_event = threading.Event()
         self.session: dict[str, Any] | None = None
 
     def health(self) -> dict[str, Any]:
@@ -218,6 +219,7 @@ class AndroidRuntime:
                     "directory": temp_dir,
                     "pointer": None,
                     "created": time.time(),
+                    "last_activity": time.time(),
                 }
                 self.session = session
                 return {
@@ -256,6 +258,7 @@ class AndroidRuntime:
     def launch(self, session_id: str, authorization: str, application_id: str) -> dict[str, Any]:
         with self.lock:
             session = self._require(session_id, authorization)
+            session["last_activity"] = time.time()
             if application_id != session["package"]:
                 raise ValueError("Application is not part of this Android session.")
             self._adb("shell", "am", "start", "-n", session["component"], timeout=30)
@@ -272,6 +275,7 @@ class AndroidRuntime:
     def input(self, session_id: str, authorization: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             session = self._require(session_id, authorization)
+            session["last_activity"] = time.time()
             if kind == "move":
                 x, y = payload.get("x"), payload.get("y")
                 if type(x) is not int or type(y) is not int or not (0 <= x <= 719 and 0 <= y <= 1279):
@@ -316,6 +320,25 @@ class AndroidRuntime:
                 self._adb("shell", "input", "keyevent", keys[value])
                 return {"accepted": True}
         raise ValueError("Unsupported Android input operation.")
+
+    def reap_expired_sessions(self, idle_timeout: int, max_age: int, interval: int = 15) -> None:
+        """Stop abandoned AVDs even when the browser tab disappears."""
+        while not self.shutdown_event.wait(interval):
+            with self.lock:
+                session = self.session
+                expired = bool(session) and (
+                    time.time() - session["last_activity"] >= idle_timeout
+                    or time.time() - session["created"] >= max_age
+                )
+                credentials = (
+                    (session["id"], session["token"]) if expired and session else None
+                )
+            if credentials:
+                print(f"Android session {credentials[0]} expired; stopping AVD.")
+                try:
+                    self.stop(credentials[0], f"Bearer {credentials[1]}")
+                except Exception as exc:
+                    print(f"Android session cleanup failed: {exc}")
 
     def stop(self, session_id: str, authorization: str) -> dict[str, Any]:
         with self.lock:
@@ -474,14 +497,25 @@ def main() -> int:
     parser.add_argument("--origin", default=os.environ.get("RUNEVERYTHING_ALLOWED_ORIGIN", DEFAULT_ORIGIN))
     parser.add_argument("--avd-name", default="RunEverything_API_37")
     parser.add_argument("--boot-timeout", type=int, default=300)
+    parser.add_argument("--idle-timeout", type=int, default=900, help="Stop a session after this many seconds without user input.")
+    parser.add_argument("--max-session-age", type=int, default=3600, help="Hard session lifetime in seconds.")
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "::1", "localhost"}:
         parser.error("The Android host agent must bind to loopback only.")
     if not 1024 <= args.port <= 65535 or not 30 <= args.boot_timeout <= 900:
         parser.error("Port or boot timeout is outside the allowed range.")
+    if not 60 <= args.idle_timeout <= 86400 or not 300 <= args.max_session_age <= 86400:
+        parser.error("Session idle timeout and maximum age are outside the allowed range.")
     if not args.origin.startswith("https://") or urlsplit(args.origin).path not in {"", "/"}:
         parser.error("--origin must be an exact HTTPS origin without a path.")
     runtime = AndroidRuntime(args.api_url, args.avd_name, args.boot_timeout)
+    watchdog = threading.Thread(
+        target=runtime.reap_expired_sessions,
+        args=(args.idle_timeout, args.max_session_age),
+        daemon=True,
+        name="RunEverything-session-cleanup",
+    )
+    watchdog.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.runtime = runtime  # type: ignore[attr-defined]
     server.allowed_origin = args.origin.rstrip("/")  # type: ignore[attr-defined]
@@ -493,6 +527,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        runtime.shutdown_event.set()
         if runtime.session:
             try:
                 runtime.stop(runtime.session["id"], f"Bearer {runtime.session['token']}")
