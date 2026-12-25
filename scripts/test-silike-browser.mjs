@@ -35,6 +35,7 @@ await new Promise((resolve, reject) => {
 
 let nextId = 0;
 const pending = new Map();
+const requestURLs = new Map();
 socket.addEventListener("message", event => {
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
@@ -52,8 +53,35 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.requestWillBeSent") {
     const requestUrl = message.params.request.url;
+    requestURLs.set(message.params.requestId, requestUrl);
     if (/root-image|parts\\.json|part\\.gz|resume_image/.test(requestUrl)) {
-      console.log(`[network:request] ${message.params.request.method} ${requestUrl}`);
+      console.log(`[network:request] ${message.params.request.method} ${requestUrl} type=${message.params.type || "unknown"} initiator=${message.params.initiator?.type || "unknown"}`);
+    }
+  }
+  if (message.method === "Network.requestWillBeSentExtraInfo") {
+    const requestId = message.params.requestId;
+    const requestUrl = requestURLs.get(requestId) || "";
+    if (/resume_image/.test(requestUrl)) {
+      const headers = message.params.headers || {};
+      const selected = {};
+      for (const [key, value] of Object.entries(headers)) {
+        if (/^origin$|^sec-fetch-(site|mode|dest)$|^referer$/i.test(key)) selected[key] = value;
+      }
+      console.log("[network:request-headers] " + JSON.stringify(selected));
+    }
+  }
+  if (message.method === "Network.responseReceivedExtraInfo") {
+    const requestUrl = requestURLs.get(message.params.requestId) || "";
+    if (/resume_image/.test(requestUrl)) {
+      const headers = message.params.headers || {};
+      const selected = {};
+      for (const [key, value] of Object.entries(headers)) {
+        if (/^content-type$|^cross-origin-resource-policy$|^cross-origin-embedder-policy$|^cross-origin-opener-policy$|^x-content-type-options$|^content-security-policy$|^location$/i.test(key)) selected[key] = value;
+      }
+      console.log("[network:response-headers] " + JSON.stringify({
+        statusCode: message.params.statusCode,
+        headers: selected,
+      }));
     }
   }
   if (message.method === "Network.responseReceived") {
@@ -63,7 +91,15 @@ socket.addEventListener("message", event => {
     }
   }
   if (message.method === "Network.loadingFailed") {
-    console.log(`[network:failed] ${message.params.errorText} ${message.params.requestId}`);
+    const requestUrl = requestURLs.get(message.params.requestId) || "";
+    console.log("[network:failed] " + JSON.stringify({
+      url: requestUrl,
+      errorText: message.params.errorText,
+      blockedReason: message.params.blockedReason || null,
+      corsErrorStatus: message.params.corsErrorStatus || null,
+      canceled: message.params.canceled === true,
+      type: message.params.type || null,
+    }));
   }
   if (message.method === "Runtime.exceptionThrown") {
     const details = message.params.exceptionDetails || {};
@@ -140,6 +176,13 @@ const expression = `(async () => JSON.stringify(await (async () => {
   const el = id => document.getElementById(id);
   return {
     href: location.href,
+    resumeProbe: await fetch('/ios-runtime/resume_image.js', {cache: 'no-store'}).then(async response => ({
+      status: response.status,
+      type: response.headers.get('content-type'),
+      corp: response.headers.get('cross-origin-resource-policy'),
+      coep: response.headers.get('cross-origin-embedder-policy'),
+      bytes: (await response.arrayBuffer()).byteLength,
+    })).catch(error => ({error: error.name + ': ' + error.message})),
     isolated: self.crossOriginIsolated === true,
     sharedArrayBuffer: typeof self.SharedArrayBuffer === "function",
     webgpu: !!navigator.gpu,
