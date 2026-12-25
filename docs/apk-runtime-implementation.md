@@ -9,7 +9,18 @@ Host-side setup and smoke tools were added:
 - scripts/install-android-runtime.py downloads the official Android command-line tools, verifies their SHA-256, prompts for SDK license acceptance, installs the Android Emulator and a Google APIs x86_64 system image, and creates one AVD.
 - scripts/run-android-avd.py starts that AVD headless, wipes its guest data, waits for boot, disables Wi-Fi/mobile radios for the smoke test, installs a test APK, resolves its launcher activity, opens it and saves a screenshot.
 
-These scripts run natively on Windows or Fedora; the Android Emulator is not placed inside the existing Docker runner. At this stage they are local smoke tools, not yet connected to the Execute button or browser session gateway. The APK API continues to return execution.available=false.
+These scripts run natively on Windows or Fedora; the Android Emulator is not placed inside the existing Docker runner. The browser is now connected through `scripts/android-host-agent.py`, a loopback-only service on `127.0.0.1:8011`:
+
+1. Execute uploads and validates the APK through the local API.
+2. The browser passes the one-time upload capability to the local agent.
+3. The agent fetches the APK from `/api/files/{id}/apk`; the API consumes the capability and deletes the staged file after streaming.
+4. The agent starts one AVD, waits for Android boot, disables Wi-Fi/mobile data and airplane-mode toggles guest networking off for the session, installs the APK and resolves its launcher activity.
+5. Execute lists the installed package, launches the activity, polls PNG screenshots and forwards pointer/keyboard input as Android input events.
+6. Stop kills the emulator and removes the temporary APK and log files.
+
+The host agent binds only to loopback, validates the exact GitHub Pages origin, supports Private Network Access preflights, accepts one active AVD, and never accepts arbitrary shell commands or filesystem paths from the browser. The API URL is fixed to a loopback origin to prevent SSRF. Guest networking stays disabled: a later broker must enforce per-session DNS/IP egress policy before apps are allowed online.
+
+CI compiles the host agent and exercises the upload-capability handoff and browser client routing. It does not install a real APK or boot the user's AVD; that physical-host acceptance test remains outstanding.
 
 ## System image distribution
 
