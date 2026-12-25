@@ -49,6 +49,7 @@ def main() -> int:
     parser.add_argument("--avd-name", default="RunEverything_API_37")
     parser.add_argument("--boot-timeout", type=int, default=240)
     parser.add_argument("--screenshot", type=Path, default=Path("android-smoke.png"))
+    parser.add_argument("--log", type=Path, default=Path("android-emulator-smoke.log"))
     parser.add_argument("--expect-text", help="Require this exact visible TextView string in the launched app.")
     args = parser.parse_args()
 
@@ -73,7 +74,8 @@ def main() -> int:
         raise RuntimeError("Another Android Emulator is already running. Only one AVD is permitted.")
 
     serial = "emulator-5554"
-    log_path = Path.cwd() / "android-emulator-smoke.log"
+    log_path = args.log.expanduser().resolve()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     log = log_path.open("w", encoding="utf-8")
     process = subprocess.Popen(
         [
