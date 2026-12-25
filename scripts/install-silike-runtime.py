@@ -115,16 +115,27 @@ def validate_assets(root: Path) -> dict[str, int]:
     root_id = system.get("id") if isinstance(system, dict) else None
     root_url = system.get("url") if isinstance(system, dict) else None
     root_bytes = system.get("bytes") if isinstance(system, dict) else None
+    manifest_prefix = "./root-image/"
+    manifest_suffix = ".parts.json"
+    manifest_id = (
+        root_url[len(manifest_prefix):-len(manifest_suffix)]
+        if isinstance(root_url, str)
+        and root_url.startswith(manifest_prefix)
+        and root_url.endswith(manifest_suffix)
+        else ""
+    )
+    valid_digest = lambda value: (
+        isinstance(value, str) and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
     if (
-        not isinstance(root_id, str) or len(root_id) != 64
-        or any(c not in "0123456789abcdef" for c in root_id)
-        or root_url != f"./root-image/{root_id}.parts.json"
+        not valid_digest(root_id) or not valid_digest(manifest_id)
         or type(root_bytes) is not int or root_bytes <= 0
         or root_bytes > MAX_EXPANDED_BYTES
     ):
         raise ValueError("prepared.json contains an invalid system-image reference.")
 
-    manifest_path = root / "root-image" / f"{root_id}.parts.json"
+    manifest_path = root / "root-image" / f"{manifest_id}.parts.json"
     if manifest_path.stat().st_size > 1024 * 1024:
         raise ValueError("System-image parts manifest exceeds the size limit.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
