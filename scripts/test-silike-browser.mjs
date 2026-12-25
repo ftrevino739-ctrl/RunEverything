@@ -307,10 +307,18 @@ try {
         if (!sampleApps.length) throw new Error("SiLike Home booted but no bundled sample IPA was installed.");
         console.log("Bundled sample list settled:", JSON.stringify(sampleApps));
 
+        const requestedSampleName = options["sample-name"] || "";
+        const candidateApps = requestedSampleName
+          ? sampleApps.filter(app => app.name.toLowerCase() === requestedSampleName.toLowerCase())
+          : sampleApps;
+        if (!candidateApps.length) {
+          throw new Error("Requested bundled sample IPA is not in Home: " + requestedSampleName);
+        }
+
         const attempts = [];
         let renderedSample = null;
         let renderedState = null;
-        for (const sample of sampleApps) {
+        for (const sample of candidateApps) {
           graphicsFailures.length = 0;
           const clicked = await evaluate(`(() => {
             const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
