@@ -564,7 +564,7 @@ def inspect_ipa(path: Path) -> dict[str, str]:
             macho = inspect_macho_header(macho_prefix)
 
             signed_resources = any(
-                item.startswith(f"{app_root}/_CodeSignature/") and not item.endswith("/")
+                item.startswith(f"{app_root}/_CodeSignature/".casefold()) and not item.endswith("/")
                 for item in seen
             )
             if signed_resources and macho["Mach-O Code Signature"] == "Not present":
