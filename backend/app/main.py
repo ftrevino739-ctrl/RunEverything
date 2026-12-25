@@ -258,9 +258,16 @@ async def ios_runtime_health() -> dict[str, Any]:
                     part_path = resolve_silike_asset(part_name)
                     if part_path.stat().st_size != encoded_bytes:
                         raise ValueError("encoded part size mismatch")
+                    digest = hashlib.sha256()
                     with part_path.open("rb") as stream:
-                        if stream.read(2) != b"\x1f\x8b":
-                            raise ValueError("part is not gzip data")
+                        first = stream.read(2)
+                        digest.update(first)
+                        while chunk := stream.read(1024 * 1024):
+                            digest.update(chunk)
+                    if first != b"\x1f\x8b":
+                        raise ValueError("part is not gzip data")
+                    if digest.hexdigest() != encoded_hash:
+                        raise ValueError("encoded part SHA-256 mismatch")
                 except (HTTPException, OSError, ValueError):
                     root_ok = False
                     missing.append(f"{part_name} (missing, wrong size or invalid gzip)")
