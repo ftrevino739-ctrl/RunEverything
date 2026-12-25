@@ -61,7 +61,7 @@ def safe_extract(zip_path: Path, destination: Path) -> None:
         for info in archive.infolist():
             name = info.filename.replace("\\", "/")
             pure = PurePosixPath(name)
-            if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+            if pure.is_absolute() or any(part in {"", ".", ".."} or ":" in part for part in pure.parts):
                 raise RuntimeError(f"Unsafe path in Android tools archive: {name!r}")
             target = (root / Path(*pure.parts)).resolve()
             if not target.is_relative_to(root):
@@ -75,15 +75,21 @@ def safe_extract(zip_path: Path, destination: Path) -> None:
 def executable(root: Path, relative: str) -> Path:
     path = root / relative
     if platform.system() == "Windows" and not path.suffix:
-        path = path.with_suffix(".bat")
+        batch = path.with_suffix(".bat")
+        executable_path = path.with_suffix(".exe")
+        path = batch if batch.is_file() else executable_path
     if not path.is_file():
         raise RuntimeError(f"Required Android SDK tool is missing: {path}")
     return path
 
 
 def run(command: list[str], *, input_text: str | None = None) -> None:
-    print("+", subprocess.list2cmdline(command) if platform.system() == "Windows" else " ".join(command))
-    result = subprocess.run(command, input=input_text, text=True, check=False)
+    display = subprocess.list2cmdline(command) if platform.system() == "Windows" else " ".join(command)
+    print("+", display)
+    actual = command
+    if platform.system() == "Windows" and Path(command[0]).suffix.lower() == ".bat":
+        actual = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", subprocess.list2cmdline(command)]
+    result = subprocess.run(actual, input=input_text, text=True, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"Command failed with exit code {result.returncode}: {command[0]}")
 
@@ -112,7 +118,9 @@ def main() -> int:
     cmdline_tools = sdk / "cmdline-tools" / "latest"
     sdkmanager_rel = Path("cmdline-tools") / "latest" / "bin" / "sdkmanager"
     avdmanager_rel = Path("cmdline-tools") / "latest" / "bin" / "avdmanager"
-    sdkmanager = executable(sdk, str(sdkmanager_rel))
+    sdkmanager = sdk / str(sdkmanager_rel)
+    if platform.system() == "Windows":
+        sdkmanager = sdkmanager.with_suffix(".bat")
     if not sdkmanager.is_file():
         url, expected_hash = DOWNLOADS[system]
         with tempfile.TemporaryDirectory(prefix="runeverything-android-tools-") as temp:
