@@ -160,3 +160,19 @@ def test_upload_apk_rejects_wrong_extension_and_oversize(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",4)
     assert c.post("/api/files/apk",files={"file":("foo.apk",b"too large")}).status_code==413
     assert list(tmp_path.iterdir())==[]
+
+
+def test_inspect_apk_counts_multidex_entries_with_two_digit_indexes(tmp_path):
+    path = tmp_path / "multidex.apk"
+    make_apk(
+        path,
+        make_manifest(),
+        [
+            ("classes2.dex", b"dex\\n035\\x00second"),
+            ("classes10.dex", b"dex\\n035\\x00tenth"),
+            ("classes20.dex", b"dex\\n035\\x00twentieth"),
+            ("classes1.dex", b"not a valid multidex index"),
+        ],
+    )
+    metadata = inspect_apk(path)
+    assert metadata["DEX Files"] == "4"
