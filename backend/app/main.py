@@ -248,12 +248,15 @@ async def ios_runtime_health() -> dict[str, Any]:
             root_ok = True
             for part in parts:
                 encoded_hash = part.get("encodedSha256") if isinstance(part, dict) else None
+                decoded_hash = part.get("sha256") if isinstance(part, dict) else None
                 offset = part.get("offset") if isinstance(part, dict) else None
                 decoded_bytes = part.get("bytes") if isinstance(part, dict) else None
                 encoded_bytes = part.get("encodedBytes") if isinstance(part, dict) else None
                 if (
                     not isinstance(encoded_hash, str)
                     or not re.fullmatch(r"[a-f0-9]{64}", encoded_hash)
+                    or not isinstance(decoded_hash, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", decoded_hash)
                     or type(offset) is not int or offset != expected_offset
                     or type(decoded_bytes) is not int or decoded_bytes <= 0
                     or type(encoded_bytes) is not int or not 0 < encoded_bytes <= MAX_SILIKE_ROOT_BYTES
@@ -278,6 +281,7 @@ async def ios_runtime_health() -> dict[str, Any]:
                     if digest.hexdigest() != encoded_hash:
                         raise ValueError("encoded part SHA-256 mismatch")
                     decoded_total = 0
+                    decoded_digest = hashlib.sha256()
                     with gzip.open(part_path, "rb") as decoded:
                         while True:
                             chunk = decoded.read(min(1024 * 1024, decoded_bytes - decoded_total + 1))
@@ -286,8 +290,9 @@ async def ios_runtime_health() -> dict[str, Any]:
                             decoded_total += len(chunk)
                             if decoded_total > decoded_bytes:
                                 raise ValueError("decoded part exceeds its declared size")
-                    if decoded_total != decoded_bytes:
-                        raise ValueError("decoded part size does not match its manifest")
+                            decoded_digest.update(chunk)
+                    if decoded_total != decoded_bytes or decoded_digest.hexdigest() != decoded_hash:
+                        raise ValueError("decoded part size or SHA-256 does not match its manifest")
                 except (HTTPException, OSError, EOFError, ValueError, zlib.error):
                     root_ok = False
                     missing.append(f"{part_name} (missing, wrong size or invalid gzip)")
