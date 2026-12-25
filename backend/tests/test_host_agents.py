@@ -164,3 +164,39 @@ def test_darling_agent_only_accepts_catalogued_applications(monkeypatch):
             approved=True,
         )
     assert calls == []
+
+
+class OnePassShutdown:
+    def __init__(self):
+        self.calls = 0
+
+    def wait(self, _interval):
+        self.calls += 1
+        return self.calls > 1
+
+    def set(self):
+        return None
+
+
+def test_android_watchdog_stops_idle_session(monkeypatch):
+    runtime, _calls = android_runtime()
+    runtime.shutdown_event = OnePassShutdown()
+    stopped = []
+    runtime.stop = lambda session_id, authorization: stopped.append((session_id, authorization))
+    monkeypatch.setattr(android.time, "time", lambda: 10_000)
+    runtime.reap_expired_sessions(idle_timeout=900, max_age=3600, interval=0)
+    assert stopped == [
+        ("a" * 32, "Bearer android-session-secret-1234567890")
+    ]
+
+
+def test_darling_watchdog_stops_idle_session(monkeypatch):
+    runtime, _calls = darling_runtime(monkeypatch)
+    runtime.shutdown_event = OnePassShutdown()
+    stopped = []
+    runtime.stop = lambda session_id, authorization: stopped.append((session_id, authorization))
+    monkeypatch.setattr(darling.time, "time", lambda: 10_000)
+    runtime.reap_expired_sessions(idle_timeout=900, max_age=3600, interval=0)
+    assert stopped == [
+        ("b" * 32, "Bearer darling-session-secret-123456")
+    ]
