@@ -48,7 +48,7 @@
       indicator.querySelector("span").textContent = runnerReady ? "Equipo conectado" : "API local conectada";
       setStatus(runnerReady
         ? "Ready. Open Execute to choose an application package."
-        : "API connected. IPA, APK and DMG inspection is available; their guest runtimes are still being integrated.",
+        : "API local conectada. IPA, APK y DMG se validan; los motores locales se comprueban al seleccionar cada formato.",
         runnerReady ? "success" : "info");
       fileInput.disabled = false;
       runFileButton.disabled = !["ipa", "apk", "dmg"].includes(fileTypeSelect.value) && !runnerReady;
@@ -82,7 +82,7 @@
     $("#file-picker-title").textContent = labels[type];
     const captions = {
       ipa: "The IPA will be safely inspected; installation in the local SiLike runtime is still being integrated.",
-      apk: "The APK will be safely inspected; Android Emulator sessions are not connected to the web yet.",
+      apk: "The APK is validated and can be installed in one local Android Emulator session when the host agent is running.",
       dmg: "The DMG will be safely inspected; Darling is a local prototype and is not connected to the web yet.",
       deb: "or drag and drop it here · up to 512 MB",
       exe: "or drag and drop it here · up to 512 MB",
@@ -208,12 +208,55 @@
   $("#start-session").addEventListener("click", () => {
     if (fileTypeSelect.value === "ipa") {
       launchIpaRuntime();
-    } else if (["apk", "dmg"].includes(fileTypeSelect.value)) {
+    } else if (fileTypeSelect.value === "apk") {
+      void startAndroidSession();
+    } else if (fileTypeSelect.value === "dmg") {
       return;
     } else {
       startSession();
     }
   });
+
+
+  async function startAndroidSession() {
+    if (!selectedFile || !uploadInfo?.id || !client?.uploadToken || sessionStarting || sessionActive) return;
+    sessionStarting = true;
+    $("#start-session").disabled = true;
+    try {
+      const health = await client.androidRuntimeHealth();
+      if (!health.available) {
+        throw new Error((health.missing || ["Android Emulator no está preparado."]).join(", "));
+      }
+      setStatus("Iniciando un AVD local, instalando el APK y esperando a Android…");
+      const session = await client.createAndroidSession(uploadInfo.id, uploadInfo.metadata.Package);
+      sessionActive = true;
+      packageCard.hidden = true;
+      sessionPanel.hidden = false;
+      $("#session-title").textContent = selectedFile.name;
+      $("#session-state").textContent = "Android Emulator · arrancando aplicación";
+      await loadApplications();
+      if (appSelect.disabled || !appSelect.value) {
+        throw new Error("El APK se instaló, pero no se detectó una actividad de inicio.");
+      }
+      await client.launch(appSelect.value);
+      setStatus("APK instalado y abierto en el emulador local.", "success");
+      await refreshScreen();
+      scheduleScreenRefresh();
+    } catch (error) {
+      if (client?.sessionId) {
+        try { await client.stop(); } catch (_) { client.clear(); }
+      } else if (client) {
+        client.clear();
+      }
+      sessionActive = false;
+      sessionPanel.hidden = true;
+      packageCard.hidden = false;
+      $("#start-session").disabled = false;
+      setStatus(error.message || "No se pudo iniciar el APK en Android Emulator.", "error");
+    } finally {
+      sessionStarting = false;
+    }
+  }
 
   function launchIpaRuntime() {
     if (!selectedFile || !uploadInfo?.id || !client?.uploadToken || !ipaRuntimeAvailable) return;
@@ -253,19 +296,29 @@
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
-      if (["apk", "dmg"].includes(format)) {
+      if (format === "apk") {
         packageCard.hidden = false;
-        $("#start-session").textContent = format === "apk"
-          ? "Android runtime in development"
-          : "macOS runtime in development";
+        let runtime = { available: false, missing: ["Agente Android local no disponible."] };
+        try { runtime = await client.androidRuntimeHealth(); }
+        catch (error) { runtime.missing = [error.message]; }
+        $("#start-session").textContent = runtime.available
+          ? "Start in Android Emulator"
+          : "Android host agent unavailable";
+        $("#start-session").disabled = !runtime.available;
+        setStatus(
+          runtime.available
+            ? "APK validado. El agente local está listo; al iniciar se instalará en un AVD aislado con red desactivada."
+            : `APK validado y guardado. Para ejecutarlo inicia el agente Android en el PC. ${(runtime.missing || []).join(", ")}.\nComando: python scripts/android-host-agent.py`,
+          runtime.available ? "success" : "info",
+        );
+        return;
+      }
+      if (format === "dmg") {
+        packageCard.hidden = false;
+        $("#start-session").textContent = "macOS host agent unavailable";
         $("#start-session").disabled = true;
         client.uploadToken = null;
-        setStatus(
-          format === "apk"
-            ? "APK validated and stored. The Android Emulator is prepared as a local host tool, but browser sessions are not connected yet."
-            : "DMG validated and stored. The local Darling helper is a developer prototype, not a browser session yet.",
-          "info",
-        );
+        setStatus("DMG validado y guardado. Darling aún no está conectado al escritorio web.", "info");
         return;
       }
       $("#start-session").textContent = "Start";
@@ -446,8 +499,8 @@
     const rect = desktopImage.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     return {
-      x: Math.max(0, Math.min(1279, Math.round((event.clientX - rect.left) * 1280 / rect.width))),
-      y: Math.max(0, Math.min(799, Math.round((event.clientY - rect.top) * 800 / rect.height))),
+      x: Math.max(0, Math.min((desktopImage.naturalWidth || 1280) - 1, Math.round((event.clientX - rect.left) * (desktopImage.naturalWidth || 1280) / rect.width))),
+      y: Math.max(0, Math.min((desktopImage.naturalHeight || 800) - 1, Math.round((event.clientY - rect.top) * (desktopImage.naturalHeight || 800) / rect.height))),
     };
   };
   const pointerButton = (button) => button === 2 ? "right" : button === 1 ? "middle" : "left";
