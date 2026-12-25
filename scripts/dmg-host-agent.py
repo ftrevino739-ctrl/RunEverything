@@ -341,6 +341,17 @@ class DarlingRuntime:
     def stop(self, session_id: str, authorization: str) -> dict[str, Any]:
         with self.lock:
             session = self._require(session_id, authorization)
+            app_process = session.get("app_process")
+            if app_process is not None and app_process.poll() is None:
+                app_process.terminate()
+                try:
+                    app_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    app_process.kill()
+                    try:
+                        app_process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        pass
             try:
                 checked_run(
                     [self.darling, "shell", "hdiutil", "detach", session["mount"]],
