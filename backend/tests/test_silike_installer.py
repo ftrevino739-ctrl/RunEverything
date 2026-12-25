@@ -75,6 +75,13 @@ def test_silike_installer_validates_wasm_and_every_root_image_part(tmp_path):
     assert result["root_bytes"] > 0
 
     manifest_path = next((assets / "root-image").glob("*.parts.json"))
+    valid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    bad_decoded_hash = dict(valid_manifest)
+    bad_decoded_hash["parts"] = [dict(valid_manifest["parts"][0], sha256="0" * 64), *valid_manifest["parts"][1:]]
+    manifest_path.write_text(json.dumps(bad_decoded_hash), encoding="utf-8")
+    with pytest.raises(ValueError, match="decoded size or SHA-256"):
+        installer.validate_assets(assets)
+    manifest_path.write_text(json.dumps(valid_manifest), encoding="utf-8")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["parts"][0]["bytes"] = result["root_bytes"] + 1
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
