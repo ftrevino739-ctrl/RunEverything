@@ -44,7 +44,7 @@
       }
 
       const declaredLength = response.headers.get("content-length");
-      const expectedBytes = declaredLength && /^\\d+$/.test(declaredLength) ? Number(declaredLength) : null;
+      const expectedBytes = declaredLength && /^\d+$/.test(declaredLength) ? Number(declaredLength) : null;
       if (expectedBytes !== null && expectedBytes > MAX_IPA_BYTES) {
         throw new Error("The IPA exceeds the 512 MB local transfer limit.");
       }
