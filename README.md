@@ -39,6 +39,34 @@ El instalador crea secretos locales, construye los entornos Debian/Wine y levant
 
 En Fedora, si Docker aún no está instalado, el script muestra los comandos para instalarlo y habilitarlo. La primera construcción descarga imágenes y puede tardar; después el inicio es local y no requiere pagar hosting. Consulta [la guía local y de self-hosting](docs/self-hosting.md).
 
+## Agentes locales de formatos Apple y Android
+
+Los agentes se ejecutan fuera de Docker en tu propio equipo y solo escuchan en `127.0.0.1`. No publiques sus puertos.
+
+**Android/APK (Windows 11 o Fedora):** primero prepara el SDK y el AVD una sola vez:
+
+```bash
+python scripts/install-android-runtime.py
+```
+
+Después, en otra terminal, inicia el agente:
+
+```bash
+python scripts/android-host-agent.py
+```
+
+El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha en `127.0.0.1:8011` y acepta el origen oficial de GitHub Pages. La web puede solicitar acceso a la red local. Solo se permite un AVD activo y la red Android queda desactivada durante esta primera integración.
+
+**DMG (Fedora con Darling):** instala Darling y las herramientas de escritorio `Xvfb`, `xdotool`, `xwd` e ImageMagick; después inicia:
+
+```bash
+python scripts/dmg-host-agent.py
+```
+
+El agente escucha en `127.0.0.1:8012`, crea un display Xvfb privado y monta el DMG en solo lectura. Selecciona un bundle `.app` y confirma explícitamente antes de abrirlo. Darling ejecuta el programa con los permisos de tu usuario y no ofrece el aislamiento de una VM; nunca abras imágenes desconocidas. Los `.pkg` quedan sin instalar. La ruta DMG solo está implementada para Fedora/Linux con Darling; no es un runtime macOS nativo.
+
+**IPA:** en Windows, ejecuta `scripts/Install-SiLikeRuntime.ps1` desde PowerShell y acepta la descarga local de los recursos. El runtime permanece en `local-runtime/silike`, fuera de Git. Cuando la API local informe `available=true`, Execute transfiere la IPA al selector del runtime mediante un token de un solo uso. Que SiLike arranque no garantiza compatibilidad de cada app ni acceso a Internet invitado.
+
 ## Desarrollo local
 
 API sin runner:
