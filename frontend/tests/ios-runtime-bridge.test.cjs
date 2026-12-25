@@ -1,0 +1,108 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const vm = require("node:vm");
+const { File } = require("node:buffer");
+
+const BRIDGE_SOURCE = require("node:fs").readFileSync(
+  require("node:path").join(__dirname, "../../backend/app/ios_runtime_bridge.js"),
+  "utf8",
+);
+
+function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
+  const state = {
+    hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
+    historyCalls: [],
+    fetchCalls: [],
+    status: "",
+    dispatched: [],
+    files: [],
+  };
+  const input = {
+    disabled: true,
+    set files(value) { state.files = Array.from(value); },
+    get files() { return state.files; },
+    dispatchEvent(event) { state.dispatched.push(event.type); },
+  };
+  const document = {
+    title: "SiLike",
+    readyState: "complete",
+    querySelector(selector) {
+      if (selector === "#status") return { set textContent(value) { state.status = value; } };
+      if (selector === "#ipa") return input;
+      return null;
+    },
+  };
+  const context = {
+    location: { hash: state.hash, pathname: "/ios-runtime/", search: "" },
+    history: { replaceState(...args) { state.historyCalls.push(args); } },
+    document,
+    self: { crossOriginIsolated: isolated, SharedArrayBuffer },
+    URLSearchParams,
+    encodeURIComponent,
+    File,
+    Blob,
+    Event,
+    DataTransfer: class {
+      constructor() {
+        this.items = { add(file) { state.files.push(file); } };
+      }
+      get files() { return state.files; }
+    },
+    fetch: async (...args) => {
+      state.fetchCalls.push(args);
+      if (!fetchImpl) return new Response(new Blob(["ipa-binary"]));
+      return fetchImpl(...args);
+    },
+  };
+  vm.runInNewContext(BRIDGE_SOURCE, context, { filename: "ios_runtime_bridge.js" });
+  return state;
+}
+
+test("IPA bridge removes the one-time token from history before transferring the IPA", async () => {
+  const state = createBrowser();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(state.historyCalls.length, 1);
+  assert.deepEqual(state.historyCalls[0].slice(2), ["/ios-runtime/"]);
+  assert.equal(state.fetchCalls.length, 1);
+  const [url, options] = state.fetchCalls[0];
+  assert.equal(url, "/api/files/" + "a".repeat(32) + "/ipa");
+  assert.equal(options.method, "GET");
+  assert.equal(options.headers.Authorization, "Bearer " + "t".repeat(40));
+  assert.equal(options.cache, "no-store");
+  assert.equal(options.credentials, "same-origin");
+  assert.equal(state.files.length, 1);
+  assert.equal(state.files[0].name, "demo.ipa");
+  assert.equal(state.files[0].size, 10);
+  assert.deepEqual(state.dispatched, ["change"]);
+  assert.equal(state.status, "RunEverything: IPA transferred. SiLike is processing the installation.");
+});
+
+test("IPA bridge refuses to transfer when cross-origin isolation is unavailable", async () => {
+  const state = createBrowser({ isolated: false });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(state.fetchCalls.length, 0);
+  assert.equal(state.files.length, 0);
+  assert.match(state.status, /SharedArrayBuffer/);
+});
+
+test("IPA bridge rejects expired one-time capabilities without populating the installer", async () => {
+  const state = createBrowser({
+    fetchImpl: async () => new Response(JSON.stringify({ detail: "expired" }), { status: 401 }),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(state.fetchCalls.length, 1);
+  assert.equal(state.files.length, 0);
+  assert.match(state.status, /expired/);
+});
+
+test("IPA bridge rejects malformed capability fragments before making a request", async () => {
+  const state = createBrowser({ hash: "#ipa=invalid&token=short" });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(state.fetchCalls.length, 0);
+  assert.equal(state.files.length, 0);
+  assert.match(state.status, /invalid or expired/);
+});
