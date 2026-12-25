@@ -557,6 +557,52 @@ async def upload_ipa(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+
+def download_for_local_agent(file_id: str, extension: str, media_type: str, authorization: str | None) -> FileResponse:
+    """Consume one upload capability and hand a staged package to a loopback host agent."""
+    if not FILE_ID.fullmatch(file_id):
+        raise HTTPException(status_code=400, detail="Invalid file ID")
+    package_path = UPLOAD_DIR / f"{file_id}.{extension}"
+    token_path = UPLOAD_DIR / f"{file_id}.upload-token"
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    with UPLOAD_CAPABILITY_LOCK:
+        if not package_path.is_file():
+            raise HTTPException(status_code=404, detail="Uploaded package not found")
+        if not supplied or not token_matches(token_path, supplied):
+            raise HTTPException(status_code=401, detail="Invalid or expired package upload token")
+        try:
+            token_path.unlink()
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail="Could not consume package upload token") from exc
+    return FileResponse(
+        package_path,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        },
+        background=BackgroundTask(lambda: package_path.unlink(missing_ok=True)),
+    )
+
+
+@app.get("/api/files/{file_id}/apk")
+async def download_apk_for_local_agent(
+    file_id: str,
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    return download_for_local_agent(
+        file_id, "apk", "application/vnd.android.package-archive", authorization
+    )
+
+
+@app.get("/api/files/{file_id}/dmg")
+async def download_dmg_for_local_agent(
+    file_id: str,
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    return download_for_local_agent(file_id, "dmg", "application/x-apple-diskimage", authorization)
+
+
 @app.post("/api/files/apk")
 async def upload_apk(file: UploadFile = File(...)) -> dict[str, Any]:
     """Store and inspect an APK; this endpoint deliberately does not execute it."""
