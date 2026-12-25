@@ -286,20 +286,37 @@ try {
           await delay(1000);
           const rawLaunch = await evaluate(`JSON.stringify((() => {
             const el = id => document.getElementById(id);
+            const screen = el("screen");
+            const gpu = el("gpu-screen");
+            const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
+            const alert = el("alert");
             return {
               leaveVisible: !!el("leave") && !el("leave").hidden,
               cardVisible: !!el("card") && !el("card").hidden,
-              screenVisible: !!el("screen") && !el("screen").hidden,
-              gpuVisible: !!el("gpu-screen") && !el("gpu-screen").hidden,
-              frame: el("screen")?.dataset.frame || el("gpu-screen")?.dataset.frame || "",
+              screenVisible: !!screen && !screen.hidden,
+              gpuVisible: !!gpu && !gpu.hidden,
+              frame,
+              frameNumber: Number(frame) || 0,
+              alertVisible: !!alert && !alert.hidden,
+              alertText: alert?.textContent || "",
               status: el("status")?.textContent || ""
             };
           })())`);
           launchState = rawLaunch ? JSON.parse(rawLaunch) : null;
-          if (launchState?.leaveVisible && (launchState.cardVisible || launchState.screenVisible || launchState.gpuVisible)) break;
+          const framePresented = !!launchState && (launchState.screenVisible || launchState.gpuVisible) && launchState.frameNumber > 0;
+          if (launchState?.leaveVisible && framePresented) break;
+          if (launchState?.alertVisible && launchState.alertText) break;
         }
-        if (!launchState?.leaveVisible || !(launchState.cardVisible || launchState.screenVisible || launchState.gpuVisible)) {
-          throw new Error("SiLike Home opened, but the bundled sample IPA did not reach its app screen: " + JSON.stringify(launchState));
+        const framePresented = !!launchState && (launchState.screenVisible || launchState.gpuVisible) && launchState.frameNumber > 0;
+        if (!launchState?.leaveVisible || !framePresented) {
+          if (sampleScreenshotPath) {
+            const failedShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
+            writeFileSync(sampleScreenshotPath, Buffer.from(failedShot.data, "base64"));
+          }
+          throw new Error(
+            "SiLike opened the bundled sample IPA but did not present an app frame: "
+            + JSON.stringify(launchState)
+          );
         }
         if (sampleScreenshotPath) {
           const sampleShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
