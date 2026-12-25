@@ -40,6 +40,20 @@ jobs:
           python scripts/android-host-agent.py --help
           python scripts/dmg-host-agent.py --help
           bash -n scripts/run-dmg-darling.sh
+      - name: Download and validate the pinned SiLike runtime payload
+        run: |
+          python scripts/install-silike-runtime.py --yes --skip-api-check
+          PYTHONPATH=backend python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+          response = TestClient(app).get("/api/ios/runtime/health")
+          payload = response.json()
+          assert response.status_code == 200, payload
+          assert payload["available"], payload
+          assert payload["checks"]["runtime_files"] is True, payload
+          assert payload["checks"]["root_image_parts"] is True, payload
+          print("Pinned SiLike payload passed local API readiness checks.")
+          PY
       - name: Run backend tests
         env:
           PYTHONPATH: backend
