@@ -1,51 +1,58 @@
 # macOS DMG — feasibility and implementation boundary
 
-## What a DMG is
+## Current state
 
-A .dmg is a macOS disk-image container, not an executable. It may contain an .app bundle, a .pkg installer, scripts, documents or several files. RunEverything must inspect the image before choosing an execution action.
+The backend accepts .dmg uploads and parses the UDIF koly trailer and XML property-list block map without mounting or executing the image. It checks segment count, footer version, data/resource/XML bounds, plist structure and partition-map count. The endpoint reports execution.available=false.
 
-## Technically viable host
+A local Fedora smoke helper, scripts/run-dmg-darling.sh, uses Darling's documented hdiutil attach, finds .app bundles, asks for an explicit selection and confirmation, then opens the app using Darling. It detaches the image on exit. This is a local developer/test path only; it is not wired into the browser session gateway.
 
-Mounting and launching macOS applications requires a compatible macOS host. A future local Mac adapter can inspect image metadata, mount the image read-only and without Finder automation, identify .app/.pkg contents, record architecture and bundle metadata, and check signatures/Gatekeeper status. It must not silently remove quarantine, bypass notarization, disable Gatekeeper or install packages without explicit user approval.
+## Open-source execution approach
 
-For stronger isolation, Apple provides Virtualization.framework. Current Apple documentation describes macOS guests on Apple silicon, configured with a supported virtual hardware model and Apple-provided restore media. This is not a macOS runtime for the user's Windows/Fedora PC.
+- Darling is a Darwin/macOS compatibility layer for Linux. It implements Mach IPC, POSIX/Darwin system calls and Apple-framework compatibility on Linux. Its main project is GPL-3.0; dependencies and submodules may have their own licenses. RunEverything does not copy or vendor Darling code; the helper invokes a separately installed executable.
+- DMG mounting uses Darling's own hdiutil attach method documented by the project. The helper asks for a read-only attach and calls hdiutil detach when finished.
+- darling-dmg is an optional separate FUSE reader for UDIF/HFS/HFSX and read-only APFS images when built with the APFS reader. It is GPL-3.0, depends on FUSE 2, and is not currently vendored or bundled.
+- GUI app support in Darling remains experimental. CLI tools are the more realistic first compatibility target. A GUI app opening on the local Fedora desktop is not yet a browser-streamed session.
 
-## Apple license boundary
+## Security and limitations
 
-The current macOS Software License Agreement applies to Apple-branded systems. Section 2B(iii) allows up to two additional virtualized macOS instances on an Apple-branded computer already running macOS for the listed purposes, including software development, testing, macOS Server and personal non-commercial use. The same section excludes service-bureau, time-sharing, terminal-sharing and similar use except for the specific permitted developer-services arrangement in Section 3. Section 2J restricts running Apple software on non-Apple-branded computers. The license also separately restricts virtualizing iOS/iPadOS and other Apple operating systems on a Mac.
+Darling prefixes provide mount and PID namespaces, but Darling documentation explicitly notes that its containerization does not yet add a network namespace and applications can reach the host through /Volumes/SystemRoot. Therefore the local helper is not a security sandbox. Use only trusted DMGs and trusted apps. Do not expose this helper as a public multi-user execution service or run arbitrary uploads until a stronger OS sandbox, network policy and display gateway exist.
 
-Product consequences:
-- Do not build a shared public macOS VM pool or market remote DMG execution as a general SaaS feature.
-- Do not install or distribute macOS images for use on the user's Windows/Fedora PC.
-- A local Mac-only adapter may inspect a DMG and, with explicit user action, open its contained app on that same Mac. This is local execution, not a sandbox.
-- A virtualized macOS development/test mode needs a compatible Mac, Apple-provided restore media, a correctly licensed use case and a separate security review. Do not assume the general VM grant authorizes remote user sessions.
-
-This is an engineering boundary, not legal advice. The applicable license accompanying a user's hardware/software may differ; review that agreement before shipping virtualization or remote-control features.
+Do not disable Gatekeeper, signature checks or macOS security on a Mac. Darling is a compatibility environment, not a licensed Apple macOS guest. The Mac-only Virtualization.framework path remains a separate option for cases where a genuine macOS guest is required.
 
 ## Milestones
 
-### DMG-1 — safe inspection (not implemented)
-- [ ] Accept .dmg with size limits and SHA-256.
-- [ ] Inspect image metadata without launching content.
-- [ ] On macOS only, mount read-only and inspect contents.
-- [ ] Identify .app/.pkg, architectures, signatures and Gatekeeper state.
-- [ ] Reject malformed, encrypted or unsupported images with a clear reason.
+### DMG-1 — safe intake and container inspection
+- [x] Bounded upload and SHA-256.
+- [x] UDIF koly trailer validation.
+- [x] Validate file offsets and XML property-list bounds.
+- [x] Parse block-map count and partition names without mounting.
+- [x] Reject malformed, segmented and legacy resource-fork-only images with explicit errors.
+- [ ] Validate against a corpus of real UDIF images, including zlib, bzip2, LZFSE and APFS.
 
-### DMG-2 — local Mac launch (not implemented)
-- [ ] Add a native macOS helper; never route DMG to Wine or Debian.
-- [ ] Require user confirmation before opening an app or installer.
-- [ ] Verify code signing and Gatekeeper without bypassing user protections.
-- [ ] Run only on the user's local Mac; clearly state that this is not VM isolation.
+### DMG-2 — local Fedora Darling smoke path
+- [x] Document Darling as an external runtime dependency.
+- [x] Add a local helper that attaches read-only, locates .app bundles and requires confirmation before launching.
+- [ ] Test the helper on Fedora 45 with real HFS+ and APFS images.
+- [ ] Validate x86_64 GUI applications and local XWayland display support.
+- [ ] Add a controlled sample-app smoke test and cleanup checks.
 
-### DMG-3 — optional development VM (not implemented)
-- [ ] Prototype a Swift Virtualization.framework helper on Apple silicon.
-- [ ] Use Apple-provided restore images and supported hardware models.
-- [ ] Confirm the exact Apple license use case before enabling any VM lifecycle or remote desktop.
-- [ ] Prove snapshot reset, storage isolation, display/input and cleanup.
+### DMG-3 — browser session integration
+- [ ] Add a trusted local host agent so the Docker API can send the staged DMG to the host Darling runtime without mounting host paths into guest containers.
+- [ ] Add session identity, per-session working prefix and stop/TTL lifecycle.
+- [ ] Capture the Darling display and forward bounded input to the browser.
+- [ ] Add a strict per-session egress policy or disable network until a broker is available.
+- [ ] Keep the endpoint disabled unless the host agent reports all capabilities ready.
+
+### DMG-4 — Mac-native path
+- [ ] Add a macOS local helper using Apple's disk-image tools to mount read-only.
+- [ ] Verify signatures and Gatekeeper state before opening contents.
+- [ ] Prototype Virtualization.framework only on a supported Mac and only for an allowed licensing use case.
 
 ## References
 
-- Apple Virtualization framework: https://developer.apple.com/documentation/virtualization
-- Virtualize macOS on Apple silicon: https://developer.apple.com/documentation/virtualization/virtualize-macos-on-a-mac
-- macOS Software License Agreements: https://www.apple.com/legal/sla/
-- Current macOS 27 agreement: https://images.apple.com/legal/sla/docs/macOS27.pdf
+- Darling: https://github.com/darlinghq/darling
+- Darling software install and DMG instructions: https://docs.darlinghq.org/installing-software.html
+- Darling hdiutil usage: https://docs.darlinghq.org/what-to-try.html
+- darling-dmg read-only and APFS support: https://github.com/darlinghq/darling-dmg
+- Apple Virtualization.framework: https://developer.apple.com/documentation/virtualization
+- Apple macOS Software License Agreements: https://www.apple.com/legal/sla/
