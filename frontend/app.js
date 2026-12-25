@@ -280,7 +280,13 @@
         throw new Error("El APK se instaló, pero no se detectó una actividad de inicio.");
       }
       await client.launch(appSelect.value);
-      setStatus("APK instalado y abierto en el emulador local.", "success");
+      const networkEnabled = String(session.network || "").startsWith("internet-enabled");
+      setStatus(
+        networkEnabled
+          ? "APK instalado y abierto. El invitado tiene Internet sin filtro de salida."
+          : "APK instalado y abierto en el emulador local; red del invitado desactivada.",
+        networkEnabled ? "info" : "success",
+      );
       await refreshScreen();
       scheduleScreenRefresh();
     } catch (error) {
@@ -357,13 +363,16 @@
           ? "Split APK not supported yet"
           : runtime.available ? "Start in Android Emulator" : "Android host agent unavailable";
         $("#start-session").disabled = !runtime.available || isSplitApk;
+        const guestNetworkEnabled = String(runtime.network || "").startsWith("internet-enabled");
         setStatus(
           isSplitApk
             ? "Este archivo es un split APK. RunEverything necesita el APK base y todos sus splits para instalarlo con adb install-multiple; sube un APK universal o un paquete convertido con bundletool."
             : runtime.available
-              ? "APK validado. El agente local está listo; al iniciar se instalará en un AVD aislado con red desactivada."
+              ? guestNetworkEnabled
+                ? "APK validado. El agente permite Internet sin filtro de salida; ejecuta solo APK de confianza."
+                : "APK validado. El agente está listo; la red del invitado permanecerá desactivada."
               : `APK validado y guardado. Para ejecutarlo inicia el agente Android en el PC. ${(runtime.missing || []).join(", ")}.\nComando: python scripts/android-host-agent.py`,
-          isSplitApk ? "info" : runtime.available ? "success" : "info",
+          isSplitApk ? "info" : runtime.available && !guestNetworkEnabled ? "success" : "info",
         );
         return;
       }
