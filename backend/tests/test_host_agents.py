@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import importlib.util
+import threading
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+
+
+def load_script(name: str, filename: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / filename)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load {filename}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+android = load_script("runeverything_android_host_agent", "android-host-agent.py")
+darling = load_script("runeverything_darling_host_agent", "dmg-host-agent.py")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    ],
+)
+def test_host_agents_accept_only_loopback_api_origins(value):
+    assert android.validate_api_url(value) == value
+    assert darling.validate_api_url(value) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://api.example.com",
+        "http://192.168.1.10:8000",
+        "http://127.0.0.1.evil.example:8000",
+        "http://user:pass@127.0.0.1:8000",
+        "http://127.0.0.1:8000/path",
+        "http://127.0.0.1:8000/?target=example.com",
+    ],
+)
+def test_host_agents_reject_non_loopback_api_origins(value):
+    with pytest.raises(ValueError):
+        android.validate_api_url(value)
+    with pytest.raises(ValueError):
+        darling.validate_api_url(value)
+
+
+def android_runtime():
+    runtime = android.AndroidRuntime.__new__(android.AndroidRuntime)
+    runtime.lock = threading.RLock()
+    runtime.session = {
+        "id": "a" * 32,
+        "token": "android-session-secret-1234567890",
+        "package": "com.example.app",
+        "component": "com.example.app/.MainActivity",
+        "pointer": None,
+        "created": 1,
+        "last_activity": 1,
+    }
+    calls = []
+    runtime._adb = lambda *args, **kwargs: calls.append((args, kwargs)) or ""
+    return runtime, calls
+
+
+def test_android_agent_converts_pointer_drag_to_bounded_adb_swipe():
+    runtime, calls = android_runtime()
+    auth = "Bearer android-session-secret-1234567890"
+    session_id = "a" * 32
+
+    runtime.input(session_id, auth, "button", {"x": 10, "y": 20, "action": "down"})
+    runtime.input(session_id, auth, "move", {"x": 110, "y": 120})
+    result = runtime.input(session_id, auth, "button", {"x": 110, "y": 120, "action": "up"})
+
+    assert result == {"accepted": True}
+    assert calls[-1][0] == (
+        "shell", "input", "swipe", "10", "20", "110", "120", "300"
+    )
+
+
+def test_android_agent_rejects_out_of_bounds_touch_and_invalid_session_token():
+    runtime, calls = android_runtime()
+    with pytest.raises(ValueError, match="outside the Android viewport"):
+        runtime.input(
+            "a" * 32,
+            "Bearer android-session-secret-1234567890",
+            "button",
+            {"x": 720, "y": 10, "action": "down"},
+        )
+    with pytest.raises(PermissionError):
+        runtime.input(
+            "a" * 32,
+            "Bearer wrong-token",
+            "button",
+            {"x": 10, "y": 10, "action": "down"},
+        )
+    assert calls == []
+
+
+def darling_runtime(monkeypatch):
+    runtime = darling.DarlingRuntime.__new__(darling.DarlingRuntime)
+    runtime.display = ":88"
+    runtime.xdotool = "/usr/bin/xdotool"
+    runtime.lock = threading.RLock()
+    runtime.session = {
+        "id": "b" * 32,
+        "token": "darling-session-secret-123456",
+        "apps": [{"id": "/Volumes/Install/Trusted.app", "name": "Trusted"}],
+        "created": 1,
+        "last_activity": 1,
+    }
+    calls = []
+    monkeypatch.setattr(
+        darling,
+        "checked_run",
+        lambda args, **kwargs: calls.append((args, kwargs)) or "",
+    )
+    return runtime, calls
+
+
+def test_darling_agent_forwards_mouse_events_without_shell_interpretation(monkeypatch):
+    runtime, calls = darling_runtime(monkeypatch)
+    auth = "Bearer darling-session-secret-123456"
+    session_id = "b" * 32
+
+    result = runtime.input(
+        session_id, auth, "button",
+        {"x": 700, "y": 500, "button": "left", "action": "down"},
+    )
+
+    assert result == {"accepted": True}
+    assert calls[0][0] == [
+        "/usr/bin/xdotool", "mousemove", "700", "500", "mousedown", "1"
+    ]
+
+
+def test_darling_agent_rejects_unsafe_input_and_unapproved_launch(monkeypatch):
+    runtime, calls = darling_runtime(monkeypatch)
+    auth = "Bearer darling-session-secret-123456"
+    session_id = "b" * 32
+
+    with pytest.raises(ValueError, match="not supported"):
+        runtime.input(session_id, auth, "key", {"key": "exec rm -rf /"})
+    with pytest.raises(PermissionError, match="Explicit confirmation"):
+        runtime.launch(
+            session_id, auth, "/Volumes/Install/Trusted.app", approved=False
+        )
+    assert calls == []
+
+
+def test_darling_agent_only_accepts_catalogued_applications(monkeypatch):
+    runtime, calls = darling_runtime(monkeypatch)
+    with pytest.raises(PermissionError, match="Explicit confirmation"):
+        runtime.launch(
+            "b" * 32,
+            "Bearer darling-session-secret-123456",
+            "/tmp/other.app",
+            approved=False,
+        )
+    assert calls == []
