@@ -32,8 +32,10 @@ RUNTIME_FILES = (
 def safe_relative_path(value: str) -> str:
     if not value or "\x00" in value or "\\" in value or value.startswith("/"):
         raise ValueError("Archive contains an unsafe path.")
+    if any(part in {"", ".", ".."} for part in value.split("/")):
+        raise ValueError("Archive contains an unsafe path.")
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in {"", ".", ".."} or ":" in part for part in path.parts):
+    if path.is_absolute() or any(":" in part for part in path.parts):
         raise ValueError("Archive contains an unsafe path.")
     return str(path)
 
@@ -115,12 +117,15 @@ def validate_assets(root: Path) -> dict[str, int]:
         or any(c not in "0123456789abcdef" for c in root_id)
         or root_url != f"./root-image/{root_id}.parts.json"
         or type(root_bytes) is not int or root_bytes <= 0
+        or root_bytes > MAX_EXPANDED_BYTES
     ):
         raise ValueError("prepared.json contains an invalid system-image reference.")
 
     manifest_path = root / "root-image" / f"{root_id}.parts.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    parts = manifest.get("parts") if isinstance(manifest, dict) else None
+    if not isinstance(manifest, dict):
+        raise ValueError("System-image parts manifest is invalid.")
+    parts = manifest.get("parts")
     if (
         manifest.get("id") != root_id or manifest.get("bytes") != root_bytes
         or not isinstance(parts, list) or len(parts) != EXPECTED_ROOT_PARTS
