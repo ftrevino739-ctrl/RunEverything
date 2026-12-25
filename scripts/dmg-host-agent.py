@@ -135,6 +135,8 @@ class DarlingRuntime:
     def create_session(self, file_id: str, token: str) -> dict[str, Any]:
         if not FILE_ID.fullmatch(file_id) or not 32 <= len(token) <= 128:
             raise ValueError("Invalid DMG capability.")
+        if not all((self.darling, self.xvfb, self.xdotool, self.xwd, self.convert, self.xauth)):
+            raise RuntimeError("Darling, Xvfb, xauth, xdotool, xwd and ImageMagick must be installed before creating a DMG session.")
         with self.lock:
             if self.session is not None:
                 raise RuntimeError("Only one Darling DMG session is allowed at a time.")
