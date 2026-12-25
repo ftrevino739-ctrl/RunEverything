@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Build a tiny, deterministic Android APK without Gradle or third-party app code.
+# Requires Android SDK platform 35 and build-tools 35.0.0.
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+PLATFORM="$SDK_ROOT/platforms/android-35"
+TOOLS="$SDK_ROOT/build-tools/35.0.0"
+for tool in "$PLATFORM/android.jar" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner"; do
+  [[ -f "$tool" ]] || { echo "Missing Android SDK component: $tool" >&2; exit 2; }
+done
+command -v javac >/dev/null
+command -v zip >/dev/null
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PKG="org.runeverything.smoketest"
+mkdir -p "$WORK/src/org/runeverything/smoketest" "$WORK/classes" "$WORK/dex" "$WORK/apk"
+cat > "$WORK/src/org/runeverything/smoketest/SmokeActivity.java" <<'JAVA'
+package org.runeverything.smoketest;
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.TextView;
+public final class SmokeActivity extends Activity {
+  @Override public void onCreate(Bundle state) {
+    super.onCreate(state);
+    TextView view = new TextView(this);
+    view.setText("RUNEVERYTHING APK RUNTIME OK");
+    view.setTextColor(Color.WHITE);
+    view.setBackgroundColor(Color.rgb(32, 32, 32));
+    view.setTextSize(22);
+    view.setGravity(Gravity.CENTER);
+    setContentView(view);
+  }
+}
+JAVA
+cat > "$WORK/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.runeverything.smoketest">
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/>
+  <application android:label="RunEverything Smoke Test" android:theme="@android:style/Theme.Material.NoActionBar">
+    <activity android:name=".SmokeActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+XML
+javac -source 8 -target 8 -classpath "$PLATFORM/android.jar" -d "$WORK/classes" "$WORK/src/org/runeverything/smoketest/SmokeActivity.java"
+"$TOOLS/d8" --lib "$PLATFORM/android.jar" --output "$WORK/dex" "$WORK/classes/org/runeverything/smoketest/SmokeActivity.class"
+"$TOOLS/aapt2" link -o "$WORK/unsigned.apk" --manifest "$WORK/AndroidManifest.xml" -I "$PLATFORM/android.jar" --min-sdk-version 23 --target-sdk-version 28
+(
+  cd "$WORK/apk"
+  unzip -q "$WORK/unsigned.apk"
+  cp "$WORK/dex/classes.dex" .
+  zip -q -r "$WORK/unsigned-with-dex.apk" .
+)
+"$TOOLS/zipalign" -f 4 "$WORK/unsigned-with-dex.apk" "$WORK/aligned.apk"
+keytool -genkeypair -keystore "$WORK/smoke.keystore" -storepass changeit -keypass changeit -alias smoke -dname "CN=RunEverything Smoke Test" -keyalg RSA -keysize 2048 -validity 2 >/dev/null 2>&1
+"$TOOLS/apksigner" sign --ks "$WORK/smoke.keystore" --ks-pass pass:changeit --key-pass pass:changeit --out "$1" "$WORK/aligned.apk"
+"$TOOLS/apksigner" verify "$1"
+echo "Built signed smoke APK: $1"
