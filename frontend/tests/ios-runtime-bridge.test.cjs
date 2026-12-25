@@ -52,9 +52,10 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
     Event,
     DataTransfer: class {
       constructor() {
-        this.items = { add(file) { state.files.push(file); } };
+        this._files = [];
+        this.items = { add: file => this._files.push(file) };
       }
-      get files() { return state.files; }
+      get files() { return this._files; }
     },
     fetch: async (...args) => {
       state.fetchCalls.push(args);
