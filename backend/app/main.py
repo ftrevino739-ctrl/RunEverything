@@ -571,7 +571,7 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 macho["Mach-O Code Signature"] = "Signature resources present; executable signature command missing"
 
             provisioning_path = f"{app_root}/embedded.mobileprovision"
-            provisioning_profile = provisioning_path in seen
+            provisioning_profile = provisioning_path.casefold() in seen
 
             extension_names = []
             for extension_path in extension_info_paths:
