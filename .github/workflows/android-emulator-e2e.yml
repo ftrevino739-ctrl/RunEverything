@@ -71,9 +71,17 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/runeverything-smoke.apk" | grep -F "package: name='org.runeverything.smoketest'"
 
       - name: Create the Android 17 API 37 AVD
+        shell: bash
         run: |
-          echo "no" | avdmanager create avd -n RunEverything_API_37 -k "system-images;android-37.0;google_apis;x86_64" --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -list-avds
+          set -Eeuo pipefail
+          AVD_NAME="RunEverything_API_37"
+          AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+          mkdir -p "$AVD_HOME"
+          echo "ANDROID_AVD_HOME=$AVD_HOME" >> "$GITHUB_ENV"
+          export ANDROID_AVD_HOME="$AVD_HOME"
+          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-37.0;google_apis;x86_64" --device pixel_2 --path "$AVD_HOME/$AVD_NAME.avd"
+          avdmanager list avd
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
       - name: Install, launch, inspect the screen and clean up
         run: |
