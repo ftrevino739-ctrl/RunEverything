@@ -115,7 +115,6 @@ def main() -> int:
         adb_call("shell", "svc", "wifi", "disable")
         adb_call("shell", "svc", "data", "disable")
         adb_call("shell", "settings", "put", "global", "airplane_mode_on", "1")
-        adb_call("shell", "am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true")
 
         command([str(adb), "-s", serial, "install", "-r", "-t", str(apk)], timeout=180)
         resolved = adb_call(
