@@ -224,6 +224,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
 
     runtime_id = "a" * 64
     root_id = "b" * 64
+    manifest_id = "c" * 64
     runtime_dir = tmp_path / "runtime" / runtime_id
     root_dir = tmp_path / "root-image"
     runtime_dir.mkdir(parents=True)
@@ -238,7 +239,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     decoded_part = b"decoded root image bytes"
     compressed_part = gzip.compress(decoded_part, mtime=0)
     part_id = hashlib.sha256(compressed_part).hexdigest()
-    (root_dir / f"{root_id}.parts.json").write_text(
+    (root_dir / f"{manifest_id}.parts.json").write_text(
         json.dumps({
             "id": root_id,
             "bytes": len(decoded_part),
@@ -254,7 +255,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     (root_dir / f"{part_id}.part.gz").write_bytes(compressed_part)
     prepared = {
         "runtime": {"id": runtime_id, "base": f"./runtime/{runtime_id}/"},
-        "root": {"id": root_id, "bytes": len(decoded_part), "url": f"./root-image/{root_id}.parts.json"},
+        "root": {"id": root_id, "bytes": len(decoded_part), "url": f"./root-image/{manifest_id}.parts.json"},
     }
     (tmp_path / "prepared.json").write_text(json.dumps(prepared), encoding="utf-8")
 
@@ -271,7 +272,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert oversized_root.json()["available"] is False
     (tmp_path / "prepared.json").write_text(json.dumps(prepared), encoding="utf-8")
 
-    manifest_path = root_dir / f"{root_id}.parts.json"
+    manifest_path = root_dir / f"{manifest_id}.parts.json"
     valid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     oversized_part_manifest = dict(valid_manifest)
     oversized_part_manifest["parts"] = [dict(valid_manifest["parts"][0], bytes=len(decoded_part) + 1)]
