@@ -24,6 +24,11 @@
 
   const start = async () => {
     try {
+      if (self.crossOriginIsolated !== true || typeof self.SharedArrayBuffer !== "function") {
+        throw new Error(
+          "The browser did not enable COOP/COEP isolation or SharedArrayBuffer. Open the local runtime in a browser that supports cross-origin isolation."
+        );
+      }
       setStatus("RunEverything: securely transferring the selected IPA…");
       const response = await fetch(`/api/files/${encodeURIComponent(fileId)}/ipa`, {
         method: "GET",
