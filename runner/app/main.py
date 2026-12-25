@@ -91,7 +91,7 @@ def start_virtual_desktop(container) -> None:
 mkdir -p /tmp/runtime-app
 chown 10001:10001 /tmp/runtime-app
 chmod 700 /tmp/runtime-app
-Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -noreset >/tmp/runeverything-xvfb.log 2>&1 &
+Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -noreset -ac >/tmp/runeverything-xvfb.log 2>&1 &
 for attempt in $(seq 1 40); do
   if xdpyinfo -display :99 >/dev/null 2>&1; then break; fi
   sleep 0.25
