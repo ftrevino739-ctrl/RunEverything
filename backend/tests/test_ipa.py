@@ -391,13 +391,18 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
     assert replay.status_code == 404
 
 
-def make_macho_arm64(*, cryptid=0, signed=False):
+def make_macho_arm64(*, cryptid=0, signed=False, linked_libraries=()):
     commands = [
         struct.pack("<IIIIII", 0x2C, 24, 4096, 1024, cryptid, 0),
-        __import__("struct").pack("<IIIIII", 0x32, 24, 2, 0x00110400, 0x001B0100, 0),
+        struct.pack("<IIIIII", 0x32, 24, 2, 0x00110400, 0x001B0100, 0),
     ]
+    for library in linked_libraries:
+        raw_name = library.encode("utf-8") + bytes((0,))
+        command_size = (24 + len(raw_name) + 7) & ~7
+        raw_name += bytes(command_size - 24 - len(raw_name))
+        commands.append(struct.pack("<IIIIII", 0x0C, command_size, 24, 0, 0, 0) + raw_name)
     if signed:
-        commands.append(__import__("struct").pack("<IIII", 0x1D, 16, 8192, 128))
+        commands.append(struct.pack("<IIII", 0x1D, 16, 8192, 128))
     payload = b"".join(commands)
     header = __import__("struct").pack(
         "<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(commands), len(payload), 0, 0
@@ -413,7 +418,15 @@ def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path)
     }
     write_ipa(
         path,
-        executable_data=make_macho_arm64(cryptid=0, signed=False),
+        executable_data=make_macho_arm64(
+            cryptid=0,
+            signed=False,
+            linked_libraries=(
+                "/System/Library/Frameworks/SwiftUI.framework/SwiftUI",
+                "/System/Library/Frameworks/Metal.framework/Metal",
+                "/usr/lib/libswiftMetal.dylib",
+            ),
+        ),
         extra_entries=[
             ("Payload/Sample.app/PlugIns/SampleWidget.appex/Info.plist", plistlib.dumps(extension_info)),
             ("Payload/Sample.app/PlugIns/SampleWidget.appex/SampleWidget", make_macho_arm64()),
@@ -431,6 +444,11 @@ def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path)
     assert metadata["Provisioning Profile"] == "Not embedded"
     assert metadata["App Extensions"] == "1"
     assert metadata["Extension Names"] == "SampleWidget"
+    assert metadata["Uses SwiftUI"] == "Yes"
+    assert metadata["Uses Metal"] == "Yes"
+    assert "SwiftUI.framework/SwiftUI" in metadata["Linked Libraries"]
+    assert "Metal.framework/Metal" in metadata["Linked Libraries"]
+    assert "does not translate precompiled Metal AIR libraries" in metadata["Graphics Compatibility"]
     assert metadata["Execution"].startswith("Not verified:")
 
 
