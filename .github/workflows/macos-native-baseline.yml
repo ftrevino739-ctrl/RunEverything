@@ -1,0 +1,189 @@
+name: macOS native DMG and iOS IPA baseline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/macos-native-baseline.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/macos-native-baseline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-dmg-and-ipa:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Check out RunEverything
+        uses: actions/checkout@v4
+
+      - name: Record Apple toolchain and hardware
+        run: |
+          sw_vers
+          uname -a
+          xcodebuild -version
+          xcrun simctl list devices available
+
+      - name: Build, package, mount and launch a real macOS app from a DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/RunEverythingDMG"
+          APP="$ROOT/RunEverythingSmoke.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cat > "$ROOT/main.swift" <<'SWIFT'
+          import AppKit
+          import Foundation
+
+          final class SmokeDelegate: NSObject, NSApplicationDelegate {
+              var window: NSWindow?
+              func applicationDidFinishLaunching(_ notification: Notification) {
+                  let window = NSWindow(
+                      contentRect: NSRect(x: 0, y: 0, width: 520, height: 260),
+                      styleMask: [.titled, .closable, .miniaturizable],
+                      backing: .buffered,
+                      defer: false
+                  )
+                  window.title = "RunEverything DMG Runtime OK"
+                  let label = NSTextField(labelWithString: "RUNEVERYTHING DMG APP LAUNCHED")
+                  label.font = .boldSystemFont(ofSize: 22)
+                  label.frame = NSRect(x: 30, y: 110, width: 460, height: 40)
+                  window.contentView?.addSubview(label)
+                  window.center()
+                  window.makeKeyAndOrderFront(nil)
+                  self.window = window
+                  try? "RUNEVERYTHING_DMG_APP_LAUNCHED".write(
+                      toFile: ProcessInfo.processInfo.environment["RUNEVERYTHING_DMG_MARKER"]!,
+                      atomically: true,
+                      encoding: .utf8
+                  )
+              }
+          }
+          let app = NSApplication.shared
+          let delegate = SmokeDelegate()
+          app.delegate = delegate
+          app.setActivationPolicy(.regular)
+          app.run()
+          SWIFT
+          xcrun swiftc "$ROOT/main.swift" -o "$APP/Contents/MacOS/RunEverythingSmoke"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>RunEverythingSmoke</string>
+            <key>CFBundleIdentifier</key><string>org.runeverything.dmg.smoke</string>
+            <key>CFBundleName</key><string>RunEverythingSmoke</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$APP"
+          hdiutil create -volname RunEverythingSmoke -srcfolder "$APP" -ov -format UDZO "$ROOT/RunEverythingSmoke.dmg"
+          MOUNT="$ROOT/mount"
+          mkdir -p "$MOUNT"
+          hdiutil attach "$ROOT/RunEverythingSmoke.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
+          test -d "$MOUNT/RunEverythingSmoke.app"
+          export RUNEVERYTHING_DMG_MARKER="$ROOT/dmg-launched.marker"
+          open -n "$MOUNT/RunEverythingSmoke.app"
+          for _ in $(seq 1 30); do
+            test -s "$RUNEVERYTHING_DMG_MARKER" && break
+            sleep 1
+          done
+          test -s "$RUNEVERYTHING_DMG_MARKER"
+          grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" "$RUNEVERYTHING_DMG_MARKER"
+          pgrep -f "RunEverythingSmoke" >/dev/null
+          hdiutil detach "$MOUNT" -quiet
+          echo "MACOS DMG MOUNT AND APP LAUNCH PASSED"
+
+      - name: Build and install a signed iOS simulator IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/RunEverythingIPA"
+          APP="$ROOT/RunEverythingSmoke.app"
+          mkdir -p "$APP"
+          cat > "$ROOT/main.swift" <<'SWIFT'
+          import UIKit
+          import Foundation
+
+          @main
+          final class SmokeAppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(
+                  _ application: UIApplication,
+                  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+              ) -> Bool {
+                  let window = UIWindow(frame: UIScreen.main.bounds)
+                  let controller = UIViewController()
+                  controller.view.backgroundColor = .systemBackground
+                  let label = UILabel()
+                  label.text = "RUNEVERYTHING IPA RUNTIME OK"
+                  label.font = .boldSystemFont(ofSize: 24)
+                  label.textAlignment = .center
+                  label.numberOfLines = 0
+                  label.frame = controller.view.bounds.insetBy(dx: 24, dy: 24)
+                  label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                  controller.view.addSubview(label)
+                  window.rootViewController = controller
+                  window.makeKeyAndVisible()
+                  self.window = window
+                  try? "RUNEVERYTHING_IPA_APP_LAUNCHED".write(
+                      toFile: ProcessInfo.processInfo.environment["RUNEVERYTHING_IPA_MARKER"]!,
+                      atomically: true,
+                      encoding: .utf8
+                  )
+                  return true
+              }
+          }
+          SWIFT
+          xcrun --sdk iphonesimulator swiftc "$ROOT/main.swift" \
+            -target arm64-apple-ios17.0-simulator -framework UIKit -o "$APP/RunEverythingSmoke"
+          cat > "$APP/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>RunEverythingSmoke</string>
+            <key>CFBundleIdentifier</key><string>org.runeverything.ipa.smoke</string>
+            <key>CFBundleName</key><string>RunEverythingSmoke</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>MinimumOSVersion</key><string>17.0</string>
+            <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$APP"
+          (cd "$ROOT" && /usr/bin/zip -qry RunEverythingSmoke.ipa RunEverythingSmoke.app)
+          DEVICE="$(xcrun simctl list devices available | sed -n 's/.*(\(.*\)) (Booted).*/\1/p' | head -n 1)"
+          if [ -z "$DEVICE" ]; then
+            DEVICE="$(xcrun simctl list devices available | sed -n 's/.*(\(.*\)) (.*)/\1/p' | head -n 1)"
+            xcrun simctl boot "$DEVICE"
+            xcrun simctl bootstatus "$DEVICE" -b
+          fi
+          xcrun simctl install "$DEVICE" "$ROOT/RunEverythingSmoke.ipa"
+          export RUNEVERYTHING_IPA_MARKER="$ROOT/ipa-launched.marker"
+          xcrun simctl launch "$DEVICE" org.runeverything.ipa.smoke
+          for _ in $(seq 1 30); do
+            test -s "$RUNEVERYTHING_IPA_MARKER" && break
+            sleep 1
+          done
+          test -s "$RUNEVERYTHING_IPA_MARKER"
+          grep -q "RUNEVERYTHING_IPA_APP_LAUNCHED" "$RUNEVERYTHING_IPA_MARKER"
+          xcrun simctl io "$DEVICE" screenshot "$ROOT/ipa-simulator.png"
+          file "$ROOT/ipa-simulator.png"
+          echo "MACOS IPHONE SIMULATOR IPA INSTALL AND LAUNCH PASSED"
+
+      - name: Upload native baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-native-dmg-ipa-evidence
+          path: |
+            ${{ runner.temp }}/RunEverythingDMG/RunEverythingSmoke.dmg
+            ${{ runner.temp }}/RunEverythingIPA/RunEverythingSmoke.ipa
+            ${{ runner.temp }}/RunEverythingIPA/ipa-simulator.png
+            ${{ runner.temp }}/RunEverythingDMG/dmg-launched.marker
+            ${{ runner.temp }}/RunEverythingIPA/ipa-launched.marker
+          if-no-files-found: warn
