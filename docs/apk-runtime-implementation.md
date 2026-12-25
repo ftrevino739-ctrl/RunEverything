@@ -79,10 +79,11 @@ Do not start an AVD inside Docker and assume it has access to WHPX/KVM. The Andr
 - [ ] Validate memory headroom and hardware acceleration on both hosts.
 
 ### APK-3 — web sessions
-- [ ] Add the authenticated local host agent and API proxy.
-- [ ] Add per-session temporary AVD userdata and lifecycle cleanup.
-- [ ] Add display/video plus touch and keyboard input to the web client.
-- [ ] Keep APK Execute disabled until this end-to-end path passes.
+- [x] Add a loopback-only local host agent with exact-origin CORS/Private Network Access handling.
+- [x] Consume the API's one-time upload capability and stage the APK on the host.
+- [x] Start one temporary AVD, install/launch the package, return PNG screenshots and accept constrained touch/keyboard input.
+- [x] Stop the AVD and remove staged data on session close.
+- [ ] Run a real APK end-to-end on the target Windows/Fedora host and verify the display/input lifecycle.
 
 ### APK-4 — networking and compatibility
 - [ ] Add controlled egress broker and DNS/IP policy.
