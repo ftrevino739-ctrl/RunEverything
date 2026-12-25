@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// Boot the pinned SiLike browser runtime against the local RunEverything API.
+// Uses Node's built-in WebSocket/CDP; no npm dependencies.
+import {writeFileSync} from "node:fs";
+
+const options = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, args) => {
+  if (value.startsWith("--")) pairs.push([value.slice(2), args[index + 1] ?? ""]);
+  return pairs;
+}, []));
+const url = options.url || "http://127.0.0.1:8000/ios-runtime/";
+const port = Number(options.cdp || 9333);
+const timeoutMs = Math.max(30, Math.min(600, Number(options.timeout || 300))) * 1000;
+const screenshotPath = options.shot || null;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function findTarget() {
+  const end = Date.now() + 30000;
+  while (Date.now() < end) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = targets.find(target => target.type === "page");
+      if (page) return page;
+    } catch {}
+    await delay(250);
+  }
+  throw new Error(`Chrome DevTools did not respond on port ${port}`);
+}
+
+const target = await findTarget();
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => {
+  socket.addEventListener("open", resolve, {once: true});
+  socket.addEventListener("error", reject, {once: true});
+});
+
+let nextId = 0;
+const pending = new Map();
+socket.addEventListener("message", event => {
+  let message;
+  try { message = JSON.parse(event.data); } catch { return; }
+  if (message.id && pending.has(message.id)) {
+    const request = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) request.reject(new Error(message.error.message));
+    else request.resolve(message.result);
+    return;
+  }
+  if (message.method === "Runtime.consoleAPICalled") {
+    const args = message.params.args || [];
+    const text = args.map(arg => arg.value ?? arg.description ?? "").join(" ");
+    if (text.trim()) console.log(`[page:${message.params.type}] ${text.slice(0, 400)}`);
+  }
+  if (message.method === "Runtime.exceptionThrown") {
+    const details = message.params.exceptionDetails || {};
+    console.log(`[page:exception] ${details.text || "exception"} ${details.exception?.description || ""}`.slice(0, 800));
+  }
+  if (message.method === "Log.entryAdded") {
+    const entry = message.params.entry;
+    if (entry?.level === "error") console.log(`[browser:error] ${entry.text}`.slice(0, 800));
+  }
+});
+
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, {resolve, reject});
+    socket.send(JSON.stringify({id, method, params}));
+  });
+}
+async function evaluate(expression) {
+  const response = await send("Runtime.evaluate", {expression, returnByValue: true});
+  if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
+  return response.result?.value;
+}
+
+await send("Runtime.enable");
+await send("Page.enable");
+await send("Log.enable");
+await send("Page.navigate", {url});
+
+const expression = `JSON.stringify((() => {
+  const el = id => document.getElementById(id);
+  return {
+    href: location.href,
+    isolated: self.crossOriginIsolated === true,
+    sharedArrayBuffer: typeof self.SharedArrayBuffer === "function",
+    webgpu: !!navigator.gpu,
+    stage: el("preparation-stage")?.textContent || "",
+    launcherVisible: !!el("launcher") && !el("launcher").hidden,
+    apps: [...document.querySelectorAll("#installed .app")].map(node => ({
+      bundle: node.getAttribute("data-bundle"),
+      name: node.querySelector(".app-name")?.textContent || "",
+    })),
+    status: el("status")?.textContent || "",
+    retryVisible: !!el("prepare-retry") && !el("prepare-retry").hidden,
+  };
+})())`;
+
+const started = Date.now();
+let last = "";
+try {
+  while (Date.now() - started < timeoutMs) {
+    await delay(1500);
+    const raw = await evaluate(expression);
+    if (!raw) continue;
+    const state = JSON.parse(raw);
+    const line = JSON.stringify({
+      seconds: Math.round((Date.now() - started) / 1000),
+      isolated: state.isolated,
+      sharedArrayBuffer: state.sharedArrayBuffer,
+      webgpu: state.webgpu,
+      stage: state.stage,
+      launcherVisible: state.launcherVisible,
+      appCount: state.apps.length,
+      status: state.status,
+      retryVisible: state.retryVisible,
+    });
+    if (line !== last) {
+      console.log(line);
+      last = line;
+    }
+    if (state.retryVisible && !state.launcherVisible) {
+      throw new Error(`SiLike preparation failed: ${state.stage || state.status}`);
+    }
+    if (state.launcherVisible) {
+      if (!state.isolated || !state.sharedArrayBuffer) {
+        throw new Error("SiLike Home appeared without cross-origin isolation and SharedArrayBuffer.");
+      }
+      if (!state.apps.length) throw new Error("SiLike Home appeared but no sample apps were available.");
+      if (screenshotPath) {
+        const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
+        writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
+      }
+      console.log("SILIKE HOME BOOT PASSED", JSON.stringify(state));
+      process.exitCode = 0;
+      break;
+    }
+  }
+  if (process.exitCode !== 0) {
+    throw new Error(`Timed out after ${timeoutMs / 1000}s waiting for SiLike Home.`);
+  }
+} finally {
+  socket.close();
+}
