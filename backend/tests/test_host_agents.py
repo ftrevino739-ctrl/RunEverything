@@ -377,6 +377,27 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         def health(self):
             return {"available": True, "runtime": "test"}
 
+        def create_session(self, *args):
+            self.create_args = args
+            return {"id": "e" * 32, "session_token": "session-token-test-123456789012345"}
+
+        def applications(self, session_id, authorization):
+            assert session_id == "e" * 32
+            assert authorization == "Bearer session-token-test-123456789012345"
+            return {"applications": [{"id": "com.example.app", "name": "Demo"}]}
+
+        def launch(self, *args):
+            return {"started": True}
+
+        def screen(self, session_id, authorization):
+            return b"\\x89PNG\\r\\n\\x1a\\nsmoke"
+
+        def input(self, session_id, authorization, kind, payload):
+            return {"accepted": kind == "button" and payload.get("action") == "down"}
+
+        def stop(self, session_id, authorization):
+            return {"stopped": True, "cleaned": True}
+
     server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
     server.runtime = Runtime()
     server.allowed_origin = module.DEFAULT_ORIGIN
@@ -384,10 +405,10 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
     thread.start()
     host, port = server.server_address
 
-    def request(method, path, headers=None):
+    def request(method, path, headers=None, body=None):
         connection = http.client.HTTPConnection(host, port, timeout=5)
         try:
-            connection.request(method, path, headers=headers or {})
+            connection.request(method, path, body=body, headers=headers or {})
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -428,6 +449,58 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         assert preflight == 204
         assert preflight_headers["Access-Control-Allow-Private-Network"] == "true"
         assert "POST" in preflight_headers["Access-Control-Allow-Methods"]
+
+        upload_payload = {
+            "file_id": "a" * 32,
+            "upload_token": "upload-token-test-123456789012345",
+        }
+        if module is android:
+            upload_payload["package_name"] = "com.example.app"
+        created, created_headers, created_body = request(
+            "POST", "/sessions",
+            {"Origin": module.DEFAULT_ORIGIN, "Content-Type": "application/json"},
+            json.dumps(upload_payload),
+        )
+        assert created == 201
+        assert created_headers["Access-Control-Allow-Origin"] == module.DEFAULT_ORIGIN
+        session = json.loads(created_body)
+        auth = "Bearer " + session["session_token"]
+        assert session["id"] == "e" * 32
+
+        listed, _, listed_body = request(
+            "GET", f'/sessions/{session["id"]}/applications',
+            {"Origin": module.DEFAULT_ORIGIN, "Authorization": auth},
+        )
+        assert listed == 200
+        assert json.loads(listed_body)["applications"][0]["id"] == "com.example.app"
+
+        launched, _, launched_body = request(
+            "POST", f'/sessions/{session["id"]}/launch',
+            {"Origin": module.DEFAULT_ORIGIN, "Authorization": auth, "Content-Type": "application/json"},
+            json.dumps({"application_id": "com.example.app", "approved": True}),
+        )
+        assert launched == 200 and json.loads(launched_body)["started"] is True
+
+        captured, capture_headers, capture_body = request(
+            "GET", f'/sessions/{session["id"]}/screen',
+            {"Origin": module.DEFAULT_ORIGIN, "Authorization": auth},
+        )
+        assert captured == 200
+        assert capture_headers["Content-Type"] == "image/png"
+        assert capture_body.startswith(b"\\x89PNG")
+
+        entered, _, entered_body = request(
+            "POST", f'/sessions/{session["id"]}/input/button',
+            {"Origin": module.DEFAULT_ORIGIN, "Authorization": auth, "Content-Type": "application/json"},
+            json.dumps({"x": 10, "y": 20, "action": "down"}),
+        )
+        assert entered == 200 and json.loads(entered_body)["accepted"] is True
+
+        stopped, _, stopped_body = request(
+            "DELETE", f'/sessions/{session["id"]}',
+            {"Origin": module.DEFAULT_ORIGIN, "Authorization": auth},
+        )
+        assert stopped == 200 and json.loads(stopped_body)["cleaned"] is True
     finally:
         server.shutdown()
         server.server_close()
