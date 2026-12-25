@@ -11,6 +11,7 @@ const url = options.url || "http://127.0.0.1:8000/ios-runtime/";
 const port = Number(options.cdp || 9333);
 const timeoutMs = Math.max(30, Math.min(600, Number(options.timeout || 300))) * 1000;
 const screenshotPath = options.shot || null;
+const sampleScreenshotPath = options["sample-shot"] || null;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function findTarget() {
@@ -240,6 +241,59 @@ try {
       }
       console.log("SILIKE HOME BOOT PASSED", JSON.stringify(state));
       process.exitCode = 0;
+
+      if (options["launch-sample"] === "true") {
+        const sampleDeadline = Date.now() + 180000;
+        let sampleApps = [];
+        while (Date.now() < sampleDeadline) {
+          await delay(1000);
+          const rawApps = await evaluate(`JSON.stringify([...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
+            bundle: node.getAttribute("data-bundle"),
+            name: node.querySelector(".app-name")?.textContent || ""
+          })))`);
+          sampleApps = rawApps ? JSON.parse(rawApps) : [];
+          if (sampleApps.length) break;
+        }
+        if (!sampleApps.length) throw new Error("SiLike Home booted but no bundled sample IPA was installed.");
+
+        const sample = sampleApps[0];
+        const clicked = await evaluate(`(() => {
+          const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
+            node => node.getAttribute("data-bundle") === ${JSON.stringify(sample.bundle)}
+          );
+          if (!app) return false;
+          app.click();
+          return true;
+        })()`);
+        if (!clicked) throw new Error("Could not activate the first bundled SiLike sample app.");
+
+        const launchDeadline = Date.now() + 90000;
+        let launchState = null;
+        while (Date.now() < launchDeadline) {
+          await delay(1000);
+          const rawLaunch = await evaluate(`JSON.stringify((() => {
+            const el = id => document.getElementById(id);
+            return {
+              leaveVisible: !!el("leave") && !el("leave").hidden,
+              cardVisible: !!el("card") && !el("card").hidden,
+              screenVisible: !!el("screen") && !el("screen").hidden,
+              gpuVisible: !!el("gpu-screen") && !el("gpu-screen").hidden,
+              frame: el("screen")?.dataset.frame || el("gpu-screen")?.dataset.frame || "",
+              status: el("status")?.textContent || ""
+            };
+          })())`);
+          launchState = rawLaunch ? JSON.parse(rawLaunch) : null;
+          if (launchState?.leaveVisible && (launchState.cardVisible || launchState.screenVisible || launchState.gpuVisible)) break;
+        }
+        if (!launchState?.leaveVisible || !(launchState.cardVisible || launchState.screenVisible || launchState.gpuVisible)) {
+          throw new Error("SiLike Home opened, but the bundled sample IPA did not reach its app screen: " + JSON.stringify(launchState));
+        }
+        if (sampleScreenshotPath) {
+          const sampleShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
+          writeFileSync(sampleScreenshotPath, Buffer.from(sampleShot.data, "base64"));
+        }
+        console.log("SILIKE SAMPLE IPA LAUNCH PASSED", JSON.stringify({sample, launchState}));
+      }
       break;
     }
   }
