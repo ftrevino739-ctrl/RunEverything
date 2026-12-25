@@ -142,6 +142,62 @@ def parse_manifest(data: bytes) -> dict[str,Any]:
         "Internet Permission":"Declared" if "android.permission.INTERNET" in permissions else "Not declared",
     }
 
+ELF_MACHINES = {
+    3: "x86",
+    40: "ARM",
+    62: "x86_64",
+    183: "ARM64",
+}
+
+
+def inspect_elf_header(data: bytes) -> dict[str, Any] | None:
+    """Parse bounded ELF metadata and PT_LOAD alignments without executing a library."""
+    if len(data) < 16 or data[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)):
+        return None
+    elf_class, encoding, version = data[4], data[5], data[6]
+    if elf_class not in {1, 2} or encoding not in {1, 2} or version != 1:
+        return None
+    endian = "<" if encoding == 1 else ">"
+    try:
+        if elf_class == 2:
+            if len(data) < 64:
+                return None
+            machine = struct.unpack_from(endian + "H", data, 18)[0]
+            phoff = struct.unpack_from(endian + "Q", data, 32)[0]
+            phentsize, phnum = struct.unpack_from(endian + "HH", data, 54)
+            expected_entry_size, align_offset, align_format = 56, 48, "Q"
+        else:
+            if len(data) < 52:
+                return None
+            machine = struct.unpack_from(endian + "H", data, 18)[0]
+            phoff = struct.unpack_from(endian + "I", data, 28)[0]
+            phentsize, phnum = struct.unpack_from(endian + "HH", data, 42)
+            expected_entry_size, align_offset, align_format = 32, 28, "I"
+    except struct.error:
+        return None
+
+    if phentsize < expected_entry_size or phnum > 4096:
+        return None
+    if phoff + phentsize * phnum > len(data):
+        return None
+
+    alignments = []
+    for index in range(phnum):
+        entry = phoff + index * phentsize
+        try:
+            p_type = struct.unpack_from(endian + "I", data, entry)[0]
+            if p_type == 1:  # PT_LOAD
+                alignments.append(struct.unpack_from(endian + align_format, data, entry + align_offset)[0])
+        except struct.error:
+            return None
+
+    return {
+        "architecture": ELF_MACHINES.get(machine, f"ELF machine {machine}"),
+        "load_alignments": alignments,
+    }
+
+
+
 def inspect_apk(path: Path) -> dict[str,str]:
     """Inspect APK structure and Android binary XML without extraction or execution."""
     try:
@@ -149,6 +205,7 @@ def inspect_apk(path: Path) -> dict[str,str]:
             entries=archive.infolist()
             if not entries or len(entries)>50000: raise HTTPException(422,"APK archive has an invalid number of entries")
             seen=set(); expanded=0; manifests=[]; dex=0; native_abis=set(); native_libraries=0
+            native_elf_arches=set(); alignment_issues=[]; unreadable_native=[]
             for item in entries:
                 name=item.filename; pure=PurePosixPath(name); parts=name.rstrip("/").split("/")
                 if not name or "\0" in name or "\\" in name or name.startswith("/") or pure.is_absolute() or any(x in {"",".",".."} for x in parts) or any(":" in x for x in parts):
@@ -168,7 +225,23 @@ def inspect_apk(path: Path) -> dict[str,str]:
                 if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex",name): dex+=1
                 native_match=re.fullmatch(r"lib/([^/]+)/[^/]+\.so",name)
                 if native_match:
-                    native_abis.add(native_match.group(1)); native_libraries+=1
+                    native_abis.add(native_match.group(1))
+                    native_libraries+=1
+                    try:
+                        with archive.open(item) as library:
+                            elf = inspect_elf_header(library.read(1024 * 1024))
+                    except (OSError, zipfile.BadZipFile):
+                        elf = None
+                    if elf is None:
+                        unreadable_native.append(name)
+                    else:
+                        native_elf_arches.add(elf["architecture"])
+                        load_alignments = elf["load_alignments"]
+                        if not load_alignments:
+                            unreadable_native.append(name)
+                        elif any(value < 16384 or (value & (value - 1)) != 0 for value in load_alignments):
+                            minimum = min(load_alignments)
+                            alignment_issues.append(f"{name} (minimum PT_LOAD p_align={minimum:#x})")
             if len(manifests)!=1: raise HTTPException(422,"APK must contain exactly one AndroidManifest.xml")
             manifest=manifests[0]
             if not 0<manifest.file_size<=4*1024*1024: raise HTTPException(422,"APK AndroidManifest.xml has an invalid size")
@@ -180,6 +253,16 @@ def inspect_apk(path: Path) -> dict[str,str]:
                 "DEX Files":str(dex),
                 "Native ABIs":", ".join(sorted(native_abis)) if native_abis else "None",
                 "Native Libraries":str(native_libraries),
+                "Native ELF Architectures":", ".join(sorted(native_elf_arches)) if native_elf_arches else "Unknown",
+                "16 KB ELF Alignment":(
+                    "No native libraries"
+                    if native_libraries == 0
+                    else "Not 16 KB compatible: " + "; ".join(alignment_issues)
+                    if alignment_issues
+                    else "Unverified: " + "; ".join(unreadable_native)
+                    if unreadable_native
+                    else "All PT_LOAD segments are 16 KB aligned"
+                ),
                 "Runtime":"Local Android Emulator host agent",
                 "Execution":"Install and launch through the local AVD when the host agent is ready",
             })
