@@ -301,3 +301,31 @@ test("client routes DMG uploads to the DMG inspection endpoint", async () => {
   assert.equal(calls[0].options.method, "POST");
   assert.equal(client.sessionId, null);
 });
+
+
+
+test("iOS browser preflight requires isolation, workers, WebAssembly, gzip streams and OPFS", () => {
+  const ready = {
+    crossOriginIsolated: true,
+    SharedArrayBuffer: function SharedArrayBuffer() {},
+    Worker: function Worker() {},
+    WebAssembly: { instantiate() {} },
+    DecompressionStream: function DecompressionStream() {},
+    navigator: { storage: { getDirectory() {} } },
+  };
+  assert.deepEqual(global.RunEverythingIOSBrowserReadiness(ready), {
+    available: true,
+    missing: [],
+  });
+
+  const unsupported = global.RunEverythingIOSBrowserReadiness({
+    crossOriginIsolated: false,
+    navigator: { storage: {} },
+  });
+  assert.equal(unsupported.available, false);
+  assert.match(unsupported.missing.join(" "), /SharedArrayBuffer/);
+  assert.match(unsupported.missing.join(" "), /Web Workers/);
+  assert.match(unsupported.missing.join(" "), /WebAssembly/);
+  assert.match(unsupported.missing.join(" "), /gzip/);
+  assert.match(unsupported.missing.join(" "), /OPFS/);
+});
