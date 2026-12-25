@@ -19,7 +19,7 @@
         throw new RunEverythingApiError("Configura RUNEVERYTHING_API_URL para conectar el servidor.");
       }
       this.fetch = options.fetch ?? root.fetch.bind(root);
-      this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "http://127.0.0.1:8011").replace(/\\/+$/, "");
+      this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "http://127.0.0.1:8011").replace(/\/+$/, "");
       this.uploadToken = null;
       this.sessionId = null;
       this.sessionToken = null;
@@ -122,7 +122,7 @@
 
     async sessionRequest(path, options = {}, authorized = true) {
       if (this.sessionBackend !== "android") {
-        return this.request(path, options, authorized);
+        return this.request(`/api${path}`, options, authorized);
       }
       const headers = new Headers(options.headers || {});
       if (authorized) {
