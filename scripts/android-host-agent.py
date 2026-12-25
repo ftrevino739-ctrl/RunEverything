@@ -196,10 +196,6 @@ class AndroidRuntime:
                 self._adb("shell", "svc", "wifi", "disable")
                 self._adb("shell", "svc", "data", "disable")
                 self._adb("shell", "settings", "put", "global", "airplane_mode_on", "1")
-                self._adb(
-                    "shell", "am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE",
-                    "--ez", "state", "true",
-                )
                 self._adb("install", "-r", "-t", str(apk_path), timeout=180)
                 resolved = self._adb(
                     "shell", "cmd", "package", "resolve-activity", "--brief",
