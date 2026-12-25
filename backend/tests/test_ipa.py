@@ -145,7 +145,9 @@ def test_ipa_upload_stores_archive_and_returns_one_time_capability(tmp_path, mon
     data = response.json()
     assert data["format"] == "ipa"
     assert data["execution"]["available"] is False
-    assert "not integrated" in data["execution"]["reason"]
+    assert data["execution"]["mode"] == "local-browser-runtime"
+    assert data["execution"]["requires_local_assets"] is True
+    assert "browser isolation checks" in data["execution"]["reason"]
     assert data["metadata"]["Bundle Identifier"] == "com.example.upload"
     assert len(data["sha256"]) == 64
     assert main.token_matches(tmp_path / f'{data["id"]}.upload-token', data["upload_token"])
