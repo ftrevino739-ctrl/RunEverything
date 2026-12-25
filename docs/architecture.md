@@ -10,9 +10,9 @@ A user uploads an application package, selects **Run**, and interacts with the a
 |---|---|---|
 | DEB | Linux container + virtual display | First target. Package metadata and upload are implemented first. |
 | EXE | Windows VM or compatible isolated runtime | Compatibility varies by application. |
-| APK | Android Emulator (QEMU) on the local host | Safe upload/manifest inspection, official API 37 image bootstrap and one-AVD local smoke tools are implemented. Browser agent, session lifecycle, display/input and egress remain. Use WHPX on Windows and KVM on Linux. |
-| IPA | Browser-hosted SiLike WASM runtime on the local host | Local asset download, isolated web host and one-time IPA bridge are implemented; WASM boot, install/launch, input and guest networking remain. iDroid is a separate ARM64-only alternative, not the current x86-64 desktop path. |
-| DMG | Darling on local Fedora/Linux for limited compatibility; native macOS helper on a Mac | UDIF inspection and a local read-only Darling mount/launch helper exist. Darling GUI support is experimental and not a sandbox. Browser session integration and Mac-native path remain. |
+| APK | Android Emulator (QEMU) on the local host | Upload capability handoff, loopback agent, one-AVD install/launch, PNG display and constrained input are wired into Execute. Hardware acceptance test and host egress firewall/broker remain. Use WHPX on Windows and KVM on Linux. |
+| IPA | SiLike WASM runtime served by the local API | Local asset installer, isolated COOP/COEP origin, one-time IPA handoff and structural/integrity readiness checks are implemented. Real WASM boot, IPA install/launch, graphics/input and guest network remain unverified. iDroid is a separate ARM64-only alternative, not the current x86-64 desktop path. |
+| DMG | Darling on local Fedora/Linux for limited compatibility | Loopback agent, one-time handoff, read-only DMG mount, `.app` catalog, Xvfb desktop, PNG display and constrained input are wired into Execute. App launch requires explicit confirmation. Darling is not a sandbox; real-Fedora/real-DMG acceptance test remains. Native macOS path is separate. |
 
 The optional iDroid research path is not part of the current x86-64 execution graph. Its Docker/web viewer targets ARM64 Linux or Apple Silicon and downloads Apple's firmware on demand. It may be revisited for an ARM64 host, including the project's experimental macOS profile, without replacing the SiLike/Android Emulator/Darling adapters used by the current Windows/Fedora PC.
 
