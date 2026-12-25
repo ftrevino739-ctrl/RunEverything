@@ -236,6 +236,8 @@
       $("#session-title").textContent = selectedFile.name;
       $("#session-state").textContent = "Darling · imagen montada en solo lectura";
       await loadApplications();
+      await refreshScreen();
+      scheduleScreenRefresh();
       if (appSelect.disabled) {
         setStatus("DMG montado en solo lectura, pero no contiene un bundle .app compatible. Los instaladores .pkg no se ejecutan automáticamente.", "info");
       } else {
