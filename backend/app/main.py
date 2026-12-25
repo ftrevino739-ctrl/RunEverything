@@ -399,7 +399,7 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
     magic = data[:4]
     if magic == bytes((0xCF, 0xFA, 0xED, 0xFE)):
         endian = "<"
-    if magic == bytes((0xCF, 0xFA, 0xED, 0xFE)):
+    elif magic == bytes((0xFE, 0xED, 0xFA, 0xCF)):
         endian = ">"
     else:
         return result
