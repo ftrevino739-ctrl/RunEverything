@@ -389,6 +389,12 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         )
         assert denied_origin == 403
 
+        denied_host, _, _ = request(
+            "GET", "/health",
+            {"Origin": module.DEFAULT_ORIGIN, "Host": "attacker.example"},
+        )
+        assert denied_host == 403
+
         allowed, allowed_headers, body = request(
             "GET", "/health", {"Origin": module.DEFAULT_ORIGIN}
         )
