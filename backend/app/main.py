@@ -222,7 +222,8 @@ async def ios_runtime_health() -> dict[str, Any]:
         and root_url.endswith(root_suffix)
         and len(root_name) == 64
         and all(character in "0123456789abcdef" for character in root_name)
-        and root_id == root_name
+        and isinstance(root_id, str) and len(root_id) == 64
+        and all(character in "0123456789abcdef" for character in root_id)
         and type(root_bytes) is int and 0 < root_bytes <= MAX_SILIKE_ROOT_BYTES
     )
     root_ok = False
