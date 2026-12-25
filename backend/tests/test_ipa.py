@@ -298,6 +298,8 @@ def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monke
     assert bridge.status_code == 200
     assert "api/files/" in bridge.text
     assert "history.replaceState" in bridge.text
+    assert "crossOriginIsolated" in bridge.text
+    assert "SharedArrayBuffer" in bridge.text
 
 
 def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
