@@ -213,3 +213,56 @@ def test_inspect_apk_reports_native_abis_libraries_and_internet_permission(tmp_p
     assert metadata["Native Libraries"] == "3"
     assert metadata["Internet Permission"] == "Declared"
     assert metadata["Requested Permissions"] == "1"
+
+
+def make_elf64(machine=183, alignments=(16384,)):
+    data = bytearray(64 + 56 * len(alignments))
+    data[:7] = bytes((0x7F, 0x45, 0x4C, 0x46, 2, 1, 1))
+    struct.pack_into("<H", data, 16, 3)  # ET_DYN
+    struct.pack_into("<H", data, 18, machine)
+    struct.pack_into("<Q", data, 32, 64)
+    struct.pack_into("<HH", data, 54, 56, len(alignments))
+    for index, alignment in enumerate(alignments):
+        struct.pack_into(
+            "<IIQQQQQQ",
+            data,
+            64 + index * 56,
+            1, 5, index * max(alignment, 1), 0, 0, 0, 0, alignment,
+        )
+    return bytes(data)
+
+
+def test_inspect_apk_detects_arm64_native_library_16kb_alignment_issues(tmp_path):
+    path = tmp_path / "native-page-alignment.apk"
+    make_apk(
+        path,
+        make_manifest(permissions=("android.permission.INTERNET",)),
+        [
+            ("lib/arm64-v8a/libengine.so", make_elf64(alignments=(16384, 16384))),
+            ("lib/arm64-v8a/libzstd-jni.so", make_elf64(alignments=(4096, 4096))),
+        ],
+    )
+
+    metadata = inspect_apk(path)
+
+    assert metadata["Native ELF Architectures"] == "ARM64"
+    assert metadata["Native ABIs"] == "arm64-v8a"
+    assert metadata["Native Libraries"] == "2"
+    assert metadata["16 KB ELF Alignment"] == (
+        "Not 16 KB compatible: lib/arm64-v8a/libzstd-jni.so "
+        "(minimum PT_LOAD p_align=0x1000)"
+    )
+
+
+def test_inspect_apk_confirms_all_native_elf_segments_are_16kb_aligned(tmp_path):
+    path = tmp_path / "native-16kb.apk"
+    make_apk(
+        path,
+        make_manifest(),
+        [("lib/arm64-v8a/libengine.so", make_elf64(alignments=(16384, 16384, 16384)))],
+    )
+
+    metadata = inspect_apk(path)
+
+    assert metadata["Native ELF Architectures"] == "ARM64"
+    assert metadata["16 KB ELF Alignment"] == "All PT_LOAD segments are 16 KB aligned"
