@@ -288,3 +288,63 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
 
     runtime.stop(session["id"], "Bearer " + runtime.session["token"])
     assert runtime.session is None
+
+
+
+def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(tmp_path, monkeypatch):
+    runtime = darling.DarlingRuntime.__new__(darling.DarlingRuntime)
+    runtime.api_url = "http://127.0.0.1:8000"
+    runtime.display = ":88"
+    runtime.darling = "/usr/bin/darling"
+    runtime.xvfb = "/usr/bin/Xvfb"
+    runtime.xdotool = "/usr/bin/xdotool"
+    runtime.xwd = "/usr/bin/xwd"
+    runtime.convert = "/usr/bin/convert"
+    runtime.lock = threading.RLock()
+    runtime.session = None
+
+    commands = []
+    def fake_checked_run(args, **kwargs):
+        commands.append((tuple(str(part) for part in args), kwargs))
+        if "hdiutil" in args and "attach" in args:
+            return darling.plistlib.dumps({
+                "system-entities": [{"mount-point": "/Volumes/Demo"}],
+            })
+        if "find" in args:
+            return "/Volumes/Demo/Demo.app\n"
+        return ""
+
+    class FakeXvfb:
+        def __init__(self):
+            self.terminated = False
+        def poll(self):
+            return None
+        def terminate(self):
+            self.terminated = True
+        def wait(self, timeout=None):
+            return 0
+        def kill(self):
+            self.terminated = True
+
+    xvfb = FakeXvfb()
+    monkeypatch.setattr(darling, "checked_run", fake_checked_run)
+    monkeypatch.setattr(darling.subprocess, "Popen", lambda *args, **kwargs: xvfb)
+    monkeypatch.setattr(darling.time, "sleep", lambda _seconds: None)
+    def fake_download(_file_id, _token, destination):
+        destination.write_bytes(b"validated-dmg")
+    monkeypatch.setattr(runtime, "_download_dmg", fake_download)
+
+    session = runtime.create_session("c" * 32, "dmg-capability-token-123456789012")
+    assert session["runtime"] == "Darling"
+    assert session["mount"] == "read-only"
+    assert session["applications"] == [{"id": "/Volumes/Demo/Demo.app", "name": "Demo"}]
+    assert session["session_token"]
+    attach = next(command for command, _kwargs in commands if "attach" in command)
+    assert "-readonly" in attach and "-nobrowse" in attach
+    assert runtime.session["mount"] == "/Volumes/Demo"
+
+    result = runtime.stop(session["id"], "Bearer " + runtime.session["token"])
+    assert result == {"stopped": True, "detached": True, "cleaned": True}
+    assert runtime.session is None
+    assert xvfb.terminated
+    assert any("detach" in command for command, _kwargs in commands)
