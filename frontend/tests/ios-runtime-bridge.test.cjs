@@ -8,6 +8,14 @@ const BRIDGE_SOURCE = require("node:fs").readFileSync(
   "utf8",
 );
 
+async function waitForStatus(state, expected) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (state.status.includes(expected)) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail("Timed out waiting for bridge status: " + state.status);
+}
+
 function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
@@ -60,7 +68,7 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
 
 test("IPA bridge removes the one-time token from history before transferring the IPA", async () => {
   const state = createBrowser();
-  await new Promise(resolve => setImmediate(resolve));
+  await waitForStatus(state, "transferred");
 
   assert.equal(state.historyCalls.length, 1);
   assert.deepEqual(state.historyCalls[0].slice(2), ["/ios-runtime/"]);
@@ -80,7 +88,7 @@ test("IPA bridge removes the one-time token from history before transferring the
 
 test("IPA bridge refuses to transfer when cross-origin isolation is unavailable", async () => {
   const state = createBrowser({ isolated: false });
-  await new Promise(resolve => setImmediate(resolve));
+  await waitForStatus(state, "SharedArrayBuffer");
 
   assert.equal(state.fetchCalls.length, 0);
   assert.equal(state.files.length, 0);
@@ -91,7 +99,7 @@ test("IPA bridge rejects expired one-time capabilities without populating the in
   const state = createBrowser({
     fetchImpl: async () => new Response(JSON.stringify({ detail: "expired" }), { status: 401 }),
   });
-  await new Promise(resolve => setImmediate(resolve));
+  await waitForStatus(state, "expired");
 
   assert.equal(state.fetchCalls.length, 1);
   assert.equal(state.files.length, 0);
@@ -100,7 +108,7 @@ test("IPA bridge rejects expired one-time capabilities without populating the in
 
 test("IPA bridge rejects malformed capability fragments before making a request", async () => {
   const state = createBrowser({ hash: "#ipa=invalid&token=short" });
-  await new Promise(resolve => setImmediate(resolve));
+  await waitForStatus(state, "invalid or expired");
 
   assert.equal(state.fetchCalls.length, 0);
   assert.equal(state.files.length, 0);
