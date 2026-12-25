@@ -86,12 +86,12 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/api/ios/runtime/health
           "$CHROME" --headless=new --no-sandbox --disable-dev-shm-usage \
-            --enable-unsafe-webgpu --enable-unsafe-swiftshader --use-angle=swiftshader \
-            --enable-features=Vulkan --remote-debugging-port=9333 \
+            --enable-unsafe-webgpu --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader \
+            --use-vulkan=swiftshader --remote-debugging-port=9333 \
             --user-data-dir="$RUNNER_TEMP/silike-chrome" --window-size=1280,900 about:blank \
             >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
           BROWSER_PID=$!
-          node scripts/test-silike-browser.mjs --url http://127.0.0.1:8000/ios-runtime/ \
+          node scripts/test-silike-browser.mjs --url http://127.0.0.1:8000/ios-runtime/?gputrace=1 \
             --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-shot "$RUNNER_TEMP/silike-sample-app.png"
       - name: Upload SiLike browser boot evidence
         if: always()
