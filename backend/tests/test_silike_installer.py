@@ -32,6 +32,7 @@ def make_assets(root: Path) -> Path:
         (runtime_dir / name).write_bytes(data)
 
     root_id = "a" * 64
+    manifest_id = "c" * 64
     root_dir = root / "root-image"
     root_dir.mkdir()
     parts = []
@@ -48,13 +49,13 @@ def make_assets(root: Path) -> Path:
             "encodedBytes": len(encoded),
         })
         offset += len(decoded)
-    (root_dir / f"{root_id}.parts.json").write_text(
+    (root_dir / f"{manifest_id}.parts.json").write_text(
         json.dumps({"id": root_id, "bytes": offset, "parts": parts}),
         encoding="utf-8",
     )
     (root / "prepared.json").write_text(json.dumps({
         "runtime": {"id": runtime_id, "base": f"./runtime/{runtime_id}/"},
-        "root": {"id": root_id, "bytes": offset, "url": f"./root-image/{root_id}.parts.json"},
+        "root": {"id": root_id, "bytes": offset, "url": f"./root-image/{manifest_id}.parts.json"},
     }), encoding="utf-8")
     return root
 
