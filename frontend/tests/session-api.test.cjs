@@ -98,6 +98,77 @@ test("client uploads, creates a session, controls desktop and revokes access", a
   }
 });
 
+
+test("client starts an Android host session with the one-time APK token and routes desktop calls locally", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "http://127.0.0.1:8000",
+    androidAgentUrl: "http://127.0.0.1:8011",
+    fetch: async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url.endsWith("/api/files/apk")) {
+        return Response.json({
+          id: "d".repeat(32),
+          upload_token: "android-upload-token-12345678901234567890",
+          format: "apk",
+          metadata: { Package: "com.example.android" },
+        });
+      }
+      if (url.endsWith("/health")) return Response.json({ available: true });
+      if (url.endsWith("/sessions")) {
+        return Response.json({
+          id: "e".repeat(32),
+          session_token: "android-session-token-12345678901234567890",
+        }, { status: 201 });
+      }
+      if (url.endsWith("/applications")) return Response.json({ applications: [{ id: "com.example.android" }] });
+      if (url.endsWith("/launch")) return Response.json({ started: true });
+      if (url.endsWith("/screen")) return new Response(new Blob(["png"], { type: "image/png" }));
+      if (url.endsWith("/input/button")) return Response.json({ accepted: true });
+      if (options.method === "DELETE") return Response.json({ stopped: true });
+      throw new Error("Unexpected request: " + url);
+    },
+  });
+  const apk = new File(["apk archive"], "sample.apk", { type: "application/vnd.android.package-archive" });
+  const upload = await client.upload(apk, "apk");
+  assert.equal((await client.androidRuntimeHealth()).available, true);
+  const session = await client.createAndroidSession(upload.id, upload.metadata.Package);
+  assert.equal(session.id, "e".repeat(32));
+  assert.equal(client.uploadToken, null);
+  assert.equal(client.sessionBackend, "android");
+  assert.deepEqual((await client.applications()).applications, [{ id: "com.example.android" }]);
+  await client.launch("com.example.android");
+  assert.equal((await client.screen()).type, "image/png");
+  assert.deepEqual(await client.input("button", { x: 5, y: 6, action: "down" }), { accepted: true });
+  assert.deepEqual(await client.stop(), { stopped: true });
+  assert.equal(client.sessionId, null);
+  assert.ok(calls.some(call => call.url === "http://127.0.0.1:8011/sessions"));
+  assert.ok(calls.every(call => !call.url.includes("android-session-token")));
+  const sessionCalls = calls.filter(call => call.url.includes("/sessions/"));
+  assert.ok(sessionCalls.every(call => call.options.headers.get("Authorization") === "Bearer android-session-token-12345678901234567890"));
+});
+
+
+test("API-backed sessions retain the /api prefix after adding the Android agent", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url.endsWith("/api/files/deb")) {
+        return Response.json({ id: "a".repeat(32), upload_token: "deb-upload-token-12345678901234567890" });
+      }
+      return Response.json({ id: "b".repeat(32), session_token: "deb-session-token-12345678901234567890" });
+    },
+  });
+  const deb = new File(["deb"], "sample.deb", { type: "application/vnd.debian.binary-package" });
+  const uploaded = await client.upload(deb, "deb");
+  await client.createSession(uploaded.id, "deb");
+  await client.applications();
+  assert.ok(calls.some(call => call.url === `https://api.example.test/api/sessions/${"b".repeat(32)}/applications`));
+});
+
+
 test("client rejects unauthenticated desktop actions and unsupported input kinds", async () => {
   const client = new Client({
     baseUrl: "https://api.example.test",
