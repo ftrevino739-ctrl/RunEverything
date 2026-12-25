@@ -129,3 +129,19 @@ def test_exe_session_removes_container_when_wine_prefix_fails(monkeypatch):
     assert response.status_code == 422
     assert "wine error" in response.json()["detail"]
     assert container.removed is True
+
+
+
+def test_virtual_desktop_x_server_is_local_only_and_accepts_container_user_clients():
+    calls = []
+    container = SimpleNamespace(
+        exec_run=lambda command, **kwargs: calls.append((command, kwargs)) or SimpleNamespace(exit_code=0)
+    )
+    main.start_virtual_desktop(container)
+
+    assert len(calls) == 1
+    script = calls[0][0][-1]
+    assert "Xvfb :99" in script
+    assert "-nolisten tcp" in script
+    assert "-ac" in script
+    assert "runuser -u appuser" in script
