@@ -348,3 +348,63 @@ def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(t
     assert runtime.session is None
     assert xvfb.terminated
     assert any("detach" in command for command, _kwargs in commands)
+
+
+
+@pytest.mark.parametrize("module", [android, darling], ids=["android", "darling"])
+def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_network_preflight(module):
+    import http.client
+
+    class Runtime:
+        def health(self):
+            return {"available": True, "runtime": "test"}
+
+    server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
+    server.runtime = Runtime()
+    server.allowed_origin = module.DEFAULT_ORIGIN
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+
+    def request(method, path, headers=None):
+        connection = http.client.HTTPConnection(host, port, timeout=5)
+        try:
+            connection.request(method, path, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    try:
+        denied, denied_headers, _ = request("GET", "/health")
+        assert denied == 403
+        assert "Access-Control-Allow-Origin" not in denied_headers
+
+        denied_origin, _, _ = request(
+            "GET", "/health", {"Origin": "https://untrusted.example"}
+        )
+        assert denied_origin == 403
+
+        allowed, allowed_headers, body = request(
+            "GET", "/health", {"Origin": module.DEFAULT_ORIGIN}
+        )
+        assert allowed == 200
+        assert allowed_headers["Access-Control-Allow-Origin"] == module.DEFAULT_ORIGIN
+        assert b'"available":true' in body
+
+        preflight, preflight_headers, _ = request(
+            "OPTIONS",
+            "/sessions",
+            {
+                "Origin": module.DEFAULT_ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Private-Network": "true",
+            },
+        )
+        assert preflight == 204
+        assert preflight_headers["Access-Control-Allow-Private-Network"] == "true"
+        assert "POST" in preflight_headers["Access-Control-Allow-Methods"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
