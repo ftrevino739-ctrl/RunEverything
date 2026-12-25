@@ -156,19 +156,27 @@ def silike_asset_response(asset_path: str, *, document: bool = False) -> FileRes
 
 @app.get("/api/ios/runtime/health")
 async def ios_runtime_health() -> dict[str, Any]:
-    required = ("index.html", "silike.js", "silike.css", "prepared.json")
-    missing = [name for name in required if not (SILIKE_ASSETS_DIR / name).is_file()]
+    """Report readiness only when the pinned SiLike runtime payload is structurally usable."""
+    missing: list[str] = []
     prepared: dict[str, Any] = {}
+    for name in ("index.html", "silike.js", "silike.css", "prepared.json"):
+        try:
+            resolve_silike_asset(name)
+        except HTTPException:
+            missing.append(name)
+
     try:
-        prepared = json.loads((SILIKE_ASSETS_DIR / "prepared.json").read_text(encoding="utf-8"))
+        prepared = json.loads(resolve_silike_asset("prepared.json").read_text(encoding="utf-8"))
         if not isinstance(prepared, dict):
             raise ValueError("prepared.json must be an object")
-    except (OSError, UnicodeError, ValueError, TypeError):
+    except (HTTPException, OSError, UnicodeError, ValueError, TypeError):
         missing.append("prepared.json (valid runtime manifest)")
+        prepared = {}
 
-    runtime = prepared.get("runtime", {}) if prepared else {}
+    runtime = prepared.get("runtime", {}) if isinstance(prepared, dict) else {}
     runtime_id = runtime.get("id") if isinstance(runtime, dict) else None
     runtime_base = runtime.get("base") if isinstance(runtime, dict) else None
+    runtime_ok = False
     if not isinstance(runtime_id, str) or not re.fullmatch(r"[a-f0-9]{64}", runtime_id):
         missing.append("runtime id in prepared.json")
     elif runtime_base != f"./runtime/{runtime_id}/":
@@ -179,12 +187,25 @@ async def ios_runtime_health() -> dict[str, Any]:
             "silike-shaders.js", "silike-shaders.wasm",
             "neo_wgsl.wasm", "bundle_fetch.js", "image_fetch.js",
         )
+        runtime_ok = True
         for name in runtime_files:
-            if not (SILIKE_ASSETS_DIR / "runtime" / runtime_id / name).is_file():
-                missing.append(f"runtime/{runtime_id}/{name}")
-
-    root = prepared.get("root", {}) if prepared else {}
+            asset = f"runtime/{runtime_id}/{name}"
+            try:
+                path = resolve_silike_asset(asset)
+                if path.stat().st_size <= 0:
+                    raise ValueError("empty")
+                if name.endswith(".wasm"):
+                    with path.open("rb") as stream:
+                        if stream.read(4) != b"\\x00asm":
+                            raise ValueError("invalid WebAssembly header")
+            except (HTTPException, OSError, ValueError):
+                runtime_ok = False
+                missing.append(f"{asset} (missing, empty or invalid)")
+    
+    root = prepared.get("root", {}) if isinstance(prepared, dict) else {}
     root_url = root.get("url") if isinstance(root, dict) else None
+    root_id = root.get("id") if isinstance(root, dict) else None
+    root_bytes = root.get("bytes") if isinstance(root, dict) else None
     root_prefix = "./root-image/"
     root_suffix = ".parts.json"
     root_name = root_url[len(root_prefix):-len(root_suffix)] if isinstance(root_url, str) else ""
@@ -194,33 +215,73 @@ async def ios_runtime_health() -> dict[str, Any]:
         and root_url.endswith(root_suffix)
         and len(root_name) == 64
         and all(character in "0123456789abcdef" for character in root_name)
+        and root_id == root_name
+        and type(root_bytes) is int and root_bytes > 0
     )
+    root_ok = False
     if not valid_root_url:
         missing.append("root image manifest reference in prepared.json")
     else:
-        manifest_path = SILIKE_ASSETS_DIR / root_url[2:]
         try:
+            manifest_path = resolve_silike_asset(root_url[2:])
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             parts = manifest.get("parts", []) if isinstance(manifest, dict) else []
-            if not isinstance(parts, list) or not parts or len(parts) > 128:
-                raise ValueError("invalid root image parts list")
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("id") != root_id
+                or type(manifest.get("bytes")) is not int
+                or manifest.get("bytes") != root_bytes
+                or not isinstance(parts, list) or not parts or len(parts) > 128
+            ):
+                raise ValueError("invalid root image parts manifest")
+            expected_offset = 0
+            root_ok = True
             for part in parts:
                 encoded_hash = part.get("encodedSha256") if isinstance(part, dict) else None
-                if not isinstance(encoded_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", encoded_hash):
-                    missing.append("root image part manifest entry")
+                offset = part.get("offset") if isinstance(part, dict) else None
+                decoded_bytes = part.get("bytes") if isinstance(part, dict) else None
+                encoded_bytes = part.get("encodedBytes") if isinstance(part, dict) else None
+                if (
+                    not isinstance(encoded_hash, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", encoded_hash)
+                    or type(offset) is not int or offset != expected_offset
+                    or type(decoded_bytes) is not int or decoded_bytes <= 0
+                    or type(encoded_bytes) is not int or encoded_bytes <= 0
+                ):
+                    root_ok = False
+                    missing.append("root image part manifest entry (invalid bounds or hash)")
                     continue
-                part_name = f"{encoded_hash}.part.gz"
-                if not (SILIKE_ASSETS_DIR / "root-image" / part_name).is_file():
-                    missing.append(f"root-image/{part_name}")
-        except (OSError, UnicodeError, ValueError, TypeError):
+                part_name = f"root-image/{encoded_hash}.part.gz"
+                try:
+                    part_path = resolve_silike_asset(part_name)
+                    if part_path.stat().st_size != encoded_bytes:
+                        raise ValueError("encoded part size mismatch")
+                    with part_path.open("rb") as stream:
+                        if stream.read(2) != b"\\x1f\\x8b":
+                            raise ValueError("part is not gzip data")
+                except (HTTPException, OSError, ValueError):
+                    root_ok = False
+                    missing.append(f"{part_name} (missing, wrong size or invalid gzip)")
+                expected_offset += decoded_bytes
+            if expected_offset != root_bytes:
+                root_ok = False
+                missing.append("root image part sizes do not match the declared image size")
+        except (HTTPException, OSError, UnicodeError, ValueError, TypeError):
+            root_ok = False
             missing.append("root image parts manifest or payload")
 
-    available = not missing
+    available = not missing and runtime_ok and root_ok
     return {
         "runtime": "silike",
         "available": available,
-        "status": "ready" if available else "assets-missing",
+        "status": "ready" if available else "assets-invalid-or-missing",
         "missing": missing,
+        "checks": {
+            "runtime_files": runtime_ok,
+            "root_image_parts": root_ok,
+            "cross_origin_isolation_headers": True,
+            "guest_networking": "not-implemented",
+        },
         "launch_url": "/ios-runtime/" if available else None,
     }
 
