@@ -391,7 +391,7 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
             return {"started": True}
 
         def screen(self, session_id, authorization):
-            return b"\\x89PNG\\r\\n\\x1a\\nsmoke"
+            return b"\x89PNG\r\n\x1a\nsmoke"
 
         def input(self, session_id, authorization, kind, payload):
             return {"accepted": kind == "button" and payload.get("action") == "down"}
@@ -488,7 +488,7 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         )
         assert captured == 200
         assert capture_headers["Content-Type"] == "image/png"
-        assert capture_body.startswith(b"\\x89PNG")
+        assert capture_body.startswith(b"\x89PNG")
 
         entered, _, entered_body = request(
             "POST", f'/sessions/{session["id"]}/input/button',
