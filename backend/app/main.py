@@ -156,6 +156,10 @@ def silike_asset_response(asset_path: str, *, document: bool = False) -> FileRes
             "Cross-Origin-Opener-Policy": "same-origin",
             "Cross-Origin-Embedder-Policy": "require-corp",
         })
+    elif path.suffix.lower() in {".js", ".mjs"}:
+        # Dedicated Worker scripts must opt into the same cross-origin
+        # isolation policy as the document when COEP=require-corp is active.
+        headers["Cross-Origin-Embedder-Policy"] = "require-corp"
     return FileResponse(path, headers=headers)
 
 
