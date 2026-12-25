@@ -16,7 +16,7 @@ These scripts run natively on Windows or Fedora; the Android Emulator is not pla
 3. The agent fetches the APK from `/api/files/{id}/apk`; the API consumes the capability and deletes the staged file after streaming.
 4. The agent starts one AVD, waits for Android boot, disables Wi-Fi/mobile data and airplane-mode toggles guest networking off for the session, installs the APK and resolves its launcher activity.
 5. Execute lists the installed package, launches the activity, polls PNG screenshots and forwards pointer/keyboard input as Android input events.
-6. Stop kills the emulator and removes the temporary APK and log files.
+6. Stop kills the emulator and removes the temporary APK and log files. A watchdog also stops sessions after 15 minutes without input or one hour maximum age, even if the browser tab disappears.
 
 The host agent binds only to loopback, validates the exact GitHub Pages origin, supports Private Network Access preflights, accepts one active AVD, and never accepts arbitrary shell commands or filesystem paths from the browser. The API URL is fixed to a loopback origin to prevent SSRF. The agent disables Android Wi-Fi/mobile radios and enables airplane mode, but this is only a guest-side restriction, not a host firewall. Until a per-session DNS/IP egress broker is implemented and tested, do not use untrusted APKs or assume network isolation.
 
