@@ -451,6 +451,14 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         assert preflight_headers["Access-Control-Allow-Private-Network"] == "true"
         assert "POST" in preflight_headers["Access-Control-Allow-Methods"]
 
+        malformed, _, malformed_body = request(
+            "POST", "/sessions",
+            {"Origin": module.DEFAULT_ORIGIN, "Content-Type": "application/json"},
+            "{",
+        )
+        assert malformed == 400
+        assert json.loads(malformed_body)["detail"] == "Malformed JSON request."
+
         upload_payload = {
             "file_id": "a" * 32,
             "upload_token": "upload-token-test-123456789012345",
