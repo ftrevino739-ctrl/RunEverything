@@ -8,6 +8,7 @@
   const fileId = params.get("ipa") || "";
   const uploadToken = params.get("token") || "";
   const requestedName = params.get("name") || "application.ipa";
+  const MAX_IPA_BYTES = 512 * 1024 * 1024;
 
   // Remove the one-time capability from the visible URL and browser history immediately.
   history.replaceState(null, document.title, location.pathname + location.search);
@@ -42,7 +43,49 @@
           : "The local API could not provide the selected IPA.");
       }
 
-      const bytes = await response.blob();
+      const declaredLength = response.headers.get("content-length");
+      const expectedBytes = declaredLength && /^\\d+$/.test(declaredLength) ? Number(declaredLength) : null;
+      if (expectedBytes !== null && expectedBytes > MAX_IPA_BYTES) {
+        throw new Error("The IPA exceeds the 512 MB local transfer limit.");
+      }
+
+      let bytes;
+      if (response.body && typeof response.body.getReader === "function") {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            received += value.byteLength;
+            if (received > MAX_IPA_BYTES) {
+              await reader.cancel();
+              throw new Error("The IPA exceeds the 512 MB local transfer limit.");
+            }
+            chunks.push(value);
+            const progress = expectedBytes
+              ? ` (${Math.min(100, Math.floor(received * 100 / expectedBytes))}%)`
+              : ` (${(received / (1024 * 1024)).toFixed(1)} MB)`;
+            setStatus(`RunEverything: transferring IPA${progress}…`);
+          }
+        } finally {
+          reader.releaseLock?.();
+        }
+        if (expectedBytes !== null && received !== expectedBytes) {
+          throw new Error("The IPA transfer ended before all declared bytes arrived.");
+        }
+        bytes = new Blob(chunks, { type: "application/octet-stream" });
+      } else {
+        bytes = await response.blob();
+        if (bytes.size > MAX_IPA_BYTES) {
+          throw new Error("The IPA exceeds the 512 MB local transfer limit.");
+        }
+        if (expectedBytes !== null && bytes.size !== expectedBytes) {
+          throw new Error("The IPA transfer size does not match the server response.");
+        }
+      }
+
       const safeName = requestedName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "application.ipa";
       const ipaFile = new File([bytes], safeName.toLowerCase().endsWith(".ipa") ? safeName : `${safeName}.ipa`, {
         type: "application/octet-stream",
