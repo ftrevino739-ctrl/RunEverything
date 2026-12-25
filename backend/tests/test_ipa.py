@@ -264,6 +264,22 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert ready.json()["checks"]["root_image_parts"] is True
     assert ready.json()["launch_url"] == "/ios-runtime/"
 
+    oversized_prepared = dict(prepared)
+    oversized_prepared["root"] = dict(prepared["root"], bytes=main.MAX_SILIKE_ROOT_BYTES + 1)
+    (tmp_path / "prepared.json").write_text(json.dumps(oversized_prepared), encoding="utf-8")
+    oversized_root = client.get("/api/ios/runtime/health")
+    assert oversized_root.json()["available"] is False
+    (tmp_path / "prepared.json").write_text(json.dumps(prepared), encoding="utf-8")
+
+    manifest_path = root_dir / f"{root_id}.parts.json"
+    valid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    oversized_part_manifest = dict(valid_manifest)
+    oversized_part_manifest["parts"] = [dict(valid_manifest["parts"][0], bytes=len(decoded_part) + 1)]
+    manifest_path.write_text(json.dumps(oversized_part_manifest), encoding="utf-8")
+    oversized_part = client.get("/api/ios/runtime/health")
+    assert oversized_part.json()["available"] is False
+    manifest_path.write_text(json.dumps(valid_manifest), encoding="utf-8")
+
     (runtime_dir / "silike-runtime.wasm").write_bytes(b"not wasm")
     bad_wasm = client.get("/api/ios/runtime/health")
     assert bad_wasm.json()["available"] is False
