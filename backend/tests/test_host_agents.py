@@ -156,11 +156,11 @@ def test_darling_agent_rejects_unsafe_input_and_unapproved_launch(monkeypatch):
 
 def test_darling_agent_only_accepts_catalogued_applications(monkeypatch):
     runtime, calls = darling_runtime(monkeypatch)
-    with pytest.raises(PermissionError, match="Explicit confirmation"):
+    with pytest.raises(ValueError, match="not part of this mounted DMG"):
         runtime.launch(
             "b" * 32,
             "Bearer darling-session-secret-123456",
             "/tmp/other.app",
-            approved=False,
+            approved=True,
         )
     assert calls == []
