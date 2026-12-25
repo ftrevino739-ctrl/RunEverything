@@ -13,7 +13,6 @@ import time
 import uuid
 import zlib
 import zipfile
-import threading
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -33,7 +32,6 @@ SILIKE_ASSETS_DIR = Path(os.environ.get("RUNEVERYTHING_SILIKE_ASSETS_DIR", APP_D
 MAX_UPLOAD_BYTES = int(os.environ.get("RUNEVERYTHING_MAX_UPLOAD_BYTES", 512 * 1024 * 1024))
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 FILE_ID = re.compile(r"^[a-f0-9]{32}$")
-UPLOAD_CAPABILITY_LOCK = threading.Lock()
 DEB_FIELDS = (
     "Package", "Version", "Architecture", "Maintainer",
     "Installed-Size", "Depends", "Description",
