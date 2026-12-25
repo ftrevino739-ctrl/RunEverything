@@ -4,7 +4,7 @@
 
 The backend accepts .dmg uploads and parses the UDIF koly trailer and XML property-list block map without mounting or executing the image. It checks segment count, footer version, data/resource/XML bounds, plist structure and partition-map count. The endpoint reports execution.available=false.
 
-A local Fedora smoke helper, scripts/run-dmg-darling.sh, uses Darling's documented hdiutil attach, finds .app bundles, asks for an explicit selection and confirmation, then opens the app using Darling. It detaches the image on exit. This is a local developer/test path only; it is not wired into the browser session gateway.
+The original shell helper remains for manual debugging. Execute now also has a loopback Fedora/Darling host agent: it consumes the one-time DMG upload capability, mounts read-only, lists .app bundles, creates a separate Xvfb display, returns PNG captures and accepts constrained input. Launch still requires confirmation and runs with the local user's privileges. The host path is wired into the browser client but has not yet been exercised on a real Fedora machine with a real DMG.
 
 ## Open-source execution approach
 
