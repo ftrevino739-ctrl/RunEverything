@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import plistlib
 import stat
@@ -218,7 +219,6 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
 
     runtime_id = "a" * 64
     root_id = "b" * 64
-    part_id = "c" * 64
     runtime_dir = tmp_path / "runtime" / runtime_id
     root_dir = tmp_path / "root-image"
     runtime_dir.mkdir(parents=True)
@@ -231,6 +231,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
         payload = b"\x00asm\x01\x00\x00\x00" if name.endswith(".wasm") else b"runtime"
         (runtime_dir / name).write_bytes(payload)
     compressed_part = b"\x1f\x8broot part"
+    part_id = hashlib.sha256(compressed_part).hexdigest()
     decoded_part = b"decoded root image bytes"
     (root_dir / f"{root_id}.parts.json").write_text(
         json.dumps({
@@ -268,6 +269,12 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     bad_part = client.get("/api/ios/runtime/health")
     assert bad_part.json()["available"] is False
     assert any("part.gz" in item for item in bad_part.json()["missing"])
+
+    corrupted_part = b"\\x1f\\x8b" + b"x" * (len(compressed_part) - 2)
+    (root_dir / f"{part_id}.part.gz").write_bytes(corrupted_part)
+    bad_hash = client.get("/api/ios/runtime/health")
+    assert bad_hash.json()["available"] is False
+    assert any("part.gz" in item for item in bad_hash.json()["missing"])
 
 
 def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
