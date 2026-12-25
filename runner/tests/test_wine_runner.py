@@ -97,7 +97,7 @@ def test_exe_session_uses_networkless_disposable_wine_container(monkeypatch):
     assert settings["security_opt"] == ["no-new-privileges:true"]
     assert settings["mem_limit"] and settings["nano_cpus"] and settings["pids_limit"]
     assert "volumes" not in settings and "ports" not in settings
-    assert any(command[0][0] == "wineboot" for command in container.commands)
+    assert any(command[0][:4] == ["timeout", "90s", "wineboot", "--init"] for command in container.commands)
     assert any("runeverything-exe.desktop" in str(command[0]) for command in container.commands)
 
 
@@ -116,7 +116,7 @@ def test_exe_session_removes_container_when_wine_prefix_fails(monkeypatch):
     original = container.exec_run
 
     def fail_wineboot(command, **kwargs):
-        if command[0] == "wineboot":
+        if "wineboot" in command:
             return SimpleNamespace(exit_code=1, output=b"wine error")
         return original(command, **kwargs)
 
