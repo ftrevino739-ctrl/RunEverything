@@ -24,29 +24,55 @@ import android.os.Bundle;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.widget.TextView;
+import java.net.HttpURLConnection;
+import java.net.URL;
 public final class SmokeActivity extends Activity {
   private static native int nativeAbiValue();
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
     TextView view = new TextView(this);
-    String status;
+    int nativeValue;
     try {
       System.loadLibrary("arm64probe");
-      status = nativeAbiValue() == 37 ? "RUNEVERYTHING APK RUNTIME OK" : "ARM64 NATIVE VALUE FAILED";
+      nativeValue = nativeAbiValue();
     } catch (UnsatisfiedLinkError error) {
-      status = "ARM64 NATIVE LOAD FAILED";
+      nativeValue = -1;
     }
-    view.setText(status);
+    view.setText(nativeValue == 37 ? "ARM64 NATIVE OK · CHECKING HTTPS" : "ARM64 NATIVE LOAD FAILED");
     view.setTextColor(Color.WHITE);
     view.setBackgroundColor(Color.rgb(32, 32, 32));
     view.setTextSize(22);
     view.setGravity(Gravity.CENTER);
     setContentView(view);
+
+    if (nativeValue == 37) {
+      new Thread(() -> {
+        HttpURLConnection connection = null;
+        String status;
+        try {
+          connection = (HttpURLConnection) new URL("https://example.com/").openConnection();
+          connection.setRequestMethod("GET");
+          connection.setConnectTimeout(12000);
+          connection.setReadTimeout(12000);
+          int response = connection.getResponseCode();
+          status = response >= 200 && response < 400
+            ? "RUNEVERYTHING APK NETWORK OK"
+            : "NETWORK HTTP STATUS " + response;
+        } catch (Exception error) {
+          status = "NETWORK FAILED: " + error.getClass().getSimpleName();
+        } finally {
+          if (connection != null) connection.disconnect();
+        }
+        final String result = status;
+        view.post(() -> view.setText(result));
+      }, "RunEverything-Network-Smoke").start();
+    }
   }
 }
 JAVA
 cat > "$WORK/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.runeverything.smoketest">
+  <uses-permission android:name="android.permission.INTERNET"/>
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/>
   <application android:label="RunEverything Smoke Test" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".SmokeActivity" android:exported="true">
