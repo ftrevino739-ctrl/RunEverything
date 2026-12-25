@@ -80,16 +80,34 @@ def validate_api_url(value: str) -> str:
 
 
 class AndroidRuntime:
-    def __init__(self, api_url: str, avd_name: str, boot_timeout: int):
+    def __init__(self, api_url: str, avd_name: str, boot_timeout: int, allow_network: bool = False):
         self.api_url = validate_api_url(api_url)
         self.avd_name = avd_name
         self.boot_timeout = boot_timeout
+        self.allow_network = bool(allow_network)
         self.sdk = sdk_root()
         self.emulator = find_tool(self.sdk, "emulator/emulator")
         self.adb = find_tool(self.sdk, "platform-tools/adb")
         self.lock = threading.RLock()
         self.shutdown_event = threading.Event()
         self.session: dict[str, Any] | None = None
+
+    def network_status(self) -> str:
+        if getattr(self, "allow_network", False):
+            return "internet-enabled; no-egress-filter; trusted-apks-only"
+        return "wifi-mobile-radios-disabled; guest-network-blocked"
+
+    def configure_guest_network(self) -> str:
+        """Keep guest networking off unless the local owner explicitly opts in."""
+        if getattr(self, "allow_network", False):
+            self._adb("shell", "settings", "put", "global", "airplane_mode_on", "0")
+            self._adb("shell", "svc", "wifi", "enable")
+            self._adb("shell", "svc", "data", "enable")
+        else:
+            self._adb("shell", "svc", "wifi", "disable")
+            self._adb("shell", "svc", "data", "disable")
+            self._adb("shell", "settings", "put", "global", "airplane_mode_on", "1")
+        return self.network_status()
 
     def health(self) -> dict[str, Any]:
         missing = []
@@ -111,7 +129,7 @@ class AndroidRuntime:
             "avd": self.avd_name,
             "session_active": self.session is not None,
             "missing": missing,
-            "network": "wifi-mobile-radios-disabled; host-egress-firewall-pending",
+            "network": self.network_status(),
         }
 
     def _adb(self, *args: str, timeout: int = 30, binary: bool = False):
@@ -191,11 +209,7 @@ class AndroidRuntime:
                     time.sleep(3)
                 if not booted:
                     raise RuntimeError(f"Android Emulator did not boot within {self.boot_timeout} seconds. Log: {log_path}")
-                # Network remains off for untrusted package smoke runs. A future
-                # broker must replace this with per-session egress enforcement.
-                self._adb("shell", "svc", "wifi", "disable")
-                self._adb("shell", "svc", "data", "disable")
-                self._adb("shell", "settings", "put", "global", "airplane_mode_on", "1")
+                network_status = self.configure_guest_network()
                 self._adb("install", "-r", "-t", str(apk_path), timeout=180)
                 resolved = self._adb(
                     "shell", "cmd", "package", "resolve-activity", "--brief",
@@ -223,7 +237,8 @@ class AndroidRuntime:
                     "session_token": session["token"],
                     "applications": [{"id": package, "name": package}],
                     "runtime": "Android Emulator",
-                    "network": "wifi-mobile-radios-disabled; host-egress-firewall-pending",
+                    "network": network_status,
+                    "warning": "Internet access is unrestricted when enabled; only run APKs you trust.",
                 }
             except Exception:
                 if process is not None:
@@ -505,6 +520,7 @@ def main() -> int:
     parser.add_argument("--origin", default=os.environ.get("RUNEVERYTHING_ALLOWED_ORIGIN", DEFAULT_ORIGIN))
     parser.add_argument("--avd-name", default="RunEverything_API_37")
     parser.add_argument("--boot-timeout", type=int, default=300)
+    parser.add_argument("--allow-network", action="store_true", help="Enable guest Wi-Fi and mobile data. No egress firewall is provided; only use trusted APKs.")
     parser.add_argument("--idle-timeout", type=int, default=900, help="Stop a session after this many seconds without user input.")
     parser.add_argument("--max-session-age", type=int, default=3600, help="Hard session lifetime in seconds.")
     args = parser.parse_args()
@@ -516,7 +532,7 @@ def main() -> int:
         parser.error("Session idle timeout and maximum age are outside the allowed range.")
     if not args.origin.startswith("https://") or urlsplit(args.origin).path not in {"", "/"}:
         parser.error("--origin must be an exact HTTPS origin without a path.")
-    runtime = AndroidRuntime(args.api_url, args.avd_name, args.boot_timeout)
+    runtime = AndroidRuntime(args.api_url, args.avd_name, args.boot_timeout, allow_network=args.allow_network)
     watchdog = threading.Thread(
         target=runtime.reap_expired_sessions,
         args=(args.idle_timeout, args.max_session_age),
