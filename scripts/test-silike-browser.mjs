@@ -400,23 +400,44 @@ try {
             writeFileSync(sampleScreenshotPath, Buffer.from(failedShot.data, "base64"));
           }
 
-          // Return to Home before trying the next bundled IPA.
-          await evaluate(`(() => { const leave = document.getElementById("leave"); if (leave && !leave.hidden && !leave.disabled) leave.click(); return true; })()`);
-          const homeDeadline = Date.now() + 15000;
+          // A lost WebGPU device can leave the guest's Leave button inert.
+          // Reload the same origin: OPFS keeps the installed sample IPAs and
+          // the browser creates a fresh WebGPU device for the next attempt.
+          await send("Page.navigate", {url});
+          const homeDeadline = Date.now() + 90000;
           let homeRestored = false;
+          let homeState = null;
+          let previousList = "";
+          let listStableSince = Date.now();
           while (Date.now() < homeDeadline) {
-            await delay(500);
-            const homeRaw = await evaluate(expression);
-            const homeState = homeRaw ? JSON.parse(homeRaw) : null;
-            if (homeState?.launcherVisible && !homeState?.diagnosticError) {
+            await delay(1000);
+            let homeRaw = null;
+            try {
+              homeRaw = await evaluate(expression);
+            } catch (error) {
+              console.log("[recovery:evaluate] " + String(error).slice(0, 300));
+              continue;
+            }
+            homeState = homeRaw ? JSON.parse(homeRaw) : null;
+            if (!homeState?.launcherVisible || homeState?.diagnosticError) continue;
+            const currentList = (homeState.apps || [])
+              .filter(app => app.bundle)
+              .map(app => app.bundle)
+              .join(",");
+            if (!currentList) continue;
+            if (currentList !== previousList) {
+              previousList = currentList;
+              listStableSince = Date.now();
+            } else if (Date.now() - listStableSince >= 5000) {
               homeRestored = true;
               break;
             }
           }
           if (!homeRestored) {
-            attempts[attempts.length - 1].recovery = "could-not-return-home";
+            attempts[attempts.length - 1].recovery = "home-not-restored-after-reload";
             break;
           }
+          graphicsFailures.length = 0;
         }
 
         if (!renderedSample) {
