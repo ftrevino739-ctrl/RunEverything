@@ -312,7 +312,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
 
     malformed_gzip = b"\x1f\x8b" + b"\x00" * (len(compressed_part) - 2)
     malformed_id = hashlib.sha256(malformed_gzip).hexdigest()
-    manifest_path = root_dir / f"{root_id}.parts.json"
+    manifest_path = root_dir / f"{manifest_id}.parts.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["parts"][0]["encodedSha256"] = malformed_id
     manifest["parts"][0]["encodedBytes"] = len(malformed_gzip)
