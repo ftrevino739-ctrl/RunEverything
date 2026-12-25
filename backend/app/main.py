@@ -11,6 +11,7 @@ import re
 import subprocess
 import time
 import uuid
+import zlib
 import zipfile
 import threading
 from pathlib import Path, PurePosixPath
@@ -280,7 +281,7 @@ async def ios_runtime_health() -> dict[str, Any]:
                                 raise ValueError("decoded part exceeds its declared size")
                     if decoded_total != decoded_bytes:
                         raise ValueError("decoded part size does not match its manifest")
-                except (HTTPException, OSError, ValueError):
+                except (HTTPException, OSError, EOFError, ValueError, zlib.error):
                     root_ok = False
                     missing.append(f"{part_name} (missing, wrong size or invalid gzip)")
                 expected_offset += decoded_bytes
@@ -300,7 +301,7 @@ async def ios_runtime_health() -> dict[str, Any]:
         "checks": {
             "runtime_files": runtime_ok,
             "root_image_parts": root_ok,
-            "cross_origin_isolation_headers": True,
+            "document_isolation_headers_configured": True,
             "guest_networking": "not-implemented",
         },
         "launch_url": "/ios-runtime/" if available else None,
