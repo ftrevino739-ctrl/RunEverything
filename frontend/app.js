@@ -346,15 +346,18 @@
         let runtime = { available: false, missing: ["Agente Android local no disponible."] };
         try { runtime = await client.androidRuntimeHealth(); }
         catch (error) { runtime.missing = [error.message]; }
-        $("#start-session").textContent = runtime.available
-          ? "Start in Android Emulator"
-          : "Android host agent unavailable";
-        $("#start-session").disabled = !runtime.available;
+        const isSplitApk = uploadInfo.metadata["Package Type"] === "Split APK";
+        $("#start-session").textContent = isSplitApk
+          ? "Split APK not supported yet"
+          : runtime.available ? "Start in Android Emulator" : "Android host agent unavailable";
+        $("#start-session").disabled = !runtime.available || isSplitApk;
         setStatus(
-          runtime.available
-            ? "APK validado. El agente local está listo; al iniciar se instalará en un AVD aislado con red desactivada."
-            : `APK validado y guardado. Para ejecutarlo inicia el agente Android en el PC. ${(runtime.missing || []).join(", ")}.\nComando: python scripts/android-host-agent.py`,
-          runtime.available ? "success" : "info",
+          isSplitApk
+            ? "Este archivo es un split APK. RunEverything necesita el APK base y todos sus splits para instalarlo con adb install-multiple; sube un APK universal o un paquete convertido con bundletool."
+            : runtime.available
+              ? "APK validado. El agente local está listo; al iniciar se instalará en un AVD aislado con red desactivada."
+              : `APK validado y guardado. Para ejecutarlo inicia el agente Android en el PC. ${(runtime.missing || []).join(", ")}.\nComando: python scripts/android-host-agent.py`,
+          isSplitApk ? "info" : runtime.available ? "success" : "info",
         );
         return;
       }
