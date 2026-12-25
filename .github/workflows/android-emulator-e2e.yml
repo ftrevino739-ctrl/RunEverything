@@ -31,13 +31,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK platform and emulator
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
           yes | sdkmanager --licenses >/dev/null
-          chmod 666 /dev/kvm
+          test -e /dev/kvm && sudo chmod 666 /dev/kvm || true
 
       - name: Build a real signed APK for the smoke test
         run: |
