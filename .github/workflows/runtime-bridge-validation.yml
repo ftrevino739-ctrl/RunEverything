@@ -43,7 +43,7 @@ jobs:
           python scripts/install-silike-runtime.py --help
           python scripts/android-host-agent.py --help
           python scripts/dmg-host-agent.py --help
-          bash -n scripts/run-dmg-darling.sh
+          bash -n scripts/run-dmg-darling.sh scripts/runeverything-host.sh
       - name: Download and validate the pinned SiLike runtime payload
         run: |
           python scripts/install-silike-runtime.py --yes --skip-api-check
