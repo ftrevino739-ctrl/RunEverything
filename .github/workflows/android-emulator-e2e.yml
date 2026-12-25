@@ -1,0 +1,76 @@
+name: Android emulator end-to-end smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/android-host-agent.py"
+      - "scripts/run-android-avd.py"
+      - "scripts/build-android-smoke-apk.sh"
+      - ".github/workflows/android-emulator-e2e.yml"
+  pull_request:
+    paths:
+      - "scripts/android-host-agent.py"
+      - "scripts/run-android-avd.py"
+      - "scripts/build-android-smoke-apk.sh"
+      - ".github/workflows/android-emulator-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-emulator-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform and emulator
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          yes | sdkmanager --licenses >/dev/null
+          chmod 666 /dev/kvm
+
+      - name: Build a real signed APK for the smoke test
+        run: |
+          chmod +x scripts/build-android-smoke-apk.sh
+          scripts/build-android-smoke-apk.sh "$RUNNER_TEMP/runeverything-smoke.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/runeverything-smoke.apk" | grep -F "package: name='org.runeverything.smoketest'"
+
+      - name: Create the single low-memory AVD
+        run: |
+          echo "no" | avdmanager create avd -n RunEverything_API_37 -k "system-images;android-35;google_apis;x86_64" --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+
+      - name: Install, launch, capture and clean up through the runtime smoke runner
+        run: |
+          python scripts/run-android-avd.py "$RUNNER_TEMP/runeverything-smoke.apk" org.runeverything.smoketest --avd-name RunEverything_API_37 --boot-timeout 300 --screenshot "$RUNNER_TEMP/android-smoke.png"
+          python - <<'PY'
+          from pathlib import Path
+          import struct
+          p = Path("$RUNNER_TEMP/android-smoke.png")
+          data = p.read_bytes()
+          assert data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"), "Screenshot is not PNG"
+          width, height = struct.unpack(">II", data[16:24])
+          assert width > 0 and height > 0 and len(data) > 1000, (width, height, len(data))
+          print(f"Captured emulator screen: {width}x{height}, {len(data)} bytes")
+          PY
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-smoke-evidence
+          path: |
+            ${{ runner.temp }}/android-smoke.png
+            ${{ runner.temp }}/android-emulator-smoke.log
+          if-no-files-found: ignore
+          retention-days: 7
