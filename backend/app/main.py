@@ -14,6 +14,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .apk import inspect_apk
+
 import httpx
 from starlette.background import BackgroundTask
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
@@ -554,6 +556,59 @@ async def upload_ipa(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+@app.post("/api/files/apk")
+async def upload_apk(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Store and inspect an APK; this endpoint deliberately does not execute it."""
+    filename = Path(file.filename or "application.apk").name
+    if Path(filename).suffix.lower() != ".apk":
+        raise HTTPException(status_code=415, detail="This endpoint accepts .apk files only")
+    file_id = uuid.uuid4().hex
+    destination = UPLOAD_DIR / f"{file_id}.apk"
+    total = 0
+    digest = hashlib.sha256()
+    try:
+        with destination.open("xb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="APK exceeds the upload limit")
+                digest.update(chunk)
+                output.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+    if total == 0:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="The uploaded APK is empty")
+    try:
+        metadata = inspect_apk(destination)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    upload_token = secrets.token_urlsafe(32)
+    try:
+        store_token_digest(UPLOAD_DIR / f"{file_id}.upload-token", upload_token)
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Could not create upload access token") from exc
+    return {
+        "id": file_id,
+        "upload_token": upload_token,
+        "filename": filename,
+        "size": total,
+        "sha256": digest.hexdigest(),
+        "format": "apk",
+        "metadata": metadata,
+        "execution": {
+            "available": False,
+            "mode": "validated-upload",
+            "reason": "APK intake and manifest validation are implemented; the isolated Android Emulator runtime is not integrated yet.",
+        },
+    }
+
+
 
 @app.post("/api/files/exe")
 async def upload_exe(file: UploadFile = File(...)) -> dict[str, Any]:
@@ -826,6 +881,7 @@ async def cleanup_backend_sessions(
                 (UPLOAD_DIR / f"{file_id}.deb").unlink(missing_ok=True)
                 (UPLOAD_DIR / f"{file_id}.exe").unlink(missing_ok=True)
                 (UPLOAD_DIR / f"{file_id}.ipa").unlink(missing_ok=True)
+                (UPLOAD_DIR / f"{file_id}.apk").unlink(missing_ok=True)
                 token_path.unlink(missing_ok=True)
                 expired_uploads += 1
         except OSError:
@@ -920,7 +976,7 @@ async def public_stop_session(
 def delete_file(file_id: str) -> dict[str, str]:
     if not FILE_ID.fullmatch(file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe", UPLOAD_DIR / f"{file_id}.ipa"]
+    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe", UPLOAD_DIR / f"{file_id}.ipa", UPLOAD_DIR / f"{file_id}.apk"]
     path = next((candidate for candidate in paths if candidate.is_file()), None)
     if path is None:
         raise HTTPException(status_code=404, detail="File not found")

@@ -1,0 +1,92 @@
+from __future__ import annotations
+import struct,sys,zipfile
+from pathlib import Path
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+BACKEND=Path(__file__).resolve().parents[1]
+if str(BACKEND) not in sys.path: sys.path.insert(0,str(BACKEND))
+from app import main
+from app.apk import inspect_apk
+NI=0xffffffff
+
+def l8(n): return bytes([n]) if n<128 else bytes([0x80|(n>>8),n&255])
+def make_manifest():
+    names=["manifest","package","versionCode","versionName","uses-sdk","minSdkVersion","targetSdkVersion","application","label","com.example.sample","3.2.1","Sample App"]
+    ids={v:i for i,v in enumerate(names)}; raw=bytearray(); offsets=[]
+    for value in names:
+        b=value.encode(); offsets.append(len(raw)); raw.extend(l8(len(value))); raw.extend(l8(len(b))); raw.extend(b+b"\0")
+    h=28; start=h+4*len(names); size=start+len(raw)
+    pool=struct.pack("<HHI",1,h,size)+struct.pack("<IIIII",len(names),0,0x100,start,0)+b"".join(struct.pack("<I",x) for x in offsets)+bytes(raw)
+    def st(name,attrs=()):
+        arr=bytearray()
+        for key,kind,value in attrs:
+            if kind=="s": rawid=ids[value]; typ=3; val=rawid
+            else: rawid=NI; typ=0x10; val=int(value)
+            arr.extend(struct.pack("<IIIHBBI",NI,ids[key],rawid,8,0,typ,val))
+        n=16+20+len(arr)
+        return struct.pack("<HHI",0x102,16,n)+struct.pack("<II",1,NI)+struct.pack("<IIHHHHHH",NI,ids[name],20,20,len(attrs),0,0,0)+bytes(arr)
+    def en(name): return struct.pack("<HHI",0x103,16,24)+struct.pack("<II",1,NI)+struct.pack("<II",NI,ids[name])
+    chunks=bytearray(pool)
+    chunks.extend(st("manifest",[("package","s","com.example.sample"),("versionCode","i",42),("versionName","s","3.2.1")]))
+    chunks.extend(st("uses-sdk",[("minSdkVersion","i",23),("targetSdkVersion","i",35)])); chunks.extend(en("uses-sdk"))
+    chunks.extend(st("application",[("label","s","Sample App")])); chunks.extend(en("application")); chunks.extend(en("manifest"))
+    return struct.pack("<HHI",3,8,8+len(chunks))+bytes(chunks)
+
+def make_apk(path,manifest=None,extra=()):
+    with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        if manifest is not None: z.writestr("AndroidManifest.xml",manifest)
+        z.writestr("classes.dex",b"dex\n035\x00sample")
+        for name,data in extra: z.writestr(name,data)
+
+def apk_bytes():
+    from io import BytesIO
+    b=BytesIO()
+    with zipfile.ZipFile(b,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("AndroidManifest.xml",make_manifest()); z.writestr("classes.dex",b"dex\n035\x00test")
+    return b.getvalue()
+
+def test_inspect_apk_parses_manifest(tmp_path):
+    p=tmp_path/"app.apk"; make_apk(p,make_manifest()); m=inspect_apk(p)
+    assert m["Package"]=="com.example.sample" and m["App Name"]=="Sample App"
+    assert m["Version"]=="3.2.1" and m["Version Code"]=="42"
+    assert m["Minimum Android API"]=="23" and m["Target Android API"]=="35"
+    assert m["Package Type"]=="Base APK" and m["DEX Files"]=="1"
+    assert m["Execution"].startswith("Validation only")
+
+def test_inspect_apk_rejects_nonzip_and_missing_manifest(tmp_path):
+    p=tmp_path/"bad.apk"; p.write_bytes(b"not zip")
+    with pytest.raises(HTTPException): inspect_apk(p)
+    make_apk(p)
+    with pytest.raises(HTTPException,match="AndroidManifest.xml"): inspect_apk(p)
+
+def test_inspect_apk_rejects_malformed_manifest_and_traversal(tmp_path):
+    p=tmp_path/"bad.apk"; make_apk(p,b"\x03\x00\x08\x00\x08\x00\x00\x00")
+    with pytest.raises(HTTPException,match="invalid Android binary manifest"): inspect_apk(p)
+    make_apk(p,make_manifest(),[("assets/../../outside",b"x")])
+    with pytest.raises(HTTPException,match="unsafe archive path"): inspect_apk(p)
+
+def test_inspect_apk_rejects_duplicate_entries(tmp_path):
+    p=tmp_path/"duplicate.apk"
+    with zipfile.ZipFile(p,"w") as z:
+        z.writestr("AndroidManifest.xml",make_manifest()); z.writestr("androidmanifest.xml",make_manifest())
+    with pytest.raises(HTTPException,match="duplicate archive paths"): inspect_apk(p)
+
+def test_upload_apk_stores_and_deletes(tmp_path,monkeypatch):
+    monkeypatch.setattr(main,"UPLOAD_DIR",tmp_path); monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",1024*1024)
+    c=TestClient(main.app)
+    r=c.post("/api/files/apk",files={"file":("sample.apk",apk_bytes(),"application/vnd.android.package-archive")})
+    assert r.status_code==200
+    d=r.json(); assert d["format"]=="apk" and d["execution"]["available"] is False
+    assert d["metadata"]["Package"]=="com.example.sample"
+    assert main.token_matches(tmp_path/f'{d["id"]}.upload-token',d["upload_token"])
+    p=tmp_path/f'{d["id"]}.apk'; assert p.is_file()
+    assert c.delete(f'/api/files/{d["id"]}').status_code==200 and not p.exists()
+
+def test_upload_apk_rejects_wrong_extension_and_oversize(tmp_path,monkeypatch):
+    monkeypatch.setattr(main,"UPLOAD_DIR",tmp_path); monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",1024)
+    c=TestClient(main.app)
+    assert c.post("/api/files/apk",files={"file":("foo.zip",apk_bytes())}).status_code==415
+    monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",4)
+    assert c.post("/api/files/apk",files={"file":("foo.apk",b"too large")}).status_code==413
+    assert list(tmp_path.iterdir())==[]
