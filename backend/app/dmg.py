@@ -102,8 +102,8 @@ def inspect_dmg(path: Path) -> dict[str, str]:
             "Partition Names": ", ".join(partition_names[:8]),
             "Block Map": "Present",
             "Archive": "Valid UDIF trailer and property list",
-            "Runtime": "Darling integration pending",
-            "Execution": "Inspection only — not yet executable",
+            "Runtime": "Local Darling host agent (Fedora/Linux)",
+            "Execution": "Read-only mount; app launch requires explicit confirmation and runs with host-user privileges",
         }
     except HTTPException:
         raise
