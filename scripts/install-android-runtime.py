@@ -210,7 +210,7 @@ def main() -> int:
     print(f"AVD: {args.avd_name}")
     print(f"System image: {image}")
     print("No APK was executed. Large system files remain local and are not committed to Git.")
-    print("The browser-connected Android session gateway is a separate integration milestone.")
+    print("The browser-connected Android host agent is implemented; this command only prepares the local SDK and AVD.")
     return 0
 
 
