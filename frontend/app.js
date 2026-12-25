@@ -48,10 +48,10 @@
       indicator.querySelector("span").textContent = runnerReady ? "Equipo conectado" : "API local conectada";
       setStatus(runnerReady
         ? "Ready. Open Execute to choose an application package."
-        : "API connected. IPA archive validation is available; app execution runtime is still being integrated.",
+        : "API connected. IPA, APK and DMG inspection is available; their guest runtimes are still being integrated.",
         runnerReady ? "success" : "info");
       fileInput.disabled = false;
-      runFileButton.disabled = !["ipa"].includes(fileTypeSelect.value) && !runnerReady;
+      runFileButton.disabled = !["ipa", "apk", "dmg"].includes(fileTypeSelect.value) && !runnerReady;
     } catch (_) {
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
@@ -76,12 +76,19 @@
   });
   fileTypeSelect.addEventListener("change", () => {
     const type = fileTypeSelect.value;
-    const uploadable = ["deb", "exe", "ipa"].includes(type);
+    const uploadable = ["deb", "exe", "ipa", "apk", "dmg"].includes(type);
     const executable = ["deb", "exe"].includes(type);
-    const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "APK support is coming soon", ipa: "Choose an .ipa file for validation", dmg: "DMG support is coming soon" };
+    const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "Choose a .apk file for inspection", ipa: "Choose an .ipa file for validation", dmg: "Choose a .dmg file for inspection" };
     $("#file-picker-title").textContent = labels[type];
+    const captions = {
+      ipa: "The IPA will be safely inspected; installation in the local SiLike runtime is still being integrated.",
+      apk: "The APK will be safely inspected; Android Emulator sessions are not connected to the web yet.",
+      dmg: "The DMG will be safely inspected; Darling is a local prototype and is not connected to the web yet.",
+      deb: "or drag and drop it here · up to 512 MB",
+      exe: "or drag and drop it here · up to 512 MB",
+    };
     $("#file-picker-caption").textContent = uploadable
-      ? (type === "ipa" ? "The IPA will be safely inspected; launching is not available yet." : "or drag and drop it here · up to 512 MB")
+      ? captions[type]
       : "This format is not available in the current build yet.";
     fileInput.accept = `.${type}`;
     fileInput.value = "";
@@ -96,7 +103,7 @@
     $("#file-picker-caption").textContent = formatBytes(file.size);
     const format = fileTypeSelect.value;
     runFileButton.disabled = $("#connection-state").dataset.state !== "online"
-      || !["deb", "exe", "ipa"].includes(format)
+      || !["deb", "exe", "ipa", "apk", "dmg"].includes(format)
       || (["deb", "exe"].includes(format) && $("#connection-state").dataset.runner !== "ready");
   });
 
@@ -124,7 +131,7 @@
   function selectFile(file) {
     const expectedExtension = fileTypeSelect.value;
     if (!new RegExp("\\." + expectedExtension + "$", "i").test(file.name)
-      || !["deb", "exe", "ipa"].includes(expectedExtension)) {
+      || !["deb", "exe", "ipa", "apk", "dmg"].includes(expectedExtension)) {
       setStatus("Selecciona un archivo que coincida con el formato elegido.", "error");
       return;
     }
@@ -187,6 +194,8 @@
   $("#start-session").addEventListener("click", () => {
     if (fileTypeSelect.value === "ipa") {
       launchIpaRuntime();
+    } else if (["apk", "dmg"].includes(fileTypeSelect.value)) {
+      return;
     } else {
       startSession();
     }
@@ -228,6 +237,21 @@
           ? "IPA validated. The local SiLike runtime is ready; open it to install the app."
           : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
+        return;
+      }
+      if (["apk", "dmg"].includes(format)) {
+        packageCard.hidden = false;
+        $("#start-session").textContent = format === "apk"
+          ? "Android runtime in development"
+          : "macOS runtime in development";
+        $("#start-session").disabled = true;
+        client.uploadToken = null;
+        setStatus(
+          format === "apk"
+            ? "APK validated and stored. The Android Emulator is prepared as a local host tool, but browser sessions are not connected yet."
+            : "DMG validated and stored. The local Darling helper is a developer prototype, not a browser session yet.",
+          "info",
+        );
         return;
       }
       $("#start-session").textContent = "Start";

@@ -181,3 +181,52 @@ test("client checks local SiLike runtime readiness without a session token", asy
   assert.equal(calls[0].url, "http://127.0.0.1:8000/api/ios/runtime/health");
   assert.equal(calls[0].options.headers.get("Authorization"), null);
 });
+
+
+test("client routes APK uploads to the APK inspection endpoint", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({
+        id: "c".repeat(32),
+        upload_token: "apk-upload-token-12345678901234567890",
+        format: "apk",
+        execution: { available: false, mode: "validated-upload" },
+        metadata: { Package: "com.example.android" },
+      });
+    },
+  });
+  const apk = new File(["apk archive"], "sample.apk", { type: "application/vnd.android.package-archive" });
+  const result = await client.upload(apk);
+  assert.equal(result.format, "apk");
+  assert.equal(result.metadata.Package, "com.example.android");
+  assert.equal(calls[0].url, "https://api.example.test/api/files/apk");
+  assert.equal(calls[0].options.method, "POST");
+  assert.equal(client.sessionId, null);
+});
+
+test("client routes DMG uploads to the DMG inspection endpoint", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({
+        id: "f".repeat(32),
+        upload_token: "dmg-upload-token-12345678901234567890",
+        format: "dmg",
+        execution: { available: false, mode: "validated-upload" },
+        metadata: { Container: "Apple UDIF disk image" },
+      });
+    },
+  });
+  const dmg = new File(["dmg image"], "sample.dmg", { type: "application/x-apple-diskimage" });
+  const result = await client.upload(dmg);
+  assert.equal(result.format, "dmg");
+  assert.equal(result.metadata.Container, "Apple UDIF disk image");
+  assert.equal(calls[0].url, "https://api.example.test/api/files/dmg");
+  assert.equal(calls[0].options.method, "POST");
+  assert.equal(client.sessionId, null);
+});

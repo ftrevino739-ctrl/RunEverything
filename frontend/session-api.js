@@ -57,8 +57,8 @@
       const form = new FormData();
       form.append("file", file, file.name || "package.deb");
       const inferred = String(file.name || "").split(".").pop().toLowerCase();
-      const selectedFormat = format || (["deb", "exe", "ipa"].includes(inferred) ? inferred : "deb");
-      if (!["deb", "exe", "ipa"].includes(selectedFormat)) {
+      const selectedFormat = format || (["deb", "exe", "ipa", "apk", "dmg"].includes(inferred) ? inferred : "deb");
+      if (!["deb", "exe", "ipa", "apk", "dmg"].includes(selectedFormat)) {
         throw new RunEverythingApiError("Formato de archivo no admitido.");
       }
       const response = await this.request(`/api/files/${selectedFormat}`, { method: "POST", body: form });
