@@ -146,6 +146,7 @@ def test_ipa_upload_stores_archive_and_returns_one_time_capability(tmp_path, mon
     assert data["format"] == "ipa"
     assert data["execution"]["available"] is False
     assert data["execution"]["mode"] == "local-browser-runtime"
+    assert data["metadata"]["Runtime"] == "SiLike local browser runtime (requires local assets)"
     assert data["execution"]["requires_local_assets"] is True
     assert "browser isolation checks" in data["execution"]["reason"]
     assert data["metadata"]["Bundle Identifier"] == "com.example.upload"
