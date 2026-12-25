@@ -13,6 +13,7 @@ import json
 import os
 import plistlib
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -61,6 +62,7 @@ class DarlingRuntime:
         self.xdotool = shutil.which("xdotool")
         self.xwd = shutil.which("xwd")
         self.convert = shutil.which("convert") or shutil.which("magick")
+        self.xauth = shutil.which("xauth")
         self.lock = threading.RLock()
         self.shutdown_event = threading.Event()
         self.session: dict[str, Any] | None = None
@@ -71,6 +73,7 @@ class DarlingRuntime:
                 ("darling", self.darling), ("Xvfb", self.xvfb),
                 ("xdotool", self.xdotool), ("xwd", self.xwd),
                 ("ImageMagick convert/magick", self.convert),
+                ("xauth", self.xauth),
             ) if not value
         ]
         status = "not-ready"
@@ -94,9 +97,14 @@ class DarlingRuntime:
             "warning": "Darling is experimental and is not a security sandbox. Run only trusted DMG files.",
         }
 
-    def _env(self) -> dict[str, str]:
+    def _env(self, xauthority: Path | None = None) -> dict[str, str]:
         env = os.environ.copy()
         env["DISPLAY"] = self.display
+        authority = xauthority
+        if authority is None and self.session is not None:
+            authority = self.session.get("xauthority")
+        if authority is not None:
+            env["XAUTHORITY"] = str(authority)
         return env
 
     def _download_dmg(self, file_id: str, token: str, destination: Path) -> None:
@@ -136,11 +144,20 @@ class DarlingRuntime:
             log = log_path.open("wb")
             xvfb = None
             mount = None
+            xauthority = directory / "Xauthority"
+            session_env = self._env(xauthority)
             try:
                 self._download_dmg(file_id, token, image)
+                cookie = secrets.token_hex(16)
+                checked_run(
+                    [self.xauth, "-f", str(xauthority), "add", self.display, "MIT-MAGIC-COOKIE-1", cookie],
+                    timeout=10,
+                )
+                os.chmod(xauthority, 0o600)
                 xvfb = subprocess.Popen(
-                    [self.xvfb, self.display, "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-ac"],
+                    [self.xvfb, self.display, "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-auth", str(xauthority)],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    env=session_env,
                 )
                 time.sleep(1)
                 if xvfb.poll() is not None:
@@ -148,7 +165,7 @@ class DarlingRuntime:
                 guest_image = "/Volumes/SystemRoot" + str(image)
                 attach = checked_run(
                     [self.darling, "shell", "hdiutil", "attach", "-readonly", "-nobrowse", "-plist", guest_image],
-                    timeout=120, binary=True, env=self._env(),
+                    timeout=120, binary=True, env=session_env,
                 )
                 plist = plistlib.loads(attach)
                 entities = plist.get("system-entities", []) if isinstance(plist, dict) else []
@@ -161,7 +178,7 @@ class DarlingRuntime:
                     raise RuntimeError("Darling mounted the DMG but returned no volume mount point.")
                 listing = checked_run(
                     [self.darling, "shell", "find", mount, "-maxdepth", "5", "-type", "d", "-name", "*.app", "-print"],
-                    timeout=60, env=self._env(),
+                    timeout=60, env=session_env,
                 )
                 apps = []
                 for line in listing.splitlines():
@@ -175,6 +192,7 @@ class DarlingRuntime:
                     "directory": directory,
                     "image": image,
                     "mount": mount,
+                    "xauthority": xauthority,
                     "apps": apps,
                     "xvfb": xvfb,
                     "log": log,
@@ -197,7 +215,7 @@ class DarlingRuntime:
                 if mount:
                     subprocess.run(
                         [self.darling, "shell", "hdiutil", "detach", mount],
-                        capture_output=True, timeout=20, check=False, env=self._env(),
+                        capture_output=True, timeout=20, check=False, env=session_env,
                     )
                 if xvfb is not None:
                     xvfb.terminate()
