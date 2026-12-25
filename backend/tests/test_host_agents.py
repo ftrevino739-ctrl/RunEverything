@@ -222,3 +222,70 @@ def test_darling_watchdog_enforces_maximum_session_age(monkeypatch):
     monkeypatch.setattr(darling.time, "time", lambda: 10_000)
     runtime.reap_expired_sessions(idle_timeout=900, max_age=3600, interval=0)
     assert stopped == ["b" * 32]
+
+
+
+def test_android_create_session_boots_single_avd_disables_radios_and_installs_apk(tmp_path, monkeypatch):
+    runtime = android.AndroidRuntime.__new__(android.AndroidRuntime)
+    runtime.api_url = "http://127.0.0.1:8000"
+    runtime.avd_name = "RunEverything_API_37"
+    runtime.boot_timeout = 30
+    runtime.emulator = tmp_path / "emulator"
+    runtime.adb = tmp_path / "adb"
+    runtime.lock = threading.RLock()
+    runtime.session = None
+
+    commands = []
+    def fake_checked_run(args, **kwargs):
+        commands.append(tuple(str(part) for part in args))
+        if args[-1:] == ["devices"]:
+            return "List of devices attached"
+        if args[-2:] == ["get-state"]:
+            return "device"
+        if args[-3:] == ["getprop", "sys.boot_completed"]:
+            return "1"
+        if "resolve-activity" in args:
+            return "com.example.app/.MainActivity"
+        return b"" if kwargs.get("binary") else ""
+
+    class FakeProcess:
+        def __init__(self):
+            self.terminated = False
+            self.killed = False
+        def poll(self):
+            return None
+        def wait(self, timeout=None):
+            return 0
+        def terminate(self):
+            self.terminated = True
+        def kill(self):
+            self.killed = True
+
+    process = FakeProcess()
+    monkeypatch.setattr(android, "checked_run", fake_checked_run)
+    monkeypatch.setattr(android.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(android.subprocess, "run", lambda *args, **kwargs: type("Result", (), {"returncode": 0})())
+    monkeypatch.setattr(android.time, "sleep", lambda _seconds: None)
+    def fake_download(_file_id, _token, destination):
+        destination.write_bytes(b"validated-apk")
+    monkeypatch.setattr(runtime, "_download_apk", fake_download)
+
+    session = runtime.create_session(
+        "a" * 32, "upload-capability-token-123456789012", "com.example.app"
+    )
+
+    assert session["runtime"] == "Android Emulator"
+    assert session["applications"] == [{"id": "com.example.app", "name": "com.example.app"}]
+    assert session["session_token"]
+    emulator_command = next(command for command in commands if str(runtime.emulator) in command)
+    assert "-memory" in emulator_command and emulator_command[emulator_command.index("-memory") + 1] == "1536"
+    assert "-cores" in emulator_command and emulator_command[emulator_command.index("-cores") + 1] == "2"
+    assert ("-no-window" in emulator_command) and ("-wipe-data" in emulator_command)
+    assert any(command[-3:] == ("shell", "svc", "wifi") for command in commands)
+    assert any(command[-4:] == ("shell", "svc", "wifi", "disable") for command in commands)
+    assert any(command[-4:] == ("shell", "svc", "data", "disable") for command in commands)
+    assert any(command[-5:] == ("shell", "settings", "put", "global", "airplane_mode_on") for command in commands)
+    assert any("install" in command and "-r" in command for command in commands)
+
+    runtime.stop(session["id"], "Bearer " + runtime.session["token"])
+    assert runtime.session is None
