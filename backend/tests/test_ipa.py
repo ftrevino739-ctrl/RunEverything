@@ -447,3 +447,20 @@ def test_inspect_ipa_detects_encryption_and_macho_code_signature(tmp_path):
     assert metadata["Encryption"] == "Encrypted"
     assert metadata["Code Signature"] == "Present (LC_CODE_SIGNATURE)"
     assert metadata["Provisioning Profile"] == "Present"
+
+
+def test_local_runtime_worker_scripts_inherit_cross_origin_isolation_headers(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
+    (tmp_path / "resume_image.js").write_text("self.onmessage = () => {};", encoding="utf-8")
+    (tmp_path / "styles.css").write_text("body { margin: 0; }", encoding="utf-8")
+
+    client = TestClient(main.app)
+    worker = client.get("/ios-runtime/resume_image.js")
+    stylesheet = client.get("/ios-runtime/styles.css")
+
+    assert worker.status_code == 200
+    assert worker.headers["cross-origin-resource-policy"] == "same-origin"
+    assert worker.headers["cross-origin-embedder-policy"] == "require-corp"
+    assert worker.headers["x-content-type-options"] == "nosniff"
+    assert stylesheet.status_code == 200
+    assert "cross-origin-embedder-policy" not in stylesheet.headers
