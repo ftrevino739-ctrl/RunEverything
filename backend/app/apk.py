@@ -169,8 +169,8 @@ def inspect_apk(path: Path) -> dict[str,str]:
             metadata.update({
                 "Archive":"Valid APK ZIP structure",
                 "DEX Files":str(dex),
-                "Runtime":"Android Emulator integration pending",
-                "Execution":"Validation only — not yet executable",
+                "Runtime":"Local Android Emulator host agent",
+                "Execution":"Install and launch through the local AVD when the host agent is ready",
             })
             return metadata
     except zipfile.BadZipFile as exc:
