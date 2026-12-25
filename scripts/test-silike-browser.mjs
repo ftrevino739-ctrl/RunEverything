@@ -95,16 +95,35 @@ await send("Network.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", {
   source: `(() => {
     const NativeWorker = self.Worker;
+    self.__silikeWorkerErrors = [];
+    self.__silikePageErrors = [];
+    addEventListener("error", event => self.__silikePageErrors.push({
+      message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno
+    }));
+    addEventListener("unhandledrejection", event => self.__silikePageErrors.push({
+      rejection: String(event.reason?.stack || event.reason || "")
+    }));
     self.Worker = class DiagnosticWorker extends NativeWorker {
       constructor(url, options) {
         super(url, options);
-        this.addEventListener("error", event => console.error(
-          "[worker:error]", {message: event.message, filename: event.filename,
-            lineno: event.lineno, colno: event.colno, error: String(event.error || "")}
-        ));
-        this.addEventListener("messageerror", event => console.error("[worker:messageerror]", String(event)));
+        this.addEventListener("error", event => self.__silikeWorkerErrors.push({
+          message: event.message, filename: event.filename,
+          lineno: event.lineno, colno: event.colno, error: String(event.error || "")
+        }));
+        this.addEventListener("messageerror", event => self.__silikeWorkerErrors.push({
+          messageerror: String(event)
+        }));
       }
     };
+    self.__silikeOpfsProbe = (async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        await root.getDirectoryHandle("runeverything-opfs-probe", {create: true});
+        return "OPFS directory access OK";
+      } catch (error) {
+        return error.name + ": " + error.message;
+      }
+    })();
   })();`,
 });
 await send("Page.navigate", {url});
@@ -124,6 +143,9 @@ const expression = `JSON.stringify((() => {
     })),
     status: el("status")?.textContent || "",
     retryVisible: !!el("prepare-retry") && !el("prepare-retry").hidden,
+    workerErrors: self.__silikeWorkerErrors || [],
+    pageErrors: self.__silikePageErrors || [],
+    opfsProbe: self.__silikeOpfsProbe || "not run",
   };
 })())`;
 
@@ -155,7 +177,7 @@ try {
         const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
         writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
       }
-      throw new Error(`SiLike preparation failed: ${state.stage || state.status}`);
+      throw new Error(`SiLike preparation failed: ${state.stage || state.status}; workerErrors=${JSON.stringify(state.workerErrors)}; pageErrors=${JSON.stringify(state.pageErrors)}; opfs=${state.opfsProbe}`);
     }
     if (state.launcherVisible) {
       if (!state.isolated || !state.sharedArrayBuffer) {
