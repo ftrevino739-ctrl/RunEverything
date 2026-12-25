@@ -48,6 +48,7 @@ jobs:
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
             "emulator" \
             "system-images;android-37.0;google_apis;x86_64"
           test -x "$SDK_ROOT/platform-tools/adb"
