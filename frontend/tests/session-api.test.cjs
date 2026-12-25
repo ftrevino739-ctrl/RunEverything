@@ -154,7 +154,7 @@ test("client rejects unsupported upload formats before making a request", async 
   });
   const ipa = new File(["ipa archive"], "sample.ipa", { type: "application/octet-stream" });
   await assert.rejects(
-    () => client.upload(ipa, "dmg"),
+    () => client.upload(ipa, "rpm"),
     (error) => error.name === "RunEverythingApiError",
   );
 });
