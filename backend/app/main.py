@@ -196,7 +196,7 @@ async def ios_runtime_health() -> dict[str, Any]:
                     raise ValueError("empty")
                 if name.endswith(".wasm"):
                     with path.open("rb") as stream:
-                        if stream.read(4) != b"\\x00asm":
+                        if stream.read(4) != b"\x00asm":
                             raise ValueError("invalid WebAssembly header")
             except (HTTPException, OSError, ValueError):
                 runtime_ok = False
@@ -257,7 +257,7 @@ async def ios_runtime_health() -> dict[str, Any]:
                     if part_path.stat().st_size != encoded_bytes:
                         raise ValueError("encoded part size mismatch")
                     with part_path.open("rb") as stream:
-                        if stream.read(2) != b"\\x1f\\x8b":
+                        if stream.read(2) != b"\x1f\x8b":
                             raise ValueError("part is not gzip data")
                 except (HTTPException, OSError, ValueError):
                     root_ok = False
