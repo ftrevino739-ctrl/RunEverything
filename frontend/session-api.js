@@ -20,6 +20,7 @@
       }
       this.fetch = options.fetch ?? root.fetch.bind(root);
       this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "http://127.0.0.1:8011").replace(/\/+$/, "");
+      this.dmgAgentUrl = String(options.dmgAgentUrl ?? root.RUNEVERYTHING_DMG_AGENT_URL ?? "http://127.0.0.1:8012").replace(/\/+$/, "");
       this.uploadToken = null;
       this.sessionId = null;
       this.sessionToken = null;
@@ -90,6 +91,45 @@
       return response.json();
     }
 
+    async dmgRuntimeHealth() {
+      let response;
+      try {
+        response = await this.fetch(`${this.dmgAgentUrl}/health`, { cache: "no-store" });
+      } catch (_) {
+        throw new RunEverythingApiError("No se pudo conectar con el agente Darling local. Inicia scripts/dmg-host-agent.py en Fedora.");
+      }
+      if (!response.ok) {
+        throw new RunEverythingApiError("El agente Darling local no está disponible.", response.status);
+      }
+      return response.json();
+    }
+
+    async createDmgSession(fileId) {
+      if (!this.uploadToken) {
+        throw new RunEverythingApiError("La autorización del DMG ya no está disponible. Súbelo de nuevo.", 401);
+      }
+      const response = await this.fetch(`${this.dmgAgentUrl}/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file_id: fileId, upload_token: this.uploadToken }),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        let message = "El agente Darling no pudo montar el DMG.";
+        try { message = (await response.json()).detail || message; } catch (_) {}
+        throw new RunEverythingApiError(message, response.status);
+      }
+      const data = await response.json();
+      if (!data.id || !data.session_token) {
+        throw new RunEverythingApiError("El agente Darling no devolvió una sesión válida.");
+      }
+      this.uploadToken = null;
+      this.sessionId = data.id;
+      this.sessionToken = data.session_token;
+      this.sessionBackend = "dmg";
+      return data;
+    }
+
     async createAndroidSession(fileId, packageName) {
       if (!this.uploadToken) {
         throw new RunEverythingApiError("La autorización del APK ya no está disponible. Súbelo de nuevo.", 401);
@@ -121,9 +161,10 @@
     }
 
     async sessionRequest(path, options = {}, authorized = true) {
-      if (this.sessionBackend !== "android") {
+      if (!["android", "dmg"].includes(this.sessionBackend)) {
         return this.request(`/api${path}`, options, authorized);
       }
+      const agentUrl = this.sessionBackend === "dmg" ? this.dmgAgentUrl : this.androidAgentUrl;
       const headers = new Headers(options.headers || {});
       if (authorized) {
         if (!this.sessionToken) {
@@ -133,7 +174,7 @@
       }
       let response;
       try {
-        response = await this.fetch(`${this.androidAgentUrl}${path}`, {
+        response = await this.fetch(`${agentUrl}${path}`, {
           ...options,
           headers,
           cache: "no-store",
@@ -183,12 +224,14 @@
       return response.json();
     }
 
-    async launch(applicationId) {
+    async launch(applicationId, options = {}) {
       this.requireSession();
+      const body = { application_id: applicationId };
+      if (this.sessionBackend === "dmg") body.approved = options.approved === true;
       const response = await this.sessionRequest(`/sessions/${this.sessionId}/launch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ application_id: applicationId }),
+        body: JSON.stringify(body),
       }, true);
       return response.json();
     }
