@@ -22,3 +22,12 @@ Report separate results for runtime boot, IPA installation, app launch, renderin
 ## Reference
 
 SiLike-Android source and README: https://github.com/rippleicethorn/SiLike-Android
+
+
+## Current local browser integration
+
+The pinned SiLike asset installer is now cross-platform (`scripts/install-silike-runtime.py`) and validates the complete runtime tree, WebAssembly headers, root-image manifest, every encoded SHA-256 and every decoded gzip part before replacing the local payload. The API readiness endpoint applies matching size and decompression bounds. GitHub Actions downloads the pinned upstream payload into its ephemeral runner and checks the real API readiness response; it does not commit or redistribute the system image.
+
+The IPA handoff now streams the one-time download into the SiLike file input, reports byte/percentage progress, verifies the declared transfer length, enforces a 512 MB limit and refuses to proceed without cross-origin isolation and SharedArrayBuffer. A blocked popup no longer discards the one-time upload capability.
+
+This validates the local browser handoff, not arbitrary iOS app compatibility. A real IPA still needs a host-side SiLike launch test, and guest CFNetwork/Internet support remains a separate unfinished compatibility layer.
