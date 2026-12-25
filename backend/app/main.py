@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .apk import inspect_apk
+from .dmg import inspect_dmg
 
 import httpx
 from starlette.background import BackgroundTask
@@ -609,6 +610,59 @@ async def upload_apk(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+@app.post("/api/files/dmg")
+async def upload_dmg(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Store and inspect a DMG container without mounting or executing its contents."""
+    filename = Path(file.filename or "disk-image.dmg").name
+    if Path(filename).suffix.lower() != ".dmg":
+        raise HTTPException(status_code=415, detail="This endpoint accepts .dmg files only")
+    file_id = uuid.uuid4().hex
+    destination = UPLOAD_DIR / f"{file_id}.dmg"
+    total = 0
+    digest = hashlib.sha256()
+    try:
+        with destination.open("xb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="DMG exceeds the upload limit")
+                digest.update(chunk)
+                output.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+    if total == 0:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="The uploaded DMG is empty")
+    try:
+        metadata = inspect_dmg(destination)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    upload_token = secrets.token_urlsafe(32)
+    try:
+        store_token_digest(UPLOAD_DIR / f"{file_id}.upload-token", upload_token)
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Could not create upload access token") from exc
+    return {
+        "id": file_id,
+        "upload_token": upload_token,
+        "filename": filename,
+        "size": total,
+        "sha256": digest.hexdigest(),
+        "format": "dmg",
+        "metadata": metadata,
+        "execution": {
+            "available": False,
+            "mode": "validated-upload",
+            "reason": "UDIF inspection is implemented; a local Darling or macOS execution adapter is not connected yet.",
+        },
+    }
+
+
 
 @app.post("/api/files/exe")
 async def upload_exe(file: UploadFile = File(...)) -> dict[str, Any]:
@@ -882,6 +936,7 @@ async def cleanup_backend_sessions(
                 (UPLOAD_DIR / f"{file_id}.exe").unlink(missing_ok=True)
                 (UPLOAD_DIR / f"{file_id}.ipa").unlink(missing_ok=True)
                 (UPLOAD_DIR / f"{file_id}.apk").unlink(missing_ok=True)
+                (UPLOAD_DIR / f"{file_id}.dmg").unlink(missing_ok=True)
                 token_path.unlink(missing_ok=True)
                 expired_uploads += 1
         except OSError:
@@ -976,7 +1031,7 @@ async def public_stop_session(
 def delete_file(file_id: str) -> dict[str, str]:
     if not FILE_ID.fullmatch(file_id):
         raise HTTPException(status_code=400, detail="Invalid file ID")
-    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe", UPLOAD_DIR / f"{file_id}.ipa", UPLOAD_DIR / f"{file_id}.apk"]
+    paths = [UPLOAD_DIR / f"{file_id}.deb", UPLOAD_DIR / f"{file_id}.exe", UPLOAD_DIR / f"{file_id}.ipa", UPLOAD_DIR / f"{file_id}.apk", UPLOAD_DIR / f"{file_id}.dmg"]
     path = next((candidate for candidate in paths if candidate.is_file()), None)
     if path is None:
         raise HTTPException(status_code=404, detail="File not found")
