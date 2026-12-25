@@ -117,3 +117,31 @@ test("IPA bridge rejects malformed capability fragments before making a request"
   assert.equal(state.files.length, 0);
   assert.match(state.status, /invalid or expired/);
 });
+
+
+test("IPA bridge streams transfer progress and checks the declared byte count", async () => {
+  const state = createBrowser({
+    fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), {
+      headers: { "content-length": "4" },
+    }),
+  });
+  await waitForStatus(state, "transferred");
+  assert.equal(state.files.length, 1);
+  assert.equal(state.files[0].size, 4);
+  assert.equal(state.status, "RunEverything: IPA transferred. SiLike is processing the installation.");
+});
+
+test("IPA bridge rejects an oversized response before reading its body", async () => {
+  let bodyRead = false;
+  const state = createBrowser({
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: name => name === "content-length" ? String(512 * 1024 * 1024 + 1) : null },
+      body: { getReader() { bodyRead = true; throw new Error("body must not be read"); } },
+    }),
+  });
+  await waitForStatus(state, "512 MB");
+  assert.equal(bodyRead, false);
+  assert.equal(state.files.length, 0);
+  assert.match(state.status, /512 MB local transfer limit/);
+});
