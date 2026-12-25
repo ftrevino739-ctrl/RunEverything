@@ -292,7 +292,7 @@ class AndroidRuntime:
                     session["pointer"] = None
                     distance = abs(end[0] - start[0]) + abs(end[1] - start[1])
                     if distance > 24:
-                        self._adb("shell", "input", "swipe", str(*start), str(*end), "300")
+                        self._adb("shell", "input", "swipe", str(start[0]), str(start[1]), str(end[0]), str(end[1]), "300")
                     else:
                         self._adb("shell", "input", "tap", str(x), str(y))
                 return {"accepted": True}
