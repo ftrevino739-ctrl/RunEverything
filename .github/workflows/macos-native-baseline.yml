@@ -88,14 +88,15 @@ jobs:
           hdiutil attach "$ROOT/RunEverythingSmoke.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
           test -d "$MOUNT/RunEverythingSmoke.app"
           rm -f /tmp/runeverything-dmg-launched.marker
-          open -n "$MOUNT/RunEverythingSmoke.app"
+          "$MOUNT/RunEverythingSmoke.app/Contents/MacOS/RunEverythingSmoke" > "$ROOT/app.log" 2>&1 &
+          APP_PID=$!
           for _ in $(seq 1 30); do
             test -s /tmp/runeverything-dmg-launched.marker && break
             sleep 1
           done
           test -s /tmp/runeverything-dmg-launched.marker
           grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" /tmp/runeverything-dmg-launched.marker
-          pgrep -f "RunEverythingSmoke" >/dev/null
+          kill -0 "$APP_PID"
           hdiutil detach "$MOUNT" -quiet
           echo "MACOS DMG MOUNT AND APP LAUNCH PASSED"
 
