@@ -628,8 +628,9 @@ async def upload_ipa(file: UploadFile = File(...)) -> dict[str, Any]:
         "metadata": metadata,
         "execution": {
             "available": False,
-            "mode": "validated-upload",
-            "reason": "The IPA has been validated and stored locally, but the SiLike runtime is not integrated yet.",
+            "mode": "local-browser-runtime",
+            "requires_local_assets": True,
+            "reason": "The IPA is validated. Launch still requires the local SiLike assets and browser isolation checks.",
         },
     }
 
@@ -722,8 +723,9 @@ async def upload_apk(file: UploadFile = File(...)) -> dict[str, Any]:
         "metadata": metadata,
         "execution": {
             "available": False,
-            "mode": "validated-upload",
-            "reason": "APK intake and manifest validation are implemented; the isolated Android Emulator runtime is not integrated yet.",
+            "mode": "local-android-host-agent",
+            "requires_local_runtime": True,
+            "reason": "The APK is validated. Launch requires the Android SDK, configured AVD and local host agent.",
         },
     }
 
@@ -775,8 +777,9 @@ async def upload_dmg(file: UploadFile = File(...)) -> dict[str, Any]:
         "metadata": metadata,
         "execution": {
             "available": False,
-            "mode": "validated-upload",
-            "reason": "UDIF inspection is implemented; a local Darling or macOS execution adapter is not connected yet.",
+            "mode": "local-darling-host-agent",
+            "requires_local_runtime": True,
+            "reason": "The DMG is validated. Mounting requires Fedora/Linux, Darling and the local host agent.",
         },
     }
 
