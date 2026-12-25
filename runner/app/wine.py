@@ -96,7 +96,7 @@ async def create_exe_session(
             "WINEDEBUG": "-all",
         }
         init = container.exec_run(
-            ["wineboot", "--init"],
+            ["timeout", "90s", "wineboot", "--init"],
             user="10001:10001",
             environment=prefix_env,
             demux=True,
