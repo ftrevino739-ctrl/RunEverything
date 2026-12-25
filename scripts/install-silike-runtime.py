@@ -151,12 +151,15 @@ def validate_assets(root: Path) -> dict[str, int]:
     expected_offset = 0
     for part in parts:
         digest = part.get("encodedSha256") if isinstance(part, dict) else None
+        decoded_digest = part.get("sha256") if isinstance(part, dict) else None
         offset = part.get("offset") if isinstance(part, dict) else None
         decoded_bytes = part.get("bytes") if isinstance(part, dict) else None
         encoded_bytes = part.get("encodedBytes") if isinstance(part, dict) else None
         if (
             not isinstance(digest, str) or len(digest) != 64
             or any(c not in "0123456789abcdef" for c in digest)
+            or not isinstance(decoded_digest, str) or len(decoded_digest) != 64
+            or any(c not in "0123456789abcdef" for c in decoded_digest)
             or type(offset) is not int or offset != expected_offset
             or type(decoded_bytes) is not int or decoded_bytes <= 0
             or type(encoded_bytes) is not int or not 0 < encoded_bytes <= MAX_EXPANDED_BYTES
@@ -173,13 +176,15 @@ def validate_assets(root: Path) -> dict[str, int]:
         if hasher.hexdigest() != digest:
             raise ValueError(f"System-image SHA-256 mismatch: {digest}")
         decoded_total = 0
+        decoded_hasher = hashlib.sha256()
         with gzip.open(part_path, "rb") as source:
             while chunk := source.read(min(1024 * 1024, decoded_bytes - decoded_total + 1)):
                 decoded_total += len(chunk)
                 if decoded_total > decoded_bytes:
                     raise ValueError(f"System-image part expands beyond its declared size: {digest}")
-        if decoded_total != decoded_bytes:
-            raise ValueError(f"System-image decoded size mismatch: {digest}")
+                decoded_hasher.update(chunk)
+        if decoded_total != decoded_bytes or decoded_hasher.hexdigest() != decoded_digest:
+            raise ValueError(f"System-image decoded size or SHA-256 mismatch: {digest}")
         expected_offset += decoded_bytes
 
     if expected_offset != root_bytes:
