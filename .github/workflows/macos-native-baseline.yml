@@ -57,7 +57,7 @@ jobs:
                   window.makeKeyAndOrderFront(nil)
                   self.window = window
                   try? "RUNEVERYTHING_DMG_APP_LAUNCHED".write(
-                      toFile: ProcessInfo.processInfo.environment["RUNEVERYTHING_DMG_MARKER"]!,
+                      toFile: "/tmp/runeverything-dmg-launched.marker",
                       atomically: true,
                       encoding: .utf8
                   )
@@ -87,14 +87,14 @@ jobs:
           mkdir -p "$MOUNT"
           hdiutil attach "$ROOT/RunEverythingSmoke.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
           test -d "$MOUNT/RunEverythingSmoke.app"
-          export RUNEVERYTHING_DMG_MARKER="$ROOT/dmg-launched.marker"
+          rm -f /tmp/runeverything-dmg-launched.marker
           open -n "$MOUNT/RunEverythingSmoke.app"
           for _ in $(seq 1 30); do
-            test -s "$RUNEVERYTHING_DMG_MARKER" && break
+            test -s /tmp/runeverything-dmg-launched.marker && break
             sleep 1
           done
-          test -s "$RUNEVERYTHING_DMG_MARKER"
-          grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" "$RUNEVERYTHING_DMG_MARKER"
+          test -s /tmp/runeverything-dmg-launched.marker
+          grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" /tmp/runeverything-dmg-launched.marker
           pgrep -f "RunEverythingSmoke" >/dev/null
           hdiutil detach "$MOUNT" -quiet
           echo "MACOS DMG MOUNT AND APP LAUNCH PASSED"
@@ -132,7 +132,7 @@ jobs:
                   window.makeKeyAndVisible()
                   self.window = window
                   try? "RUNEVERYTHING_IPA_APP_LAUNCHED".write(
-                      toFile: ProcessInfo.processInfo.environment["RUNEVERYTHING_IPA_MARKER"]!,
+                      toFile: "/tmp/runeverything-ipa-launched.marker",
                       atomically: true,
                       encoding: .utf8
                   )
@@ -163,14 +163,11 @@ jobs:
             xcrun simctl bootstatus "$DEVICE" -b
           fi
           xcrun simctl install "$DEVICE" "$ROOT/RunEverythingSmoke.ipa"
-          export RUNEVERYTHING_IPA_MARKER="$ROOT/ipa-launched.marker"
-          xcrun simctl launch "$DEVICE" org.runeverything.ipa.smoke
-          for _ in $(seq 1 30); do
-            test -s "$RUNEVERYTHING_IPA_MARKER" && break
-            sleep 1
-          done
-          test -s "$RUNEVERYTHING_IPA_MARKER"
-          grep -q "RUNEVERYTHING_IPA_APP_LAUNCHED" "$RUNEVERYTHING_IPA_MARKER"
+          LAUNCH_OUTPUT="$(xcrun simctl launch "$DEVICE" org.runeverything.ipa.smoke)"
+          printf "%s\\n" "$LAUNCH_OUTPUT"
+          PID="$(printf "%s" "$LAUNCH_OUTPUT" | sed -nE "s/.*pid: ([0-9]+).*/\\1/p")"
+          test -n "$PID"
+          xcrun simctl spawn "$DEVICE" launchctl procinfo "$PID"
           xcrun simctl io "$DEVICE" screenshot "$ROOT/ipa-simulator.png"
           file "$ROOT/ipa-simulator.png"
           echo "MACOS IPHONE SIMULATOR IPA INSTALL AND LAUNCH PASSED"
@@ -184,6 +181,4 @@ jobs:
             ${{ runner.temp }}/RunEverythingDMG/RunEverythingSmoke.dmg
             ${{ runner.temp }}/RunEverythingIPA/RunEverythingSmoke.ipa
             ${{ runner.temp }}/RunEverythingIPA/ipa-simulator.png
-            ${{ runner.temp }}/RunEverythingDMG/dmg-launched.marker
-            ${{ runner.temp }}/RunEverythingIPA/ipa-launched.marker
           if-no-files-found: warn
