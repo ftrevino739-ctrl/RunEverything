@@ -25,7 +25,7 @@ The inspected `rippleicethorn/SiLike-Android` source describes a browser-hosted 
 - The page's IPA flow installs a selected IPA into the guest environment. The source's current browser page fetches its sample catalogue/IPA; it does not expose a general-purpose guest networking bridge in the inspected `silike.js`.
 - The SiLike README explicitly lists missing Darwin/CFNetwork interfaces, including `CFHTTPMessage*`, as a cause of apps that install and launch but remain on a white startup screen.
 
-The SiLike README also distinguishes the Apache-2.0 web-shell files from the bundled runtime and system-image assets. Before copying bundled runtime binaries into RunEverything or redistributing them, their applicable terms and provenance must be verified. This is a repository integration requirement, not something the user needs to decide.
+The SiLike README also distinguishes the Apache-2.0 web-shell files from the bundled runtime and system-image assets. Before copying bundled runtime binaries into RunEverything or redistributing them, their applicable terms and provenance must be verified. This is a repository integration requirement, not something the user needs to decide. See [the network milestone plan](ios-networking.md) for the guest Internet work.
 
 ## Local asset acquisition
 

@@ -10,9 +10,9 @@ A user uploads an application package, selects **Run**, and interacts with the a
 |---|---|---|
 | DEB | Linux container + virtual display | First target. Package metadata and upload are implemented first. |
 | EXE | Windows VM or compatible isolated runtime | Compatibility varies by application. |
-| APK | Android emulator/container | Requires Android system image and graphics/audio handling. |
+| APK | Android Emulator (QEMU) on the local host | Safe upload and binary-manifest inspection are implemented; isolated AVD, ADB lifecycle, display/input and egress controls remain. Use WHPX on Windows and KVM on Linux. |
 | IPA | Independently implemented compatibility layer or licensed Apple environment | App Store encryption and platform restrictions apply. |
-| DMG | macOS environment on supported Apple hardware | macOS licensing and hardware restrictions apply. |
+| DMG | Local macOS host; Virtualization.framework only on supported Mac hardware | A DMG is a disk image. Inspect/mount read-only first; execution requires macOS. Remote VM/service use has additional Apple SLA restrictions. |
 
 ## Services
 
