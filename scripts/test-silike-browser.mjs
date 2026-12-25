@@ -50,6 +50,21 @@ socket.addEventListener("message", event => {
     const text = args.map(arg => arg.value ?? arg.description ?? "").join(" ");
     if (text.trim()) console.log(`[page:${message.params.type}] ${text.slice(0, 400)}`);
   }
+  if (message.method === "Network.requestWillBeSent") {
+    const requestUrl = message.params.request.url;
+    if (/root-image|parts\\.json|part\\.gz|resume_image/.test(requestUrl)) {
+      console.log(`[network:request] ${message.params.request.method} ${requestUrl}`);
+    }
+  }
+  if (message.method === "Network.responseReceived") {
+    const response = message.params.response;
+    if (/root-image|parts\\.json|part\\.gz|resume_image/.test(response.url)) {
+      console.log(`[network:response] ${response.status} ${response.url}`);
+    }
+  }
+  if (message.method === "Network.loadingFailed") {
+    console.log(`[network:failed] ${message.params.errorText} ${message.params.requestId}`);
+  }
   if (message.method === "Runtime.exceptionThrown") {
     const details = message.params.exceptionDetails || {};
     console.log(`[page:exception] ${details.text || "exception"} ${details.exception?.description || ""}`.slice(0, 800));
@@ -76,6 +91,22 @@ async function evaluate(expression) {
 await send("Runtime.enable");
 await send("Page.enable");
 await send("Log.enable");
+await send("Network.enable");
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `(() => {
+    const NativeWorker = self.Worker;
+    self.Worker = class DiagnosticWorker extends NativeWorker {
+      constructor(url, options) {
+        super(url, options);
+        this.addEventListener("error", event => console.error(
+          "[worker:error]", {message: event.message, filename: event.filename,
+            lineno: event.lineno, colno: event.colno, error: String(event.error || "")}
+        ));
+        this.addEventListener("messageerror", event => console.error("[worker:messageerror]", String(event)));
+      }
+    };
+  })();`,
+});
 await send("Page.navigate", {url});
 
 const expression = `JSON.stringify((() => {
@@ -120,6 +151,10 @@ try {
       last = line;
     }
     if (state.retryVisible && !state.launcherVisible) {
+      if (screenshotPath) {
+        const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
+        writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
+      }
       throw new Error(`SiLike preparation failed: ${state.stage || state.status}`);
     }
     if (state.launcherVisible) {
