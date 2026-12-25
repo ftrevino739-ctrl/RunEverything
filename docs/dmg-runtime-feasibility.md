@@ -56,3 +56,12 @@ Do not disable Gatekeeper, signature checks or macOS security on a Mac. Darling 
 - darling-dmg read-only and APFS support: https://github.com/darlinghq/darling-dmg
 - Apple Virtualization.framework: https://developer.apple.com/documentation/virtualization
 - Apple macOS Software License Agreements: https://www.apple.com/legal/sla/
+
+
+## Browser-connected Fedora host agent
+
+`scripts/dmg-host-agent.py` is the local bridge used by Execute. It binds to `127.0.0.1:8012`, accepts only the configured HTTPS Pages origin, fetches the staged DMG with its one-time upload capability, and mounts the image read-only through Darling `hdiutil`. It then catalogs `.app` bundles, starts a dedicated Xvfb display, captures that display as PNG, and maps browser pointer/keyboard events to `xdotool`.
+
+Launching a selected app requires a separate explicit confirmation in the browser. The agent only accepts an application path returned by its own mount catalog; it does not accept arbitrary shell commands. Stop detaches the image and destroys the Xvfb display and staging directory.
+
+**Security boundary:** Darling is a compatibility layer, not a VM or security sandbox. The app runs with the local user's privileges and may access the host network. This route is therefore for trusted DMGs only and is not suitable for public multi-user uploads. The agent's loopback binding and origin check reduce remote drive-by access but do not turn Darling into a sandbox. `.pkg` installer scripts are not run. GUI behavior depends on Darling's experimental support; no real DMG was launched in CI.
