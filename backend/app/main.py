@@ -397,9 +397,9 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
         return result
 
     magic = data[:4]
-    if magic == b"\\xcf\\xfa\\xed\\xfe":
+    if magic == bytes((0xCF, 0xFA, 0xED, 0xFE)):
         endian = "<"
-    elif magic == b"\\xfe\\xed\\xfa\\xcf":
+    if magic == bytes((0xCF, 0xFA, 0xED, 0xFE)):
         endian = ">"
     else:
         return result
@@ -490,7 +490,7 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 name = entry.filename
                 pure = PurePosixPath(name)
                 if (
-                    not name or "\\x00" in name or "\\\\" in name
+                    not name or chr(0) in name or chr(92) in name
                     or name.startswith("/") or pure.is_absolute()
                     or any(part in {"", ".", ".."} for part in name.rstrip("/").split("/"))
                 ):
