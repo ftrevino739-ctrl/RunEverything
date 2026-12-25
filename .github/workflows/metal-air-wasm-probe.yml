@@ -1,0 +1,50 @@
+name: Metal AIR translator WebAssembly probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/metal-air-wasm-probe.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/metal-air-wasm-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out RunEverything
+        uses: actions/checkout@v4
+
+      - name: Check out pinned Metal AIR to SPIR-V translator
+        uses: actions/checkout@v4
+        with:
+          repository: steelbrain/metal2vulkan
+          ref: a0e49ae9117ace103051760919f023e596eef465
+          path: .ci/metal2vulkan
+          persist-credentials: false
+
+      - name: Install the translator's pinned Rust toolchain and WebAssembly target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-11-03
+          targets: wasm32-unknown-unknown
+
+      - name: Compile the AIR parser to WebAssembly
+        working-directory: .ci/metal2vulkan
+        run: cargo build -p metal2vulkan-air --target wasm32-unknown-unknown --release
+
+      - name: Compile the Metal AIR to SPIR-V translator to WebAssembly
+        working-directory: .ci/metal2vulkan
+        run: cargo build -p metal2vulkan --lib --target wasm32-unknown-unknown --release --no-default-features
+
+      - name: Record binary sizes without publishing translator binaries
+        run: |
+          ls -lh .ci/metal2vulkan/target/wasm32-unknown-unknown/release/deps/libmetal2vulkan_air-*.rlib
+          ls -lh .ci/metal2vulkan/target/wasm32-unknown-unknown/release/deps/libmetal2vulkan-*.rlib
+          echo "This probe compiles upstream code only. It does not copy upstream sources or binaries into RunEverything."
