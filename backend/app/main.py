@@ -456,8 +456,8 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 "Minimum iOS": str(info.get("MinimumOSVersion") or "Not specified")[:50],
                 "Executable": executable,
                 "Archive": "Valid IPA structure",
-                "Runtime": "SiLike integration pending",
-                "Execution": "Validation only — not yet executable",
+                "Runtime": "SiLike local browser runtime (requires local assets)",
+                "Execution": "Launch available when local SiLike assets and browser isolation checks pass",
             }
             return metadata
     except zipfile.BadZipFile as exc:
