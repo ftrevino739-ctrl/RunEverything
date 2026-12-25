@@ -52,7 +52,7 @@ jobs:
             "build-tools;35.0.0" \
             "ndk;27.2.12479018" \
             "emulator" \
-            "system-images;android-37.0;google_apis;x86_64"
+            "system-images;android-37.0;google_apis_playstore;x86_64"
           test -x "$SDK_ROOT/platform-tools/adb"
           test -x "$SDK_ROOT/emulator/emulator"
           test -f "$SDK_ROOT/platforms/android-35/android.jar"
@@ -82,7 +82,7 @@ jobs:
           mkdir -p "$AVD_HOME"
           echo "ANDROID_AVD_HOME=$AVD_HOME" >> "$GITHUB_ENV"
           export ANDROID_AVD_HOME="$AVD_HOME"
-          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-37.0;google_apis;x86_64" --device pixel_2 --path "$AVD_HOME/$AVD_NAME.avd"
+          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-37.0;google_apis_playstore;x86_64" --device pixel_2 --path "$AVD_HOME/$AVD_NAME.avd"
           avdmanager list avd
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
