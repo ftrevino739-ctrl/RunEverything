@@ -279,6 +279,20 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert bad_hash.json()["available"] is False
     assert any("part.gz" in item for item in bad_hash.json()["missing"])
 
+    malformed_gzip = b"\\x1f\\x8b" + b"\\x00" * (len(compressed_part) - 2)
+    malformed_id = hashlib.sha256(malformed_gzip).hexdigest()
+    manifest_path = root_dir / f"{root_id}.parts.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["parts"][0]["encodedSha256"] = malformed_id
+    manifest["parts"][0]["encodedBytes"] = len(malformed_gzip)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    (root_dir / f"{part_id}.part.gz").unlink()
+    (root_dir / f"{malformed_id}.part.gz").write_bytes(malformed_gzip)
+    invalid_gzip = client.get("/api/ios/runtime/health")
+    assert invalid_gzip.status_code == 200
+    assert invalid_gzip.json()["available"] is False
+    assert any("part.gz" in item for item in invalid_gzip.json()["missing"])
+
 
 def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
