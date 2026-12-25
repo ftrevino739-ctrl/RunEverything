@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import plistlib
@@ -268,6 +269,17 @@ async def ios_runtime_health() -> dict[str, Any]:
                         raise ValueError("part is not gzip data")
                     if digest.hexdigest() != encoded_hash:
                         raise ValueError("encoded part SHA-256 mismatch")
+                    decoded_total = 0
+                    with gzip.open(part_path, "rb") as decoded:
+                        while True:
+                            chunk = decoded.read(min(1024 * 1024, decoded_bytes - decoded_total + 1))
+                            if not chunk:
+                                break
+                            decoded_total += len(chunk)
+                            if decoded_total > decoded_bytes:
+                                raise ValueError("decoded part exceeds its declared size")
+                    if decoded_total != decoded_bytes:
+                        raise ValueError("decoded part size does not match its manifest")
                 except (HTTPException, OSError, ValueError):
                     root_ok = False
                     missing.append(f"{part_name} (missing, wrong size or invalid gzip)")
