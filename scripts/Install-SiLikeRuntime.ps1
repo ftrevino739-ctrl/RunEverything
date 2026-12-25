@@ -34,7 +34,7 @@ Write-Host "La descarga contiene aproximadamente 63 MB de recursos desplegados, 
 $Confirmation = Read-Host "Para continuar con la descarga local escribe DESCARGAR"
 if ($Confirmation -cne "DESCARGAR") {
     Write-Host "Operación cancelada; no se descargó ningún archivo." -ForegroundColor Yellow
-    exit 2
+    return
 }
 
 $Archive = $null
@@ -157,7 +157,7 @@ try {
     }
 
     $RootUrl = [string]$Prepared.root.url
-    if ($RootUrl -notmatch "^\\./root-image/[a-f0-9]{64}\\.parts\\.json$") {
+    if ($RootUrl -notmatch "^\./root-image/[a-f0-9]{64}\.parts\.json$") {
         throw "prepared.json contiene una referencia de imagen de sistema inválida."
     }
     $ManifestRelative = $RootUrl.Substring(2).Replace("/", [System.IO.Path]::DirectorySeparatorChar)
@@ -253,8 +253,8 @@ try {
     Write-Host "Estos archivos permanecen en local-runtime/silike y no se agregan a Git."
 }
 catch {
-    Write-Error ("No se pudo preparar el runtime SiLike: " + $_.Exception.Message)
-    exit 1
+    Write-Host ("ERROR: No se pudo preparar el runtime SiLike: " + $_.Exception.Message) -ForegroundColor Red
+    throw
 }
 finally {
     if ($null -ne $Archive) {
