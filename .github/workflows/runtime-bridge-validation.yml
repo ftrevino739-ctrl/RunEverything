@@ -92,7 +92,7 @@ jobs:
             >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
           BROWSER_PID=$!
           node scripts/test-silike-browser.mjs --url http://127.0.0.1:8000/ios-runtime/?gputrace=1 \
-            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-shot "$RUNNER_TEMP/silike-sample-app.png"
+            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png"
       - name: Upload SiLike browser boot evidence
         if: always()
         uses: actions/upload-artifact@v4
