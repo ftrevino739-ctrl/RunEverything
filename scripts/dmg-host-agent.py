@@ -247,8 +247,7 @@ class DarlingRuntime:
 
     def screen(self, session_id: str, authorization: str) -> bytes:
         with self.lock:
-            session = self._require(session_id, authorization)
-            session["last_activity"] = time.time()
+            self._require(session_id, authorization)
             env = self._env()
             raw = checked_run([self.xwd, "-display", self.display, "-root", "-silent"], timeout=15, binary=True, env=env)
             command = [self.convert, "xwd:-", "png:-"]
@@ -260,7 +259,8 @@ class DarlingRuntime:
 
     def input(self, session_id: str, authorization: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
-            self._require(session_id, authorization)
+            session = self._require(session_id, authorization)
+            session["last_activity"] = time.time()
             env = self._env()
             if kind == "move":
                 x, y = payload.get("x"), payload.get("y")
