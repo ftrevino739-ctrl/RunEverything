@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -48,6 +49,7 @@ def main() -> int:
     parser.add_argument("--avd-name", default="RunEverything_API_37")
     parser.add_argument("--boot-timeout", type=int, default=240)
     parser.add_argument("--screenshot", type=Path, default=Path("android-smoke.png"))
+    parser.add_argument("--expect-text", help="Require this exact visible TextView string in the launched app.")
     args = parser.parse_args()
 
     apk = args.apk.expanduser().resolve(strict=True)
@@ -121,7 +123,28 @@ def main() -> int:
         components = [line.strip() for line in resolved.splitlines() if "/" in line]
         if not components or not re.fullmatch(r"[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+", components[-1]):
             raise RuntimeError("Android Package Manager could not resolve a launcher activity.")
-        adb_call("shell", "am", "start", "-n", components[-1])
+        launch_output = adb_call("shell", "am", "start", "-W", "-n", components[-1], timeout=60)
+        if "Status: ok" not in launch_output and "Activity:" not in launch_output:
+            raise RuntimeError(f"Android did not confirm the launcher activity started: {launch_output[-1000:]}")
+
+        if args.expect_text:
+            if len(args.expect_text) > 256 or any(ord(character) < 32 for character in args.expect_text):
+                raise RuntimeError("--expect-text must be at most 256 printable characters.")
+            xml_remote = "/sdcard/RunEverything-ui.xml"
+            adb_call("shell", "uiautomator", "dump", "--compressed", xml_remote, timeout=60)
+            xml_text = adb_call("shell", "cat", xml_remote, timeout=20)
+            try:
+                ui_root = ET.fromstring(xml_text)
+            except ET.ParseError as exc:
+                raise RuntimeError("Android UIAutomator returned malformed screen XML.") from exc
+            visible_text = [node.attrib.get("text", "") for node in ui_root.iter()]
+            if args.expect_text not in visible_text:
+                raise RuntimeError(
+                    "The app launched but its expected visible text was not found on screen: "
+                    + repr(args.expect_text)
+                )
+            print(f"Visible UI assertion passed: {args.expect_text}")
+
         remote = "/sdcard/RunEverything-smoke.png"
         adb_call("shell", "screencap", "-p", remote)
         args.screenshot.parent.mkdir(parents=True, exist_ok=True)
