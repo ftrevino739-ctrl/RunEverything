@@ -157,6 +157,28 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         }));
       }
     };
+    self.__silikeGpuProbe = {state: "pending"};
+    if (!navigator.gpu) {
+      self.__silikeGpuProbe = {available: false, reason: "navigator.gpu missing"};
+    } else {
+      navigator.gpu.requestAdapter({powerPreference: "high-performance"})
+        .then(async adapter => {
+          if (!adapter) return {available: false, reason: "requestAdapter returned null"};
+          const info = adapter.info ? {
+            vendor: adapter.info.vendor, architecture: adapter.info.architecture,
+            device: adapter.info.device, description: adapter.info.description
+          } : {};
+          const features = [...adapter.features];
+          try {
+            const device = await adapter.requestDevice();
+            return {available: true, device: !!device, info, features};
+          } catch (error) {
+            return {available: true, device: false, info, features, reason: error.name + ": " + error.message};
+          }
+        })
+        .then(result => { self.__silikeGpuProbe = result; })
+        .catch(error => { self.__silikeGpuProbe = {available: false, reason: error.name + ": " + error.message}; });
+    }
     self.__silikeOpfsProbe = {state: "pending"};
     (async () => {
       try {
@@ -190,6 +212,7 @@ const expression = `JSON.stringify((() => {
     isolated: self.crossOriginIsolated === true,
     sharedArrayBuffer: typeof self.SharedArrayBuffer === "function",
     webgpu: !!navigator.gpu,
+    gpuProbe: self.__silikeGpuProbe || {state: "not-run"},
     stage: el("preparation-stage")?.textContent || "",
     launcherVisible: !!el("launcher") && !el("launcher").hidden,
     apps: [...document.querySelectorAll("#installed .app")].map(node => ({
@@ -225,6 +248,7 @@ try {
       isolated: state.isolated,
       sharedArrayBuffer: state.sharedArrayBuffer,
       webgpu: state.webgpu,
+      gpuProbe: state.gpuProbe,
       stage: state.stage,
       launcherVisible: state.launcherVisible,
       appCount: state.apps.length,
