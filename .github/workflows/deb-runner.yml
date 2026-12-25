@@ -1,0 +1,40 @@
+name: Debian package runner
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "runner/**"
+      - "backend/**"
+      - "scripts/e2e_deb_smoke.sh"
+      - ".github/workflows/deb-runner.yml"
+      - "compose.yaml"
+  pull_request:
+    paths:
+      - "runner/**"
+      - "backend/**"
+      - "scripts/e2e_deb_smoke.sh"
+      - ".github/workflows/deb-runner.yml"
+      - "compose.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run runner unit tests
+        working-directory: runner
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q
+      - name: Validate Compose configuration and smoke script
+        run: |
+          docker compose --env-file .env.example config --quiet
+          bash -n scripts/e2e_deb_smoke.sh
+      - name: Build sandbox and test DEB upload-to-desktop flow
+        run: bash scripts/e2e_deb_smoke.sh
