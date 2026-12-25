@@ -83,6 +83,54 @@ def test_upload_apk_stores_and_deletes(tmp_path,monkeypatch):
     p=tmp_path/f'{d["id"]}.apk'; assert p.is_file()
     assert c.delete(f'/api/files/{d["id"]}').status_code==200 and not p.exists()
 
+
+def test_apk_download_consumes_one_time_capability_and_deletes_staged_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    client = TestClient(main.app)
+    payload = apk_bytes()
+    upload = client.post(
+        "/api/files/apk",
+        files={"file": ("sample.apk", payload, "application/vnd.android.package-archive")},
+    )
+    assert upload.status_code == 200
+    data = upload.json()
+    staged = tmp_path / f'{data["id"]}.apk'
+    assert staged.is_file()
+
+    response = client.get(
+        f'/api/files/{data["id"]}/apk',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+    assert response.status_code == 200
+    assert response.content == payload
+    assert not staged.exists()
+    assert not (tmp_path / f'{data["id"]}.upload-token').exists()
+
+    replay = client.get(
+        f'/api/files/{data["id"]}/apk',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+    assert replay.status_code == 404
+
+
+def test_apk_download_rejects_invalid_or_expired_capability(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    client = TestClient(main.app)
+    payload = apk_bytes()
+    upload = client.post(
+        "/api/files/apk",
+        files={"file": ("sample.apk", payload, "application/vnd.android.package-archive")},
+    )
+    data = upload.json()
+    response = client.get(
+        f'/api/files/{data["id"]}/apk',
+        headers={"Authorization": "Bearer " + "x" * 40},
+    )
+    assert response.status_code == 401
+    assert (tmp_path / f'{data["id"]}.apk').is_file()
+
+
 def test_upload_apk_rejects_wrong_extension_and_oversize(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"UPLOAD_DIR",tmp_path); monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",1024)
     c=TestClient(main.app)
