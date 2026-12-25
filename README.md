@@ -10,7 +10,7 @@ Un mini escritorio web con una sola aplicación: **Execute**. El usuario elige e
 - **Escritorio:** interfaz web a pantalla completa con barra ASCII inferior, Xvfb 1280×800, Openbox y controles de ratón (movimiento, clic y arrastre) y teclado.
 - **Transporte:** capturas PNG autenticadas cada ~0,7 segundos. Sigue siendo un transporte por imágenes, no VNC/WebRTC; la latencia depende del equipo y de la carga de Docker.
 - **Prueba integral:** CI construye las imágenes, levanta API y runner con Docker Compose, sube e instala un `.deb`, descubre y lanza XTerm, captura PNG, envía clic/texto/tecla y detiene la sesión. El flujo Wine compila un ejecutable PE de prueba, lo sube, inicializa Wine, lanza la aplicación y verifica la captura PNG. [Última ejecución integral correcta](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/51639192458).
-- **Formatos ejecutables principales:** `.deb` y `.exe` en runners separados. **IPA:** recepción segura, servidor SiLike aislado y transferencia de un solo uso conectados; el instalador local valida estructura, manifiesto, hashes, WASM y partes de la imagen antes de marcar los recursos como listos. Falta demostrar un arranque y una instalación reales con una IPA de prueba. **APK:** agente local de Android conectado a Execute; descarga el APK con una capacidad de un solo uso, arranca un único AVD, desactiva la red invitada, instala el paquete, abre su actividad y transmite capturas PNG y controles táctiles/teclado. Falta validar el ciclo completo en el PC y añadir un broker de red seguro para apps que necesiten Internet. **DMG:** agente local Fedora/Darling conectado a Execute; monta la imagen en solo lectura, lista bundles `.app` y puede mostrar el escritorio Xvfb con capturas y entrada. La apertura requiere confirmación explícita: Darling no es un sandbox, por lo que solo deben usarse imágenes de confianza. Los instaladores `.pkg` no se ejecutan automáticamente.
+- **Formatos ejecutables principales:** `.deb` y `.exe` en runners separados. **IPA:** recepción segura, servidor SiLike aislado y transferencia de un solo uso conectados; el instalador local valida estructura, manifiesto, hashes, WASM y partes de la imagen antes de marcar los recursos como listos. Falta demostrar un arranque y una instalación reales con una IPA de prueba. **APK:** agente local de Android conectado a Execute; descarga el APK con una capacidad de un solo uso, arranca un único AVD, instala el paquete, abre su actividad y transmite capturas PNG y controles táctiles/teclado. La red permanece desactivada por defecto y existe un modo explícito `--allow-network`; aún falta un firewall de salida por proceso/broker para aislar los destinos accesibles. **DMG:** agente local Fedora/Darling conectado a Execute; monta la imagen en solo lectura, lista bundles `.app` y puede mostrar el escritorio Xvfb con capturas y entrada. La apertura requiere confirmación explícita: Darling no es un sandbox, por lo que solo deben usarse imágenes de confianza. Los instaladores `.pkg` no se ejecutan automáticamente.
 
 ## Ejecutar gratis desde Windows 11
 
@@ -49,13 +49,28 @@ Los agentes se ejecutan fuera de Docker en tu propio equipo y solo escuchan en `
 python scripts/install-android-runtime.py
 ```
 
-Después, en otra terminal, inicia el agente:
+Después, en otra terminal, inicia el agente con la red desactivada (valor predeterminado):
 
 ```bash
 python scripts/android-host-agent.py
 ```
 
-El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha en `127.0.0.1:8011` y acepta el origen oficial de GitHub Pages. La web puede solicitar acceso a la red local. Solo se permite un AVD activo. Las sesiones se cierran tras 15 minutos sin interacción o una hora de duración máxima. El agente desactiva las radios Wi-Fi/datos y activa modo avión, pero esto NO equivale a un firewall de egress del host: no ejecutes APK desconocidos hasta añadir y probar ese aislamiento.
+El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha en `127.0.0.1:8011` y acepta el origen oficial de GitHub Pages. Solo se permite un AVD activo. Las sesiones se cierran tras 15 minutos sin interacción o una hora de duración máxima.
+
+Para apps que necesitan Internet, activa la red de forma explícita:
+
+```bash
+python scripts/android-host-agent.py --allow-network
+```
+
+En Fedora, si usas el lanzador combinado, primero detén los servicios y vuelve a iniciarlos con:
+
+```bash
+scripts/runeverything-host.sh stop
+RUNEVERYTHING_ANDROID_ALLOW_NETWORK=1 scripts/runeverything-host.sh start
+```
+
+Con esta opción el agente activa Wi-Fi y datos móviles dentro del invitado. **No hay todavía un firewall de salida por proceso ni un broker que limite destinos:** la app puede comunicarse con la red a la que tenga acceso el emulador. Úsalo únicamente con APK de confianza y evita introducir credenciales importantes en aplicaciones desconocidas. La opción permanece desactivada por defecto.
 
 **DMG (Fedora con Darling):** instala Darling y las herramientas de escritorio `Xvfb`, `xdotool`, `xwd` e ImageMagick; después inicia:
 
@@ -107,7 +122,7 @@ Los tokens de capacidad no equivalen a cuentas de usuario. Aún faltan autentica
 El orden de desarrollo es:
 
 1. **Apple `.ipa`.** SiLike local, página aislada COOP/COEP, puente de transferencia de un solo uso y verificación de presencia, integridad y firmas estructurales de WASM/partes del root image están implementados. Falta demostrar el arranque real del runtime, instalación/lanzamiento de una IPA, gráficos/controles y red invitada. No es iOS nativo y no se promete compatibilidad con Roblox.
-2. **Android `.apk`.** Upload/inspección, SDK/AVD bootstrap y agente local de loopback conectados a Execute; el agente instala, lanza, captura PNG y transmite entrada. Falta probar el flujo en el PC real, comprobar WHPX/KVM y añadir firewall/broker de egress; los toggles de radio Android no sustituyen el firewall.
+2. **Android `.apk`.** Upload/inspección, SDK/AVD bootstrap y agente local de loopback conectados a Execute; CI ya ha arrancado Android 17 en una VM, instalado/abierto un APK firmado de prueba y verificado en pantalla una biblioteca JNI ARM64. El agente instala, lanza, captura PNG y transmite entrada. La red tiene un opt-in explícito, pero no sustituye a un firewall/broker de egress.
 3. **macOS `.dmg`.** Upload/inspección UDIF, agente Fedora/Darling de loopback, montaje read-only, catálogo `.app`, display Xvfb y puente PNG/entrada están conectados. Falta probarlo con DMGs reales en Fedora y confirmar la estabilidad gráfica. Darling no es un sandbox: solo imágenes y apps de confianza. La ruta nativa Mac/Virtualization.framework sigue separada. iDroid continúa siendo una alternativa experimental para hosts ARM64/Apple Silicon, no para el PC x86-64 actual.
 4. **Fedora/Linux `.rpm`.** Añadir un adaptador con imagen Fedora independiente, DNF/RPM, resolución de dependencias, escritorio, pantalla/controles y limpieza de sesión. No ejecutar scripts RPM en el host.
 5. **Flatpak `.flatpak` / referencias Flatpak.** Investigar un runtime Flatpak dedicado. Requiere runtimes OSTree, bubblewrap, portales, D-Bus y permisos; no se tratará como un archivo que se pueda instalar dentro del contenedor Debian actual. Primero decidir si la ruta será un host agent local o un sandbox Fedora especializado.
