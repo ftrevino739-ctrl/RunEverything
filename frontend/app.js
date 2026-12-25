@@ -307,7 +307,13 @@
       name: selectedFile.name,
     });
     const runtimeUrl = `${LOCAL_API}/ios-runtime/#${fragment.toString()}`;
-    window.open(runtimeUrl, "_blank", "noopener,noreferrer");
+    const runtimeWindow = window.open("about:blank", "_blank");
+    if (!runtimeWindow) {
+      setStatus("El navegador bloqueó la ventana de SiLike. Permite las ventanas emergentes para este sitio e inténtalo de nuevo; el archivo sigue autorizado.", "error");
+      return;
+    }
+    runtimeWindow.opener = null;
+    runtimeWindow.location.replace(runtimeUrl);
     client.uploadToken = null;
     $("#start-session").disabled = true;
     setStatus("Local SiLike runtime opened. The one-time IPA transfer will begin there.", "success");
