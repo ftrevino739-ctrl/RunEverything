@@ -228,9 +228,9 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
         "silike-shaders.js", "silike-shaders.wasm",
         "neo_wgsl.wasm", "bundle_fetch.js", "image_fetch.js",
     ):
-        payload = b"\\x00asm\\x01\\x00\\x00\\x00" if name.endswith(".wasm") else b"runtime"
+        payload = b"\x00asm\x01\x00\x00\x00" if name.endswith(".wasm") else b"runtime"
         (runtime_dir / name).write_bytes(payload)
-    compressed_part = b"\\x1f\\x8broot part"
+    compressed_part = b"\x1f\x8broot part"
     decoded_part = b"decoded root image bytes"
     (root_dir / f"{root_id}.parts.json").write_text(
         json.dumps({
@@ -262,7 +262,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     bad_wasm = client.get("/api/ios/runtime/health")
     assert bad_wasm.json()["available"] is False
     assert any("silike-runtime.wasm" in item for item in bad_wasm.json()["missing"])
-    (runtime_dir / "silike-runtime.wasm").write_bytes(b"\\x00asm\\x01\\x00\\x00\\x00")
+    (runtime_dir / "silike-runtime.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
 
     (root_dir / f"{part_id}.part.gz").write_bytes(b"short")
     bad_part = client.get("/api/ios/runtime/health")
