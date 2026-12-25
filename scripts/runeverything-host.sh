@@ -113,7 +113,14 @@ case "${1:-start}" in
 
     if [[ -x "$SDK_ROOT/emulator/emulator" && -x "$SDK_ROOT/platform-tools/adb" ]] \
       && "$SDK_ROOT/emulator/emulator" -list-avds 2>/dev/null | grep -Fxq "RunEverything_API_37"; then
-      start_service android-agent env ANDROID_SDK_ROOT="$SDK_ROOT" RUNEVERYTHING_ALLOWED_ORIGIN="$ORIGIN" "$PYTHON" "$ROOT/scripts/android-host-agent.py" --host 127.0.0.1 --port 8011 --api-url "$API_URL" --origin "$ORIGIN" --avd-name RunEverything_API_37
+      ANDROID_AGENT_ARGS=(--host 127.0.0.1 --port 8011 --api-url "$API_URL" --origin "$ORIGIN" --avd-name RunEverything_API_37)
+      if [[ "${RUNEVERYTHING_ANDROID_ALLOW_NETWORK:-0}" == "1" ]]; then
+        ANDROID_AGENT_ARGS+=(--allow-network)
+        echo "WARNING: Android guest Internet is enabled without an egress firewall. Only run APKs you trust."
+      else
+        echo "Android guest Internet is disabled. Enable it explicitly with RUNEVERYTHING_ANDROID_ALLOW_NETWORK=1."
+      fi
+      start_service android-agent env ANDROID_SDK_ROOT="$SDK_ROOT" RUNEVERYTHING_ALLOWED_ORIGIN="$ORIGIN" "$PYTHON" "$ROOT/scripts/android-host-agent.py" "${ANDROID_AGENT_ARGS[@]}"
     else
       echo "APK agent not started: install the Android SDK/RunEverything_API_37 AVD first:"
       echo "  $PYTHON $ROOT/scripts/install-android-runtime.py"
