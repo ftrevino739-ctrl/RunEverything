@@ -262,8 +262,12 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
             self.killed = True
 
     process = FakeProcess()
+    process_commands = []
+    def fake_popen(args, **kwargs):
+        process_commands.append(tuple(str(part) for part in args))
+        return process
     monkeypatch.setattr(android, "checked_run", fake_checked_run)
-    monkeypatch.setattr(android.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(android.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(android.subprocess, "run", lambda *args, **kwargs: type("Result", (), {"returncode": 0})())
     monkeypatch.setattr(android.time, "sleep", lambda _seconds: None)
     def fake_download(_file_id, _token, destination):
@@ -277,7 +281,7 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
     assert session["runtime"] == "Android Emulator"
     assert session["applications"] == [{"id": "com.example.app", "name": "com.example.app"}]
     assert session["session_token"]
-    emulator_command = next(command for command in commands if str(runtime.emulator) in command)
+    emulator_command = next(command for command in process_commands if str(runtime.emulator) in command)
     assert "-memory" in emulator_command and emulator_command[emulator_command.index("-memory") + 1] == "1536"
     assert "-cores" in emulator_command and emulator_command[emulator_command.index("-cores") + 1] == "2"
     assert ("-no-window" in emulator_command) and ("-wipe-data" in emulator_command)
