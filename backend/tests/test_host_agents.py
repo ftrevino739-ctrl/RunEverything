@@ -362,10 +362,26 @@ def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(t
     assert xvfb_kwargs["env"]["XAUTHORITY"] == str(runtime.session["xauthority"])
     assert any(command[0] == runtime.xauth and "MIT-MAGIC-COOKIE-1" in command for command, _ in commands)
 
+    class FakeAppProcess:
+        def __init__(self):
+            self.terminated = False
+            self.killed = False
+        def poll(self):
+            return None
+        def terminate(self):
+            self.terminated = True
+        def wait(self, timeout=None):
+            return 0
+        def kill(self):
+            self.killed = True
+
+    app_process = FakeAppProcess()
+    runtime.session["app_process"] = app_process
     result = runtime.stop(session["id"], "Bearer " + runtime.session["token"])
     assert result == {"stopped": True, "detached": True, "cleaned": True}
     assert runtime.session is None
     assert xvfb.terminated
+    assert app_process.terminated and not app_process.killed
     assert any("detach" in command for command, _kwargs in commands)
 
 
