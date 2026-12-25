@@ -102,6 +102,13 @@ case "${1:-start}" in
       echo "API already responds at $API_URL."
     fi
 
+    if ! curl --silent --fail --max-time 3 "$API_URL/api/ios/runtime/health" | "$PYTHON" -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("available") else 1)' 2>/dev/null; then
+      echo "Preparing the pinned SiLike IPA runtime locally..."
+      "$PYTHON" "$ROOT/scripts/install-silike-runtime.py" --yes
+    else
+      echo "IPA runtime assets are already validated."
+    fi
+
     start_service dmg-agent env RUNEVERYTHING_ALLOWED_ORIGIN="$ORIGIN" "$PYTHON" "$ROOT/scripts/dmg-host-agent.py" --host 127.0.0.1 --port 8012 --api-url "$API_URL" --origin "$ORIGIN"
 
     if [[ -x "$SDK_ROOT/emulator/emulator" && -x "$SDK_ROOT/platform-tools/adb" ]] \
