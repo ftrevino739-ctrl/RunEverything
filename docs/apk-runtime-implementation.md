@@ -25,11 +25,13 @@ Android 18 / API 38 was in beta in December 2026 and is not the default compatib
 
 ## iDroid research — do not switch architectures
 
-The current iDroid project runs iOS user space on an ARM64 Android device, not Android on iOS. It downloads Apple's iOS firmware on demand (about 11 GB in the current README, with around 50 GB free storage recommended), then uses its ikernel compatibility layer to answer XNU system calls, Mach IPC and IOKit calls. It maps guest processes to Linux processes and translates Metal to Vulkan on supported GPUs.
+The current iDroid project runs iOS user space on an ARM64 host. Its main Android app targets ARM64 Android devices; the current README also documents a Docker/web-viewer mode on an ARM64 Linux host or Apple Silicon Mac. The iOS profile downloads Apple's firmware on demand (about 11 GB), recommends around 50 GB free storage on-device (or roughly 40 GB for the Docker workflow) and recommends 8 GB RAM for the Docker VM. It uses its ikernel compatibility layer to answer XNU system calls, Mach IPC and IOKit calls, maps guest processes to Linux processes and translates Metal to Vulkan on supported GPUs.
 
-This is a novel approach for an ARM64 Android host. It is not a generic iOS virtual machine, and it cannot be dropped into RunEverything's browser/WASM runtime or the user's x86-64 Ryzen host without a major architecture port and ARM64 execution strategy. It also remains work in progress and reports some apps with networking issues. It does not replace SiLike for our current desktop/browser IPA path.
+The README also lists macOS 27 on an M1 Mac as experimental, with a separate firmware image and larger storage requirements. This is interesting for a future Apple-Silicon host adapter, but it does not make macOS execution available on the user's x86-64 Ryzen Windows/Fedora PC.
 
-The useful idea is downloading large, licensed system payloads on demand rather than committing them to Git. We adopt that distribution pattern for Android through Google's SDK Manager. SiLike's current root image is much smaller than iDroid's full iOS firmware bundle, so the current IPA architecture remains unchanged.
+This is a different architecture from a conventional VM or the current browser/WASM runtime. The iDroid Docker viewer is attractive, but it requires ARM64 Linux/Apple Silicon and its current release notes still report that some iOS apps have network failures. It cannot be dropped into the current x86-64 host as-is without an ARM64 strategy and a substantial host/runtime change. It does not replace SiLike for our present desktop/browser IPA path.
+
+The useful idea is downloading large system payloads on demand rather than committing them to Git. We adopt that distribution pattern for Android through Google's SDK Manager. SiLike's pinned root image is 167,415,808 bytes uncompressed, with about 57.7 MB of compressed root-image parts; this is much smaller than iDroid's complete iOS firmware download. Keep the current IPA architecture unchanged.
 
 ## Runtime lifecycle target
 
@@ -79,7 +81,8 @@ Do not start an AVD inside Docker and assume it has access to WHPX/KVM. The Andr
 
 ## References
 
-- iDroid: https://github.com/tiann/iDroid
+- iDroid current README, including the ARM64 Docker/web viewer and experimental macOS profile: https://github.com/tiann/iDroid
+- iDroid release notes and current network limitations: https://github.com/tiann/iDroid/releases
 - Android SDK Manager: https://developer.android.com/tools/sdkmanager
 - Android platform SDK releases: https://developer.android.com/tools/releases/platforms
 - Android Emulator command line: https://developer.android.com/studio/run/emulator-commandline
