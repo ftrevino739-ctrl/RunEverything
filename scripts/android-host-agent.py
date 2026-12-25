@@ -480,10 +480,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, result)
         except PermissionError as exc:
             self._json(401, {"detail": str(exc)})
-        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, urllib.error.URLError) as exc:
-            self._json(422, {"detail": str(exc)[:1000]})
         except json.JSONDecodeError:
             self._json(400, {"detail": "Malformed JSON request."})
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, urllib.error.URLError) as exc:
+            self._json(422, {"detail": str(exc)[:1000]})
 
     def do_DELETE(self):
         if not self._origin_ok():
