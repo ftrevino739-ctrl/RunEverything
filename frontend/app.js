@@ -178,6 +178,20 @@
       Executable: "Ejecutable",
       Archive: "Archivo",
       Execution: "Ejecución",
+      Package: "Paquete Android",
+      "Version Code": "Código de versión",
+      "Minimum Android API": "Android mínimo",
+      "Target Android API": "Android objetivo",
+      "Package Type": "Tipo de APK",
+      Manifest: "Manifiesto",
+      "DEX Files": "Archivos DEX",
+      Container: "Contenedor",
+      "UDIF Version": "Versión UDIF",
+      "Image Variant": "Variante de imagen",
+      "Logical Size": "Tamaño lógico",
+      Partitions: "Particiones",
+      "Partition Names": "Nombres de partición",
+      "Block Map": "Mapa de bloques",
     };
     const list = $("#metadata");
     list.replaceChildren();
