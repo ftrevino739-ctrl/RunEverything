@@ -270,7 +270,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert bad_part.json()["available"] is False
     assert any("part.gz" in item for item in bad_part.json()["missing"])
 
-    corrupted_part = b"\\x1f\\x8b" + b"x" * (len(compressed_part) - 2)
+    corrupted_part = b"\x1f\x8b" + b"x" * (len(compressed_part) - 2)
     (root_dir / f"{part_id}.part.gz").write_bytes(corrupted_part)
     bad_hash = client.get("/api/ios/runtime/health")
     assert bad_hash.json()["available"] is False
