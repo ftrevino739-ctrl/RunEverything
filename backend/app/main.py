@@ -30,6 +30,8 @@ APP_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = Path(os.environ.get("RUNEVERYTHING_UPLOAD_DIR", APP_DIR.parent / "uploads"))
 SILIKE_ASSETS_DIR = Path(os.environ.get("RUNEVERYTHING_SILIKE_ASSETS_DIR", APP_DIR.parent.parent / "local-runtime" / "silike"))
 MAX_UPLOAD_BYTES = int(os.environ.get("RUNEVERYTHING_MAX_UPLOAD_BYTES", 512 * 1024 * 1024))
+MAX_SILIKE_MANIFEST_BYTES = 1024 * 1024
+MAX_SILIKE_ROOT_BYTES = 200 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 FILE_ID = re.compile(r"^[a-f0-9]{32}$")
 DEB_FIELDS = (
@@ -168,7 +170,10 @@ async def ios_runtime_health() -> dict[str, Any]:
             missing.append(name)
 
     try:
-        prepared = json.loads(resolve_silike_asset("prepared.json").read_text(encoding="utf-8"))
+        prepared_path = resolve_silike_asset("prepared.json")
+        if prepared_path.stat().st_size > MAX_SILIKE_MANIFEST_BYTES:
+            raise ValueError("prepared.json exceeds the manifest size limit")
+        prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
         if not isinstance(prepared, dict):
             raise ValueError("prepared.json must be an object")
     except (HTTPException, OSError, UnicodeError, ValueError, TypeError):
@@ -218,7 +223,7 @@ async def ios_runtime_health() -> dict[str, Any]:
         and len(root_name) == 64
         and all(character in "0123456789abcdef" for character in root_name)
         and root_id == root_name
-        and type(root_bytes) is int and root_bytes > 0
+        and type(root_bytes) is int and 0 < root_bytes <= MAX_SILIKE_ROOT_BYTES
     )
     root_ok = False
     if not valid_root_url:
@@ -226,6 +231,8 @@ async def ios_runtime_health() -> dict[str, Any]:
     else:
         try:
             manifest_path = resolve_silike_asset(root_url[2:])
+            if manifest_path.stat().st_size > MAX_SILIKE_MANIFEST_BYTES:
+                raise ValueError("root image parts manifest exceeds the size limit")
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             parts = manifest.get("parts", []) if isinstance(manifest, dict) else []
             if (
@@ -248,7 +255,8 @@ async def ios_runtime_health() -> dict[str, Any]:
                     or not re.fullmatch(r"[a-f0-9]{64}", encoded_hash)
                     or type(offset) is not int or offset != expected_offset
                     or type(decoded_bytes) is not int or decoded_bytes <= 0
-                    or type(encoded_bytes) is not int or encoded_bytes <= 0
+                    or type(encoded_bytes) is not int or not 0 < encoded_bytes <= MAX_SILIKE_ROOT_BYTES
+                    or expected_offset + decoded_bytes > root_bytes
                 ):
                     root_ok = False
                     missing.append("root image part manifest entry (invalid bounds or hash)")
