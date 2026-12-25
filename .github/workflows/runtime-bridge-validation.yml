@@ -92,7 +92,7 @@ jobs:
             >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
           BROWSER_PID=$!
           node scripts/test-silike-browser.mjs --url http://127.0.0.1:8000/ios-runtime/ \
-            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png"
+            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-shot "$RUNNER_TEMP/silike-sample-app.png"
       - name: Upload SiLike browser boot evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -100,6 +100,7 @@ jobs:
           name: silike-browser-boot-evidence
           path: |
             ${{ runner.temp }}/silike-home.png
+            ${{ runner.temp }}/silike-sample-app.png
             ${{ runner.temp }}/silike-api.log
             ${{ runner.temp }}/silike-chrome.log
           if-no-files-found: ignore
