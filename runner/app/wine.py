@@ -95,9 +95,19 @@ async def create_exe_session(
             "WINEARCH": "win64",
             "WINEDEBUG": "-all",
         }
-        init = container.exec_run(["wineboot", "--init"], user="10001:10001", environment=prefix_env)
+        init = container.exec_run(
+            ["wineboot", "--init"],
+            user="10001:10001",
+            environment=prefix_env,
+            demux=True,
+        )
         if init.exit_code != 0:
-            raise HTTPException(status_code=422, detail="Wine could not initialize a clean per-session Windows prefix")
+            detail = main.command_output(init).decode("utf-8", errors="replace")[-1800:]
+            suffix = f": {detail}" if detail else ""
+            raise HTTPException(
+                status_code=422,
+                detail=f"Wine could not initialize a clean per-session Windows prefix{suffix}",
+            )
         desktop = """[Desktop Entry]
 Type=Application
 Name=Uploaded Windows application (Wine)
