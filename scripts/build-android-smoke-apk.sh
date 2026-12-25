@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Build a tiny, deterministic Android APK without Gradle or third-party app code.
-# Requires Android SDK platform 35 and build-tools 35.0.0.
+# Requires Android SDK platform 35, build-tools 35.0.0 and NDK 27.2.12479018.
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 PLATFORM="$SDK_ROOT/platforms/android-35"
 TOOLS="$SDK_ROOT/build-tools/35.0.0"
