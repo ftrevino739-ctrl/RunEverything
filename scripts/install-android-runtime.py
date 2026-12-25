@@ -150,7 +150,8 @@ def main() -> int:
     print("Review and accept Google's Android SDK licenses in the interactive prompt.")
     run([str(sdkmanager), f"--sdk_root={sdk}", "--licenses"])
 
-    image = f"system-images;android-{args.api_level};google_apis;x86_64"
+    image_api = f"{args.api_level}.0" if args.api_level == 37 else str(args.api_level)
+    image = f"system-images;android-{image_api};google_apis;x86_64"
     platform_package = f"platforms;android-{args.api_level}"
     run([
         str(sdkmanager), f"--sdk_root={sdk}", "--install",
