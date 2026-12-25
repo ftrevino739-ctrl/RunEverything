@@ -98,6 +98,9 @@ def test_upload_apk_stores_and_deletes(tmp_path,monkeypatch):
     assert r.status_code==200
     d=r.json(); assert d["format"]=="apk" and d["execution"]["available"] is False
     assert d["metadata"]["Package"]=="com.example.sample"
+    assert d["metadata"]["Runtime"] == "Local Android Emulator host agent"
+    assert d["execution"]["mode"] == "local-android-host-agent"
+    assert d["execution"]["requires_local_runtime"] is True
     assert main.token_matches(tmp_path/f'{d["id"]}.upload-token',d["upload_token"])
     p=tmp_path/f'{d["id"]}.apk'; assert p.is_file()
     assert c.delete(f'/api/files/{d["id"]}').status_code==200 and not p.exists()
