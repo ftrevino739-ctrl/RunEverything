@@ -282,6 +282,15 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert oversized_part.json()["available"] is False
     manifest_path.write_text(json.dumps(valid_manifest), encoding="utf-8")
 
+    bad_decoded_hash_manifest = dict(valid_manifest)
+    bad_decoded_hash_manifest["parts"] = [
+        dict(valid_manifest["parts"][0], sha256="0" * 64)
+    ]
+    manifest_path.write_text(json.dumps(bad_decoded_hash_manifest), encoding="utf-8")
+    bad_decoded_hash = client.get("/api/ios/runtime/health")
+    assert bad_decoded_hash.json()["available"] is False
+    manifest_path.write_text(json.dumps(valid_manifest), encoding="utf-8")
+
     (runtime_dir / "silike-runtime.wasm").write_bytes(b"not wasm")
     bad_wasm = client.get("/api/ios/runtime/health")
     assert bad_wasm.json()["available"] is False
