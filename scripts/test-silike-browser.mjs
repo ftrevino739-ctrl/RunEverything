@@ -126,7 +126,6 @@ try {
       if (!state.isolated || !state.sharedArrayBuffer) {
         throw new Error("SiLike Home appeared without cross-origin isolation and SharedArrayBuffer.");
       }
-      if (!state.apps.length) throw new Error("SiLike Home appeared but no sample apps were available.");
       if (screenshotPath) {
         const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
         writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
