@@ -244,6 +244,7 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
             "id": root_id,
             "bytes": len(decoded_part),
             "parts": [{
+                "sha256": hashlib.sha256(decoded_part).hexdigest(),
                 "encodedSha256": part_id,
                 "offset": 0,
                 "bytes": len(decoded_part),
