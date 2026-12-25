@@ -76,10 +76,12 @@ Los tokens de capacidad no equivalen a cuentas de usuario. Aún faltan autentica
 
 ## Roadmap de formatos
 
-El siguiente desarrollo de compatibilidad se hará en este orden:
+El orden de desarrollo es:
 
-1. **Apple `.ipa` — prioridad actual.** Integrar un runtime compatible con iOS basado en SiLike, primero con IPA de prueba sin cifrar. Después se investigarán red, APIs Darwin/CFNetwork y compatibilidad de aplicaciones complejas. No equivale a ejecutar iOS nativo y no se promete compatibilidad con Roblox.
-2. **Android `.apk` — segunda prioridad.** La recepción y el análisis seguro del manifiesto ya están implementados. Falta integrar el Android Emulator como motor independiente, con un AVD aislado, ADB, vídeo/controles y política de red.
-3. **macOS `.dmg` — tercera prioridad.** La investigación confirma que debe ser una ruta local en un Mac compatible. La inspección del DMG y la apertura local pueden desarrollarse por separado; la virtualización remota está sujeta a restricciones adicionales de la licencia de Apple.
+1. **Apple `.ipa`.** Runtime de compatibilidad SiLike alojado localmente. Ya existen la recepción/validación, el host aislado y la transferencia al instalador. Falta demostrar el arranque WASM, la instalación y el lanzamiento de una IPA, gráficos/controles y la red invitada. No es iOS nativo y no se promete compatibilidad con Roblox.
+2. **Android `.apk`.** La recepción y el análisis seguro del manifiesto están implementados. También están preparados el bootstrap local de Android Emulator API 37 y un smoke runner AVD. Falta agente local autenticado, sesiones AVD efímeras, pantalla/controles web y egress controlado.
+3. **macOS `.dmg`.** La recepción e inspección UDIF están implementadas. Existe una prueba local inicial con Darling en Fedora para montar la imagen en solo lectura y abrir un bundle `.app` con confirmación. Darling es experimental para GUI y no es un sandbox; falta probarlo con imágenes reales e integrarlo en el gateway web. La ruta nativa macOS/Virtualization.framework queda separada y sujeta a hardware y licencia Apple.
+4. **Fedora/Linux `.rpm`.** Añadir un adaptador con imagen Fedora independiente, DNF/RPM, resolución de dependencias, escritorio, pantalla/controles y limpieza de sesión. No ejecutar scripts RPM en el host.
+5. **Flatpak `.flatpak` / referencias Flatpak.** Investigar un runtime Flatpak dedicado. Requiere runtimes OSTree, bubblewrap, portales, D-Bus y permisos; no se tratará como un archivo que se pueda instalar dentro del contenedor Debian actual. Primero decidir si la ruta será un host agent local o un sandbox Fedora especializado.
 
-Los formatos existentes `.deb` y `.exe` permanecen disponibles. Cada formato nuevo tendrá su propio runtime, validación de archivos y pruebas; no se reutilizará el contenedor Wine o Debian como si fuera un sistema operativo distinto.
+Los formatos actuales `.deb` y `.exe` permanecen separados. Cada sistema tendrá su adaptador, su ciclo de vida y su política de red. No se reutilizará Wine o Debian como si fueran iOS, Android o macOS. Las imágenes de sistema se descargarán bajo demanda desde sus proveedores cuando sus licencias y los requisitos técnicos lo permitan; no se subirán a GitHub Pages ni se incluirán en el repositorio.

@@ -10,9 +10,19 @@ A user uploads an application package, selects **Run**, and interacts with the a
 |---|---|---|
 | DEB | Linux container + virtual display | First target. Package metadata and upload are implemented first. |
 | EXE | Windows VM or compatible isolated runtime | Compatibility varies by application. |
-| APK | Android Emulator (QEMU) on the local host | Safe upload and binary-manifest inspection are implemented; isolated AVD, ADB lifecycle, display/input and egress controls remain. Use WHPX on Windows and KVM on Linux. |
+| APK | Android Emulator (QEMU) on the local host | Safe upload/manifest inspection, official API 37 image bootstrap and one-AVD local smoke tools are implemented. Browser agent, session lifecycle, display/input and egress remain. Use WHPX on Windows and KVM on Linux. |
 | IPA | Independently implemented compatibility layer or licensed Apple environment | App Store encryption and platform restrictions apply. |
-| DMG | Local macOS host; Virtualization.framework only on supported Mac hardware | A DMG is a disk image. Inspect/mount read-only first; execution requires macOS. Remote VM/service use has additional Apple SLA restrictions. |
+| DMG | Darling on local Fedora/Linux for limited compatibility; native macOS helper on a Mac | UDIF inspection and a local read-only Darling mount/launch helper exist. Darling GUI support is experimental and not a sandbox. Browser session integration and Mac-native path remain. |
+
+## Runtime acquisition and platform roadmap
+
+Large system images are not committed to GitHub or embedded in the frontend. The host-side installer downloads Android SDK components through Google's SDK Manager under the operator's accepted SDK terms. The SiLike payload is kept in the local ignored asset directory because its bundled runtime/system-image license is not clearly granted for redistribution. The same on-demand pattern can be used for Fedora base images and other lawful runtime assets.
+
+After IPA, APK and DMG, the next family is Fedora:
+- RPM: use a Fedora-based isolated image and DNF/RPM within a disposable session.
+- Flatpak: use a separate adapter with OSTree runtimes, bubblewrap, D-Bus and portals. This must not be treated as a plain RPM or run inside the existing Debian runner without a dedicated sandbox design.
+
+Each adapter should expose the same browser-facing upload/session/display contract, but retain its own execution engine and security boundary.
 
 ## Services
 
