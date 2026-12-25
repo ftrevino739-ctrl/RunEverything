@@ -22,20 +22,47 @@ permissions:
 jobs:
   android-emulator-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android SDK platform and emulator
+      - name: Configure the preinstalled Android SDK
+        shell: bash
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
-          yes | sdkmanager --licenses >/dev/null
-          test -e /dev/kvm && sudo chmod 666 /dev/kvm || true
+          set -Eeuo pipefail
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "emulator" \
+            "system-images;android-37;google_apis;x86_64"
+          test -x "$SDK_ROOT/platform-tools/adb"
+          test -x "$SDK_ROOT/emulator/emulator"
+          test -f "$SDK_ROOT/platforms/android-35/android.jar"
+          test -f "$SDK_ROOT/build-tools/35.0.0/aapt"
+
+      - name: Enable KVM when the hosted runner exposes it
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM is not exposed; emulator will use software acceleration."
+          fi
 
       - name: Build a real signed APK for the smoke test
         run: |
@@ -43,24 +70,14 @@ jobs:
           scripts/build-android-smoke-apk.sh "$RUNNER_TEMP/runeverything-smoke.apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/runeverything-smoke.apk" | grep -F "package: name='org.runeverything.smoketest'"
 
-      - name: Create the single low-memory AVD
+      - name: Create the Android 17 API 37 AVD
         run: |
-          echo "no" | avdmanager create avd -n RunEverything_API_37 -k "system-images;android-35;google_apis;x86_64" --device pixel_2
+          echo "no" | avdmanager create avd -n RunEverything_API_37 -k "system-images;android-37;google_apis;x86_64" --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -list-avds
 
-      - name: Install, launch, capture and clean up through the runtime smoke runner
+      - name: Install, launch, inspect the screen and clean up
         run: |
-          python scripts/run-android-avd.py "$RUNNER_TEMP/runeverything-smoke.apk" org.runeverything.smoketest --avd-name RunEverything_API_37 --boot-timeout 300 --screenshot "$RUNNER_TEMP/android-smoke.png"
-          python - <<'PY'
-          from pathlib import Path
-          import struct
-          p = Path(__import__('os').environ['RUNNER_TEMP']) / 'android-smoke.png'
-          data = p.read_bytes()
-          assert data[:8] == bytes((137, 80, 78, 71, 13, 10, 26, 10)), "Screenshot is not PNG"
-          width, height = struct.unpack(">II", data[16:24])
-          assert width > 0 and height > 0 and len(data) > 1000, (width, height, len(data))
-          print(f"Captured emulator screen: {width}x{height}, {len(data)} bytes")
-          PY
+          python scripts/run-android-avd.py "$RUNNER_TEMP/runeverything-smoke.apk" org.runeverything.smoketest --avd-name RunEverything_API_37 --boot-timeout 360 --screenshot "$RUNNER_TEMP/android-smoke.png" --expect-text "RUNEVERYTHING APK RUNTIME OK"
 
       - name: Upload emulator evidence
         if: always()
