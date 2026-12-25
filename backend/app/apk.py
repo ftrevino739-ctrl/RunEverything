@@ -159,7 +159,7 @@ def inspect_apk(path: Path) -> dict[str,str]:
                     if item.file_size>1048576 and item.compress_size==0: raise HTTPException(422,"APK contains an invalid compressed entry")
                     if item.compress_size and item.file_size/item.compress_size>500: raise HTTPException(422,"APK contains a suspicious compression ratio")
                 if name=="AndroidManifest.xml" and not item.is_dir(): manifests.append(item)
-                if re.fullmatch(r"classes(?:[2-9][0-9]*)?\.dex",name): dex+=1
+                if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex",name): dex+=1
             if len(manifests)!=1: raise HTTPException(422,"APK must contain exactly one AndroidManifest.xml")
             manifest=manifests[0]
             if not 0<manifest.file_size<=4*1024*1024: raise HTTPException(422,"APK AndroidManifest.xml has an invalid size")
