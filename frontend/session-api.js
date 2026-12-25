@@ -19,9 +19,11 @@
         throw new RunEverythingApiError("Configura RUNEVERYTHING_API_URL para conectar el servidor.");
       }
       this.fetch = options.fetch ?? root.fetch.bind(root);
+      this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "http://127.0.0.1:8011").replace(/\\/+$/, "");
       this.uploadToken = null;
       this.sessionId = null;
       this.sessionToken = null;
+      this.sessionBackend = "api";
     }
 
     async request(path, options = {}, authorized = false) {
@@ -75,6 +77,78 @@
       return response.json();
     }
 
+    async androidRuntimeHealth() {
+      let response;
+      try {
+        response = await this.fetch(`${this.androidAgentUrl}/health`, { cache: "no-store" });
+      } catch (_) {
+        throw new RunEverythingApiError("No se pudo conectar con el agente Android local. Inicia scripts/android-host-agent.py en tu PC.");
+      }
+      if (!response.ok) {
+        throw new RunEverythingApiError("El agente Android local no está disponible.", response.status);
+      }
+      return response.json();
+    }
+
+    async createAndroidSession(fileId, packageName) {
+      if (!this.uploadToken) {
+        throw new RunEverythingApiError("La autorización del APK ya no está disponible. Súbelo de nuevo.", 401);
+      }
+      const response = await this.fetch(`${this.androidAgentUrl}/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file_id: fileId,
+          upload_token: this.uploadToken,
+          package_name: packageName,
+        }),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        let message = "El agente Android no pudo crear la sesión.";
+        try { message = (await response.json()).detail || message; } catch (_) {}
+        throw new RunEverythingApiError(message, response.status);
+      }
+      const data = await response.json();
+      if (!data.id || !data.session_token) {
+        throw new RunEverythingApiError("El agente Android no devolvió una sesión válida.");
+      }
+      this.uploadToken = null;
+      this.sessionId = data.id;
+      this.sessionToken = data.session_token;
+      this.sessionBackend = "android";
+      return data;
+    }
+
+    async sessionRequest(path, options = {}, authorized = true) {
+      if (this.sessionBackend !== "android") {
+        return this.request(path, options, authorized);
+      }
+      const headers = new Headers(options.headers || {});
+      if (authorized) {
+        if (!this.sessionToken) {
+          throw new RunEverythingApiError("La sesión Android no está autenticada.", 401);
+        }
+        headers.set("Authorization", `Bearer ${this.sessionToken}`);
+      }
+      let response;
+      try {
+        response = await this.fetch(`${this.androidAgentUrl}${path}`, {
+          ...options,
+          headers,
+          cache: "no-store",
+        });
+      } catch (_) {
+        throw new RunEverythingApiError("Se perdió la conexión con el agente Android local.");
+      }
+      if (!response.ok) {
+        let message = "El agente Android rechazó la solicitud.";
+        try { message = (await response.json()).detail || message; } catch (_) {}
+        throw new RunEverythingApiError(message, response.status);
+      }
+      return response;
+    }
+
     async createSession(fileId, format = "deb") {
       if (!this.uploadToken) {
         throw new RunEverythingApiError("Primero debes subir un paquete.");
@@ -93,24 +167,25 @@
       this.uploadToken = null;
       this.sessionId = data.id;
       this.sessionToken = data.session_token;
+      this.sessionBackend = "api";
       return data;
     }
 
     async state() {
       this.requireSession();
-      const response = await this.request(`/api/sessions/${this.sessionId}`, {}, true);
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}`, {}, true);
       return response.json();
     }
 
     async applications() {
       this.requireSession();
-      const response = await this.request(`/api/sessions/${this.sessionId}/applications`, {}, true);
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}/applications`, {}, true);
       return response.json();
     }
 
     async launch(applicationId) {
       this.requireSession();
-      const response = await this.request(`/api/sessions/${this.sessionId}/launch`, {
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}/launch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ application_id: applicationId }),
@@ -120,7 +195,7 @@
 
     async screen() {
       this.requireSession();
-      const response = await this.request(`/api/sessions/${this.sessionId}/screen`, {}, true);
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}/screen`, {}, true);
       const type = response.headers.get("content-type") || "";
       if (!type.includes("image/png")) {
         throw new RunEverythingApiError("El servidor no devolvió una imagen PNG.");
@@ -133,7 +208,7 @@
       if (!["click", "move", "button", "text", "key"].includes(kind)) {
         throw new RunEverythingApiError("Tipo de entrada no permitido.");
       }
-      const response = await this.request(`/api/sessions/${this.sessionId}/input/${kind}`, {
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}/input/${kind}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -143,7 +218,7 @@
 
     async stop() {
       this.requireSession();
-      const response = await this.request(`/api/sessions/${this.sessionId}`, {
+      const response = await this.sessionRequest(`/sessions/${this.sessionId}`, {
         method: "DELETE",
       }, true);
       const data = await response.json();
@@ -161,6 +236,7 @@
       this.uploadToken = null;
       this.sessionToken = null;
       this.sessionId = null;
+      this.sessionBackend = "api";
     }
   }
 
