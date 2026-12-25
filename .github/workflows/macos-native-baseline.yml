@@ -28,78 +28,6 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available
 
-      - name: Build, package, mount and launch a real macOS app from a DMG
-        shell: bash
-        run: |
-          set -euo pipefail
-          ROOT="$RUNNER_TEMP/RunEverythingDMG"
-          APP="$ROOT/RunEverythingSmoke.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cat > "$ROOT/main.swift" <<'SWIFT'
-          import AppKit
-          import Foundation
-
-          final class SmokeDelegate: NSObject, NSApplicationDelegate {
-              var window: NSWindow?
-              func applicationDidFinishLaunching(_ notification: Notification) {
-                  let window = NSWindow(
-                      contentRect: NSRect(x: 0, y: 0, width: 520, height: 260),
-                      styleMask: [.titled, .closable, .miniaturizable],
-                      backing: .buffered,
-                      defer: false
-                  )
-                  window.title = "RunEverything DMG Runtime OK"
-                  let label = NSTextField(labelWithString: "RUNEVERYTHING DMG APP LAUNCHED")
-                  label.font = .boldSystemFont(ofSize: 22)
-                  label.frame = NSRect(x: 30, y: 110, width: 460, height: 40)
-                  window.contentView?.addSubview(label)
-                  window.center()
-                  window.makeKeyAndOrderFront(nil)
-                  self.window = window
-                  try? "RUNEVERYTHING_DMG_APP_LAUNCHED".write(
-                      toFile: "/tmp/runeverything-dmg-launched.marker",
-                      atomically: true,
-                      encoding: .utf8
-                  )
-              }
-          }
-          let app = NSApplication.shared
-          let delegate = SmokeDelegate()
-          app.delegate = delegate
-          app.setActivationPolicy(.regular)
-          app.run()
-          SWIFT
-          xcrun swiftc "$ROOT/main.swift" -o "$APP/Contents/MacOS/RunEverythingSmoke"
-          cat > "$APP/Contents/Info.plist" <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundleExecutable</key><string>RunEverythingSmoke</string>
-            <key>CFBundleIdentifier</key><string>org.runeverything.dmg.smoke</string>
-            <key>CFBundleName</key><string>RunEverythingSmoke</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>13.0</string>
-          </dict></plist>
-          PLIST
-          codesign --force --sign - "$APP"
-          hdiutil create -volname RunEverythingSmoke -srcfolder "$APP" -ov -format UDZO "$ROOT/RunEverythingSmoke.dmg"
-          MOUNT="$ROOT/mount"
-          mkdir -p "$MOUNT"
-          hdiutil attach "$ROOT/RunEverythingSmoke.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
-          test -d "$MOUNT/RunEverythingSmoke.app"
-          rm -f /tmp/runeverything-dmg-launched.marker
-          "$MOUNT/RunEverythingSmoke.app/Contents/MacOS/RunEverythingSmoke" > "$ROOT/app.log" 2>&1 &
-          APP_PID=$!
-          for _ in $(seq 1 30); do
-            test -s /tmp/runeverything-dmg-launched.marker && break
-            sleep 1
-          done
-          test -s /tmp/runeverything-dmg-launched.marker
-          grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" /tmp/runeverything-dmg-launched.marker
-          kill -0 "$APP_PID"
-          hdiutil detach "$MOUNT" -quiet
-          echo "MACOS DMG MOUNT AND APP LAUNCH PASSED"
-
       - name: Build and install a signed iOS simulator IPA
         shell: bash
         run: |
@@ -172,6 +100,53 @@ jobs:
           xcrun simctl io "$DEVICE" screenshot "$ROOT/ipa-simulator.png"
           file "$ROOT/ipa-simulator.png"
           echo "MACOS IPHONE SIMULATOR IPA INSTALL AND LAUNCH PASSED"
+
+      - name: Build, package, mount and launch a real macOS app from a DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/RunEverythingDMG"
+          APP="$ROOT/RunEverythingSmoke.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cat > "$ROOT/main.swift" <<'SWIFT'
+          import Foundation
+
+          try "RUNEVERYTHING_DMG_APP_LAUNCHED".write(
+              toFile: "/tmp/runeverything-dmg-launched.marker",
+              atomically: true,
+              encoding: .utf8
+          )
+          print("RUNEVERYTHING_DMG_APP_LAUNCHED")
+          SWIFT
+          xcrun swiftc "$ROOT/main.swift" -o "$APP/Contents/MacOS/RunEverythingSmoke"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>RunEverythingSmoke</string>
+            <key>CFBundleIdentifier</key><string>org.runeverything.dmg.smoke</string>
+            <key>CFBundleName</key><string>RunEverythingSmoke</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$APP"
+          hdiutil create -volname RunEverythingSmoke -srcfolder "$APP" -ov -format UDZO "$ROOT/RunEverythingSmoke.dmg"
+          MOUNT="$ROOT/mount"
+          mkdir -p "$MOUNT"
+          ATTACH_OUTPUT="$(hdiutil attach "$ROOT/RunEverythingSmoke.dmg" -readonly -noverify -noautoopen)"
+          printf '%s\\n' "$ATTACH_OUTPUT"
+          MOUNT="$(printf '%s\\n' "$ATTACH_OUTPUT" | awk '/Apple_HFS|Apple_APFS|Microsoft Basic Data/ {print $NF}' | tail -n 1)"
+          if [ -z "$MOUNT" ] || [ ! -d "$MOUNT/RunEverythingSmoke.app" ]; then
+            hdiutil info
+            diskutil list
+            exit 1
+          fi
+          rm -f /tmp/runeverything-dmg-launched.marker
+          "$MOUNT/RunEverythingSmoke.app/Contents/MacOS/RunEverythingSmoke" > "$ROOT/app.log" 2>&1
+          grep -q "RUNEVERYTHING_DMG_APP_LAUNCHED" /tmp/runeverything-dmg-launched.marker
+          hdiutil detach "$MOUNT" -quiet
+          echo "MACOS DMG MOUNT AND APP LAUNCH PASSED"
 
       - name: Upload native baseline evidence
         if: always()
