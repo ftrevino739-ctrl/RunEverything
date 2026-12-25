@@ -74,6 +74,13 @@ def test_silike_installer_validates_wasm_and_every_root_image_part(tmp_path):
 
     manifest_path = next((assets / "root-image").glob("*.parts.json"))
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["parts"][0]["bytes"] = result["root_bytes"] + 1
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid bounds"):
+        installer.validate_assets(assets)
+    make_assets_again = make_assets(tmp_path / "fresh-assets")
+    assets = make_assets_again
+    manifest_path = next((assets / "root-image").glob("*.parts.json"))
     part_path = next((assets / "root-image").glob("*.part.gz"))
     part_path.write_bytes(b"corrupt")
     with pytest.raises(ValueError, match="wrong-sized|SHA-256"):
