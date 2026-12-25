@@ -283,6 +283,20 @@
     }
   }
 
+  function iosBrowserReadiness(environment = root) {
+    const missing = [];
+    const navigator = environment.navigator || {};
+    if (environment.crossOriginIsolated !== true || typeof environment.SharedArrayBuffer !== "function") {
+      missing.push("cross-origin isolation with SharedArrayBuffer");
+    }
+    if (typeof environment.Worker !== "function") missing.push("Web Workers");
+    if (typeof environment.WebAssembly?.instantiate !== "function") missing.push("WebAssembly");
+    if (typeof environment.DecompressionStream !== "function") missing.push("gzip decompression streams");
+    if (typeof navigator.storage?.getDirectory !== "function") missing.push("Origin Private File System (OPFS)");
+    return { available: missing.length === 0, missing };
+  }
+
   root.RunEverythingSessionClient = RunEverythingSessionClient;
   root.RunEverythingApiError = RunEverythingApiError;
+  root.RunEverythingIOSBrowserReadiness = iosBrowserReadiness;
 })(window);
