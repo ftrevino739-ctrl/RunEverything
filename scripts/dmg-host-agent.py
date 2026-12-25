@@ -89,6 +89,7 @@ class DarlingRuntime:
             "session_active": self.session is not None,
             "display": self.display,
             "missing": missing,
+            "network": "host-network-visible",
             "warning": "Darling is experimental and is not a security sandbox. Run only trusted DMG files.",
         }
 
@@ -186,6 +187,7 @@ class DarlingRuntime:
                     "applications": apps,
                     "runtime": "Darling",
                     "mount": "read-only",
+                    "network": "host-network-visible",
                     "warning": "La aplicación se ejecuta en el host mediante Darling; no es una VM ni un sandbox.",
                 }
             except Exception:
@@ -244,11 +246,7 @@ class DarlingRuntime:
             self._require(session_id, authorization)
             env = self._env()
             raw = checked_run([self.xwd, "-display", self.display, "-root", "-silent"], timeout=15, binary=True, env=env)
-            if self.convert.endswith("magick"):
-                image = checked_run([self.convert, "xwd:-", "png:-"], timeout=20, binary=True, env=env) if False else None
-                command = [self.convert, "convert", "xwd:-", "png:-"]
-            else:
-                command = [self.convert, "xwd:-", "png:-"]
+            command = [self.convert, "xwd:-", "png:-"]
             result = subprocess.run(command, input=raw, capture_output=True, timeout=20, check=False, env=env)
             if result.returncode or not result.stdout.startswith(b"\x89PNG\r\n\x1a\n") or len(result.stdout) > MAX_SCREENSHOT_BYTES:
                 detail = (result.stderr or b"").decode("utf-8", "replace")[-1000:]
