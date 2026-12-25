@@ -240,7 +240,7 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
         commands.append(tuple(str(part) for part in args))
         if args[-1:] == ["devices"]:
             return "List of devices attached"
-        if args[-2:] == ["get-state"]:
+        if args[-1:] == ["get-state"]:
             return "device"
         if args[-3:] == ["getprop", "sys.boot_completed"]:
             return "1"
@@ -281,10 +281,9 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
     assert "-memory" in emulator_command and emulator_command[emulator_command.index("-memory") + 1] == "1536"
     assert "-cores" in emulator_command and emulator_command[emulator_command.index("-cores") + 1] == "2"
     assert ("-no-window" in emulator_command) and ("-wipe-data" in emulator_command)
-    assert any(command[-3:] == ("shell", "svc", "wifi") for command in commands)
     assert any(command[-4:] == ("shell", "svc", "wifi", "disable") for command in commands)
     assert any(command[-4:] == ("shell", "svc", "data", "disable") for command in commands)
-    assert any(command[-5:] == ("shell", "settings", "put", "global", "airplane_mode_on") for command in commands)
+    assert any(command[-6:] == ("shell", "settings", "put", "global", "airplane_mode_on", "1") for command in commands)
     assert any("install" in command and "-r" in command for command in commands)
 
     runtime.stop(session["id"], "Bearer " + runtime.session["token"])
