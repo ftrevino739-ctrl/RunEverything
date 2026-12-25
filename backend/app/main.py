@@ -9,6 +9,7 @@ import os
 import secrets
 import re
 import subprocess
+import struct
 import time
 import uuid
 import zlib
@@ -382,11 +383,99 @@ def parse_deb_metadata(output: str) -> dict[str, str]:
 
 
 
+def inspect_macho_header(data: bytes) -> dict[str, str]:
+    """Read bounded Mach-O load commands; never loads or executes the program."""
+    result = {
+        "Mach-O Format": "Unrecognized",
+        "Mach-O Architecture": "Unknown",
+        "Mach-O iOS Minimum": "Unknown",
+        "Mach-O SDK": "Unknown",
+        "Mach-O Code Signature": "Not present",
+        "Mach-O Encryption": "Unknown",
+    }
+    if len(data) < 32:
+        return result
+
+    magic = data[:4]
+    if magic == b"\\xcf\\xfa\\xed\\xfe":
+        endian = "<"
+    elif magic == b"\\xfe\\xed\\xfa\\xcf":
+        endian = ">"
+    else:
+        return result
+
+    try:
+        _magic, cpu_type, _subtype, _filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from(
+            endian + "IiiIIIII", data, 0
+        )
+    except struct.error:
+        return result
+
+    architecture = {
+        0x0100000C: "ARM64",
+        0x01000007: "x86_64",
+        12: "ARM",
+        7: "x86",
+    }.get(cpu_type, f"CPU type {cpu_type}")
+    result["Mach-O Format"] = "64-bit Mach-O"
+    result["Mach-O Architecture"] = architecture
+
+    command_start = 32
+    command_end = command_start + sizeofcmds
+    if ncmds > 65536 or sizeofcmds > 4 * 1024 * 1024 or command_end > len(data):
+        result["Mach-O Format"] = "64-bit Mach-O (load commands exceed inspection limit)"
+        return result
+
+    def version(value: int) -> str:
+        return f"{(value >> 16) & 0xffff}.{(value >> 8) & 0xff}.{value & 0xff}"
+
+    position = command_start
+    encryption_seen = False
+    encrypted = False
+    for _index in range(ncmds):
+        if position + 8 > command_end:
+            result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
+            return result
+        command, command_size = struct.unpack_from(endian + "II", data, position)
+        if command_size < 8 or position + command_size > command_end:
+            result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
+            return result
+
+        if command == 0x1D:  # LC_CODE_SIGNATURE
+            result["Mach-O Code Signature"] = "Present (LC_CODE_SIGNATURE)"
+        elif command == 0x2C and command_size >= 24:  # LC_ENCRYPTION_INFO_64
+            _cryptoff, _cryptsize, cryptid, _pad = struct.unpack_from(
+                endian + "IIII", data, position + 8
+            )
+            encryption_seen = True
+            encrypted = cryptid != 0
+        elif command == 0x32 and command_size >= 24:  # LC_BUILD_VERSION
+            _cmd, _size, platform_id, minos, sdk, _ntools = struct.unpack_from(
+                endian + "IIIIII", data, position
+            )
+            if platform_id == 2:
+                result["Mach-O iOS Minimum"] = version(minos)
+                result["Mach-O SDK"] = version(sdk)
+        elif command == 0x25 and command_size >= 16:  # LC_VERSION_MIN_IPHONEOS
+            _cmd, _size, minos, sdk = struct.unpack_from(
+                endian + "IIII", data, position
+            )
+            result["Mach-O iOS Minimum"] = version(minos)
+            result["Mach-O SDK"] = version(sdk)
+
+        position += command_size
+
+    if encryption_seen:
+        result["Mach-O Encryption"] = "Encrypted" if encrypted else "Not encrypted (cryptid=0)"
+    return result
+
+
 def inspect_ipa(path: Path) -> dict[str, str]:
-    """Validate an IPA archive without extracting or executing its contents."""
+    """Validate IPA structure and inspect bounded Mach-O metadata without execution."""
     max_entries = 30000
     max_expanded_bytes = 1024 * 1024 * 1024
     max_info_plist_bytes = 2 * 1024 * 1024
+    max_macho_header_bytes = 4 * 1024 * 1024 + 32
     try:
         with zipfile.ZipFile(path) as archive:
             entries = archive.infolist()
@@ -396,11 +485,12 @@ def inspect_ipa(path: Path) -> dict[str, str]:
             seen: set[str] = set()
             expanded = 0
             app_info_paths: list[str] = []
+            extension_info_paths: list[str] = []
             for entry in entries:
                 name = entry.filename
                 pure = PurePosixPath(name)
                 if (
-                    not name or "\x00" in name or "\\" in name
+                    not name or "\\x00" in name or "\\\\" in name
                     or name.startswith("/") or pure.is_absolute()
                     or any(part in {"", ".", ".."} for part in name.rstrip("/").split("/"))
                 ):
@@ -432,6 +522,13 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                     and not entry.is_dir()
                 ):
                     app_info_paths.append(name)
+                elif (
+                    len(parts) == 5 and parts[0] == "Payload"
+                    and parts[1].endswith(".app") and parts[2] == "PlugIns"
+                    and parts[3].endswith(".appex") and parts[4] == "Info.plist"
+                    and not entry.is_dir()
+                ):
+                    extension_info_paths.append(name)
 
             if len(app_info_paths) != 1:
                 raise HTTPException(status_code=422, detail="IPA must contain exactly one Payload/*.app/Info.plist")
@@ -462,16 +559,56 @@ def inspect_ipa(path: Path) -> dict[str, str]:
             if executable_entry.is_dir() or executable_entry.file_size == 0:
                 raise HTTPException(status_code=422, detail="IPA app executable is empty or invalid")
 
+            with archive.open(executable_entry) as executable_stream:
+                macho_prefix = executable_stream.read(min(executable_entry.file_size, max_macho_header_bytes))
+            macho = inspect_macho_header(macho_prefix)
+
+            signed_resources = any(
+                item.startswith(f"{app_root}/_CodeSignature/") and not item.endswith("/")
+                for item in seen
+            )
+            if signed_resources and macho["Mach-O Code Signature"] == "Not present":
+                macho["Mach-O Code Signature"] = "Signature resources present; executable signature command missing"
+
+            provisioning_path = f"{app_root}/embedded.mobileprovision"
+            provisioning_profile = provisioning_path in seen
+
+            extension_names = []
+            for extension_path in extension_info_paths:
+                extension_entry = archive.getinfo(extension_path)
+                if extension_entry.file_size > max_info_plist_bytes:
+                    continue
+                try:
+                    extension_info = plistlib.loads(archive.read(extension_entry))
+                except (plistlib.InvalidFileException, ValueError, TypeError, zipfile.BadZipFile):
+                    continue
+                if isinstance(extension_info, dict):
+                    extension_names.append(str(
+                        extension_info.get("CFBundleDisplayName")
+                        or extension_info.get("CFBundleName")
+                        or PurePosixPath(extension_path).parent.name
+                    )[:120])
+
+            minimum_ios = str(info.get("MinimumOSVersion") or "Not specified")[:50]
             metadata = {
                 "Bundle Identifier": bundle_id,
                 "App Name": str(info.get("CFBundleDisplayName") or info.get("CFBundleName") or app_root.split("/")[-1])[:255],
                 "Version": str(info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or "Unknown")[:100],
                 "Build": str(info.get("CFBundleVersion") or "Unknown")[:100],
-                "Minimum iOS": str(info.get("MinimumOSVersion") or "Not specified")[:50],
+                "Minimum iOS": minimum_ios,
                 "Executable": executable,
+                "Architecture": macho["Mach-O Architecture"],
+                "Mach-O Format": macho["Mach-O Format"],
+                "Mach-O iOS Minimum": macho["Mach-O iOS Minimum"],
+                "Mach-O SDK": macho["Mach-O SDK"],
+                "Encryption": macho["Mach-O Encryption"],
+                "Code Signature": macho["Mach-O Code Signature"],
+                "Provisioning Profile": "Present" if provisioning_profile else "Not embedded",
+                "App Extensions": str(len(extension_names)),
+                "Extension Names": ", ".join(sorted(extension_names)) if extension_names else "None",
                 "Archive": "Valid IPA structure",
                 "Runtime": "SiLike local browser runtime (requires local assets)",
-                "Execution": "Launch available when local SiLike assets and browser isolation checks pass",
+                "Execution": "Not verified: a valid IPA archive does not prove that SiLike supports or can launch this app",
             }
             return metadata
     except zipfile.BadZipFile as exc:
