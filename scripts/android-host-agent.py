@@ -110,7 +110,7 @@ class AndroidRuntime:
             "avd": self.avd_name,
             "session_active": self.session is not None,
             "missing": missing,
-            "network": "disabled-by-default",
+            "network": "wifi-mobile-radios-disabled; host-egress-firewall-pending",
         }
 
     def _adb(self, *args: str, timeout: int = 30, binary: bool = False):
@@ -225,7 +225,7 @@ class AndroidRuntime:
                     "session_token": session["token"],
                     "applications": [{"id": package, "name": package}],
                     "runtime": "Android Emulator",
-                    "network": "disabled",
+                    "network": "wifi-mobile-radios-disabled; host-egress-firewall-pending",
                 }
             except Exception:
                 if process is not None:
