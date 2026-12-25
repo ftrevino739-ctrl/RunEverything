@@ -37,11 +37,13 @@ Do not disable Gatekeeper, signature checks or macOS security on a Mac. Darling 
 - [ ] Add a controlled sample-app smoke test and cleanup checks.
 
 ### DMG-3 — browser session integration
-- [ ] Add a trusted local host agent so the Docker API can send the staged DMG to the host Darling runtime without mounting host paths into guest containers.
-- [ ] Add session identity, per-session working prefix and stop/TTL lifecycle.
-- [ ] Capture the Darling display and forward bounded input to the browser.
-- [ ] Add a strict per-session egress policy or disable network until a broker is available.
-- [ ] Keep the endpoint disabled unless the host agent reports all capabilities ready.
+- [x] Add a loopback-only host agent accepting the exact HTTPS Pages origin.
+- [x] Transfer the staged DMG using a one-time capability; do not mount host directories into Docker.
+- [x] Mount read-only through Darling hdiutil and enumerate bundles from the mounted image.
+- [x] Create an Xvfb display, capture PNG frames and forward constrained pointer/keyboard input.
+- [x] Require explicit confirmation before opening a selected app; detach and clean up on stop.
+- [ ] Test the complete session on Fedora 45 with real HFS+/APFS DMGs and GUI apps.
+- [ ] Add OS-level containment and strict egress isolation before accepting untrusted or public uploads.
 
 ### DMG-4 — Mac-native path
 - [ ] Add a macOS local helper using Apple's disk-image tools to mount read-only.
