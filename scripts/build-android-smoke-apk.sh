@@ -6,7 +6,9 @@ set -Eeuo pipefail
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 PLATFORM="$SDK_ROOT/platforms/android-35"
 TOOLS="$SDK_ROOT/build-tools/35.0.0"
-for tool in "$PLATFORM/android.jar" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner"; do
+NDK="$SDK_ROOT/ndk/27.2.12479018"
+CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+for tool in "$PLATFORM/android.jar" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner" "$CLANG"; do
   [[ -f "$tool" ]] || { echo "Missing Android SDK component: $tool" >&2; exit 2; }
 done
 command -v javac >/dev/null
@@ -14,7 +16,7 @@ command -v zip >/dev/null
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 PKG="org.runeverything.smoketest"
-mkdir -p "$WORK/src/org/runeverything/smoketest" "$WORK/classes" "$WORK/dex" "$WORK/apk"
+mkdir -p "$WORK/src/org/runeverything/smoketest" "$WORK/classes" "$WORK/dex" "$WORK/apk/lib/arm64-v8a"
 cat > "$WORK/src/org/runeverything/smoketest/SmokeActivity.java" <<'JAVA'
 package org.runeverything.smoketest;
 import android.app.Activity;
@@ -23,10 +25,18 @@ import android.graphics.Color;
 import android.view.Gravity;
 import android.widget.TextView;
 public final class SmokeActivity extends Activity {
+  private static native int nativeAbiValue();
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
     TextView view = new TextView(this);
-    view.setText("RUNEVERYTHING APK RUNTIME OK");
+    String status;
+    try {
+      System.loadLibrary("arm64probe");
+      status = nativeAbiValue() == 37 ? "RUNEVERYTHING APK RUNTIME OK" : "ARM64 NATIVE VALUE FAILED";
+    } catch (UnsatisfiedLinkError error) {
+      status = "ARM64 NATIVE LOAD FAILED";
+    }
+    view.setText(status);
     view.setTextColor(Color.WHITE);
     view.setBackgroundColor(Color.rgb(32, 32, 32));
     view.setTextSize(22);
@@ -48,6 +58,17 @@ cat > "$WORK/AndroidManifest.xml" <<'XML'
   </application>
 </manifest>
 XML
+cat > "$WORK/smoke.c" <<'C'
+typedef void *JNIEnv;
+typedef void *jobject;
+__attribute__((visibility("default")))
+int Java_org_runeverything_smoketest_SmokeActivity_nativeAbiValue(JNIEnv *env, jobject self) {
+  return 37;
+}
+C
+"$CLANG" --target=aarch64-linux-android26 -fPIC -shared -nostdlib -fno-stack-protector \
+  -Wl,-soname,libarm64probe.so -Wl,-z,max-page-size=16384 \
+  "$WORK/smoke.c" -o "$WORK/apk/lib/arm64-v8a/libarm64probe.so"
 javac -source 8 -target 8 -classpath "$PLATFORM/android.jar" -d "$WORK/classes" "$WORK/src/org/runeverything/smoketest/SmokeActivity.java"
 "$TOOLS/d8" --lib "$PLATFORM/android.jar" --output "$WORK/dex" "$WORK/classes/org/runeverything/smoketest/SmokeActivity.class"
 "$TOOLS/aapt2" link -o "$WORK/unsigned.apk" --manifest "$WORK/AndroidManifest.xml" -I "$PLATFORM/android.jar" --min-sdk-version 23 --target-sdk-version 28
