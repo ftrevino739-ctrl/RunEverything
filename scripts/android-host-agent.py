@@ -376,7 +376,19 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.runtime  # type: ignore[attr-defined]
 
     def _origin_ok(self) -> bool:
-        return self.headers.get("Origin", "") == self.server.allowed_origin  # type: ignore[attr-defined]
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        try:
+            parsed = urlsplit(f"http://{host}")
+            host_ok = (
+                parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+                and parsed.port == self.server.server_port  # type: ignore[attr-defined]
+                and parsed.username is None and parsed.password is None
+                and parsed.path in {"", "/"} and not parsed.query and not parsed.fragment
+            )
+        except ValueError:
+            host_ok = False
+        return origin == self.server.allowed_origin and host_ok  # type: ignore[attr-defined]
 
     def _send(self, status: int, body: bytes, content_type: str = "application/json") -> None:
         self.send_response(status)
