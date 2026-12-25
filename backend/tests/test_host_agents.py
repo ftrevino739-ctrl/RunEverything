@@ -200,3 +200,25 @@ def test_darling_watchdog_stops_idle_session(monkeypatch):
     assert stopped == [
         ("b" * 32, "Bearer darling-session-secret-123456")
     ]
+
+
+def test_android_watchdog_enforces_maximum_session_age(monkeypatch):
+    runtime, _calls = android_runtime()
+    runtime.session["last_activity"] = 9_999
+    runtime.shutdown_event = OnePassShutdown()
+    stopped = []
+    runtime.stop = lambda session_id, authorization: stopped.append(session_id)
+    monkeypatch.setattr(android.time, "time", lambda: 10_000)
+    runtime.reap_expired_sessions(idle_timeout=900, max_age=3600, interval=0)
+    assert stopped == ["a" * 32]
+
+
+def test_darling_watchdog_enforces_maximum_session_age(monkeypatch):
+    runtime, _calls = darling_runtime(monkeypatch)
+    runtime.session["last_activity"] = 9_999
+    runtime.shutdown_event = OnePassShutdown()
+    stopped = []
+    runtime.stop = lambda session_id, authorization: stopped.append(session_id)
+    monkeypatch.setattr(darling.time, "time", lambda: 10_000)
+    runtime.reap_expired_sessions(idle_timeout=900, max_age=3600, interval=0)
+    assert stopped == ["b" * 32]
