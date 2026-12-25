@@ -564,12 +564,8 @@ async def download_ipa_for_local_runtime(
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
     if not package_path.is_file():
         raise HTTPException(status_code=404, detail="Uploaded IPA not found")
-    if not supplied or not token_matches(token_path, supplied):
+    if not consume_upload_capability(token_path, supplied):
         raise HTTPException(status_code=401, detail="Invalid or expired IPA upload token")
-    try:
-        token_path.unlink(missing_ok=True)
-    except OSError as exc:
-        raise HTTPException(status_code=503, detail="Could not consume IPA upload token") from exc
     return FileResponse(
         package_path,
         media_type="application/octet-stream",
@@ -648,15 +644,10 @@ def download_for_local_agent(file_id: str, extension: str, media_type: str, auth
     package_path = UPLOAD_DIR / f"{file_id}.{extension}"
     token_path = UPLOAD_DIR / f"{file_id}.upload-token"
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    with UPLOAD_CAPABILITY_LOCK:
-        if not package_path.is_file():
-            raise HTTPException(status_code=404, detail="Uploaded package not found")
-        if not supplied or not token_matches(token_path, supplied):
-            raise HTTPException(status_code=401, detail="Invalid or expired package upload token")
-        try:
-            token_path.unlink()
-        except OSError as exc:
-            raise HTTPException(status_code=503, detail="Could not consume package upload token") from exc
+    if not package_path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded package not found")
+    if not consume_upload_capability(token_path, supplied):
+        raise HTTPException(status_code=401, detail="Invalid or expired package upload token")
     return FileResponse(
         package_path,
         media_type=media_type,
@@ -872,6 +863,21 @@ def token_matches(path: Path, token: str) -> bool:
     return bool(expected) and hmac.compare_digest(expected, supplied)
 
 
+def consume_upload_capability(path: Path, token: str) -> bool:
+    """Atomically consume a one-time upload token, including across API workers."""
+    if not token or not token_matches(path, token):
+        return False
+    try:
+        # unlink is the single atomic winner even when two worker processes
+        # verified the same digest at nearly the same time.
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Could not consume upload capability") from exc
+    return True
+
+
 def authenticate_session(session_id: str, authorization: str | None) -> None:
     if not FILE_ID.fullmatch(session_id):
         raise HTTPException(status_code=400, detail="Invalid session ID")
@@ -987,7 +993,7 @@ async def create_public_session(request: PublicSessionRequest) -> dict[str, Any]
     if not package_path.is_file():
         raise HTTPException(status_code=404, detail="Uploaded file not found")
     upload_token_path = UPLOAD_DIR / f"{request.file_id}.upload-token"
-    if not token_matches(upload_token_path, request.upload_token):
+    if not consume_upload_capability(upload_token_path, request.upload_token):
         raise HTTPException(status_code=401, detail="Invalid or expired upload token")
 
     internal_token = os.getenv("RUNEVERYTHING_INTERNAL_TOKEN", "")
