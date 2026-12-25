@@ -37,6 +37,7 @@ await new Promise((resolve, reject) => {
 let nextId = 0;
 const pending = new Map();
 const requestURLs = new Map();
+const graphicsFailures = [];
 socket.addEventListener("message", event => {
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
@@ -51,6 +52,11 @@ socket.addEventListener("message", event => {
     const args = message.params.args || [];
     const text = args.map(arg => arg.value ?? arg.description ?? "").join(" ");
     if (text.trim()) console.log(`[page:${message.params.type}] ${text.slice(0, 400)}`);
+    if (/NEO_DARWIN_GPU|NEO_METAL/i.test(text)
+        && /device is lost|did not translate|host request .* failed|opcode=\\d+ error|OperationError/i.test(text)) {
+      graphicsFailures.push({type: message.params.type, message: text.slice(0, 700)});
+      if (graphicsFailures.length > 100) graphicsFailures.shift();
+    }
   }
   if (message.method === "Network.requestWillBeSent") {
     const requestUrl = message.params.request.url;
@@ -293,60 +299,130 @@ try {
         }
         if (!sampleApps.length) throw new Error("SiLike Home booted but no bundled sample IPA was installed.");
 
-        const sample = sampleApps[0];
-        const clicked = await evaluate(`(() => {
-          const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
-            node => node.getAttribute("data-bundle") === ${JSON.stringify(sample.bundle)}
-          );
-          if (!app) return false;
-          app.click();
-          return true;
-        })()`);
-        if (!clicked) throw new Error("Could not activate the first bundled SiLike sample app.");
+        const attempts = [];
+        let renderedSample = null;
+        let renderedState = null;
+        for (const sample of sampleApps) {
+          graphicsFailures.length = 0;
+          const clicked = await evaluate(`(() => {
+            const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
+              node => node.getAttribute("data-bundle") === ${JSON.stringify(sample.bundle)}
+            );
+            if (!app || app.disabled) return false;
+            app.click();
+            return true;
+          })()`);
+          if (!clicked) {
+            attempts.push({sample, result: "icon-click-failed"});
+            continue;
+          }
 
-        const launchDeadline = Date.now() + 90000;
-        let launchState = null;
-        while (Date.now() < launchDeadline) {
-          await delay(1000);
-          const rawLaunch = await evaluate(`JSON.stringify((() => {
-            const el = id => document.getElementById(id);
-            const screen = el("screen");
-            const gpu = el("gpu-screen");
-            const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
-            const alert = el("alert");
-            return {
-              leaveVisible: !!el("leave") && !el("leave").hidden,
-              cardVisible: !!el("card") && !el("card").hidden,
-              screenVisible: !!screen && !screen.hidden,
-              gpuVisible: !!gpu && !gpu.hidden,
-              frame,
-              frameNumber: Number(frame) || 0,
-              alertVisible: !!alert && !alert.hidden,
-              alertText: alert?.textContent || "",
-              status: el("status")?.textContent || ""
-            };
-          })())`);
-          launchState = rawLaunch ? JSON.parse(rawLaunch) : null;
-          const framePresented = !!launchState && (launchState.screenVisible || launchState.gpuVisible) && launchState.frameNumber > 0;
-          if (launchState?.leaveVisible && framePresented) break;
-          if (launchState?.alertVisible && launchState.alertText) break;
-        }
-        const framePresented = !!launchState && (launchState.screenVisible || launchState.gpuVisible) && launchState.frameNumber > 0;
-        if (!launchState?.leaveVisible || !framePresented) {
+          const launchDeadline = Date.now() + 25000;
+          let launchState = null;
+          let frameFirstSeen = 0;
+          let failureReason = "no-presented-frame";
+          while (Date.now() < launchDeadline) {
+            await delay(1000);
+            const rawLaunch = await evaluate(`JSON.stringify((() => {
+              const el = id => document.getElementById(id);
+              const screen = el("screen");
+              const gpu = el("gpu-screen");
+              const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
+              const alert = el("alert");
+              return {
+                leaveVisible: !!el("leave") && !el("leave").hidden,
+                cardVisible: !!el("card") && !el("card").hidden,
+                screenVisible: !!screen && !screen.hidden,
+                gpuVisible: !!gpu && !gpu.hidden,
+                frame,
+                frameNumber: Number(frame) || 0,
+                alertVisible: !!alert && !alert.hidden,
+                alertText: alert?.textContent?.trim() || "",
+                status: el("status")?.textContent || ""
+              };
+            })())`);
+            launchState = rawLaunch ? JSON.parse(rawLaunch) : null;
+            const framePresented = !!launchState
+              && (launchState.screenVisible || launchState.gpuVisible)
+              && launchState.frameNumber > 0;
+
+            if (graphicsFailures.length) {
+              failureReason = "Metal/WebGPU rendering errors";
+              break;
+            }
+            if (launchState?.alertVisible && launchState.alertText) {
+              failureReason = "runtime alert: " + launchState.alertText;
+              break;
+            }
+            if (framePresented && frameFirstSeen === 0) frameFirstSeen = Date.now();
+            if (framePresented && Date.now() - frameFirstSeen >= 5000) {
+              failureReason = "";
+              break;
+            }
+            if (!launchState?.leaveVisible && frameFirstSeen === 0 && launchState?.status) {
+              failureReason = "app exited before its first frame: " + launchState.status;
+              break;
+            }
+          }
+
+          const framePresented = !!launchState
+            && (launchState.screenVisible || launchState.gpuVisible)
+            && launchState.frameNumber > 0;
+          const passed = framePresented
+            && !graphicsFailures.length
+            && frameFirstSeen > 0
+            && Date.now() - frameFirstSeen >= 5000;
+
+          attempts.push({
+            sample,
+            passed,
+            failure: passed ? null : failureReason,
+            launchState,
+            graphicsFailures: graphicsFailures.slice(),
+          });
+
+          if (passed) {
+            renderedSample = sample;
+            renderedState = launchState;
+            break;
+          }
+
           if (sampleScreenshotPath) {
             const failedShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
             writeFileSync(sampleScreenshotPath, Buffer.from(failedShot.data, "base64"));
           }
-          throw new Error(
-            "SiLike opened the bundled sample IPA but did not present an app frame: "
-            + JSON.stringify(launchState)
-          );
+
+          // Return to Home before trying the next bundled IPA.
+          await evaluate(`(() => { const leave = document.getElementById("leave"); if (leave && !leave.hidden && !leave.disabled) leave.click(); return true; })()`);
+          const homeDeadline = Date.now() + 15000;
+          let homeRestored = false;
+          while (Date.now() < homeDeadline) {
+            await delay(500);
+            const homeRaw = await evaluate(expression);
+            const homeState = homeRaw ? JSON.parse(homeRaw) : null;
+            if (homeState?.launcherVisible && !homeState?.diagnosticError) {
+              homeRestored = true;
+              break;
+            }
+          }
+          if (!homeRestored) {
+            attempts[attempts.length - 1].recovery = "could-not-return-home";
+            break;
+          }
+        }
+
+        if (!renderedSample) {
+          throw new Error("SiLike booted Home, but no bundled IPA produced a stable rendered frame: " + JSON.stringify(attempts));
         }
         if (sampleScreenshotPath) {
           const sampleShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
           writeFileSync(sampleScreenshotPath, Buffer.from(sampleShot.data, "base64"));
         }
-        console.log("SILIKE SAMPLE IPA LAUNCH PASSED", JSON.stringify({sample, launchState}));
+        console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
+          sample: renderedSample,
+          launchState: renderedState,
+          attempts,
+        }));
       }
       break;
     }
