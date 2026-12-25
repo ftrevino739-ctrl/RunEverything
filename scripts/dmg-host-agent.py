@@ -62,6 +62,7 @@ class DarlingRuntime:
         self.xwd = shutil.which("xwd")
         self.convert = shutil.which("convert") or shutil.which("magick")
         self.lock = threading.RLock()
+        self.shutdown_event = threading.Event()
         self.session: dict[str, Any] | None = None
 
     def health(self) -> dict[str, Any]:
@@ -179,6 +180,8 @@ class DarlingRuntime:
                     "log": log,
                     "log_path": log_path,
                     "launched": None,
+                    "created": time.time(),
+                    "last_activity": time.time(),
                 }
                 self.session = session
                 return {
@@ -224,6 +227,7 @@ class DarlingRuntime:
     def launch(self, session_id: str, authorization: str, application_id: str, approved: bool) -> dict[str, Any]:
         with self.lock:
             session = self._require(session_id, authorization)
+            session["last_activity"] = time.time()
             if not approved:
                 raise PermissionError("Explicit confirmation is required before launching a DMG application.")
             app = next((value for value in session["apps"] if value["id"] == application_id), None)
@@ -243,7 +247,8 @@ class DarlingRuntime:
 
     def screen(self, session_id: str, authorization: str) -> bytes:
         with self.lock:
-            self._require(session_id, authorization)
+            session = self._require(session_id, authorization)
+            session["last_activity"] = time.time()
             env = self._env()
             raw = checked_run([self.xwd, "-display", self.display, "-root", "-silent"], timeout=15, binary=True, env=env)
             command = [self.convert, "xwd:-", "png:-"]
@@ -293,6 +298,25 @@ class DarlingRuntime:
                 checked_run([self.xdotool, "key", value], timeout=5, env=env)
                 return {"accepted": True}
         raise ValueError("Unsupported Darling input operation.")
+
+    def reap_expired_sessions(self, idle_timeout: int, max_age: int, interval: int = 15) -> None:
+        """Detach abandoned DMGs and stop the dedicated display."""
+        while not self.shutdown_event.wait(interval):
+            with self.lock:
+                session = self.session
+                expired = bool(session) and (
+                    time.time() - session["last_activity"] >= idle_timeout
+                    or time.time() - session["created"] >= max_age
+                )
+                credentials = (
+                    (session["id"], session["token"]) if expired and session else None
+                )
+            if credentials:
+                print(f"Darling session {credentials[0]} expired; detaching DMG.")
+                try:
+                    self.stop(credentials[0], f"Bearer {credentials[1]}")
+                except Exception as exc:
+                    print(f"Darling session cleanup failed: {exc}")
 
     def stop(self, session_id: str, authorization: str) -> dict[str, Any]:
         with self.lock:
@@ -446,14 +470,25 @@ def main() -> int:
     parser.add_argument("--api-url", default=os.environ.get("RUNEVERYTHING_API_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--origin", default=os.environ.get("RUNEVERYTHING_ALLOWED_ORIGIN", DEFAULT_ORIGIN))
     parser.add_argument("--display", default=":88")
+    parser.add_argument("--idle-timeout", type=int, default=900, help="Stop a session after this many seconds without user input.")
+    parser.add_argument("--max-session-age", type=int, default=3600, help="Hard session lifetime in seconds.")
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "::1", "localhost"}:
         parser.error("The Darling host agent must bind to loopback only.")
     if not 1024 <= args.port <= 65535 or not re.fullmatch(r":[0-9]{1,3}", args.display):
         parser.error("Port or X display is outside the allowed range.")
+    if not 60 <= args.idle_timeout <= 86400 or not 300 <= args.max_session_age <= 86400:
+        parser.error("Session idle timeout and maximum age are outside the allowed range.")
     if not args.origin.startswith("https://") or urlsplit(args.origin).path not in {"", "/"}:
         parser.error("--origin must be an exact HTTPS origin without a path.")
     runtime = DarlingRuntime(args.api_url, args.display)
+    watchdog = threading.Thread(
+        target=runtime.reap_expired_sessions,
+        args=(args.idle_timeout, args.max_session_age),
+        daemon=True,
+        name="RunEverything-session-cleanup",
+    )
+    watchdog.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.runtime = runtime  # type: ignore[attr-defined]
     server.allowed_origin = args.origin.rstrip("/")  # type: ignore[attr-defined]
@@ -465,6 +500,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        runtime.shutdown_event.set()
         if runtime.session:
             try:
                 runtime.stop(runtime.session["id"], f"Bearer {runtime.session['token']}")
