@@ -121,7 +121,12 @@ function send(method, params = {}) {
 }
 async function evaluate(expression) {
   const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true});
-  if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
+  if (response.exceptionDetails) {
+    const details = response.exceptionDetails;
+    const description = details.exception?.description || details.exception?.value || "";
+    const location = details.lineNumber !== undefined ? ` at ${details.lineNumber + 1}:${(details.columnNumber || 0) + 1}` : "";
+    throw new Error(`${details.text || "JavaScript evaluation failed"}${location} ${description}`.trim());
+  }
   return response.result?.value;
 }
 
@@ -152,38 +157,35 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         }));
       }
     };
-    self.__silikeOpfsProbe = (async () => {
+    self.__silikeOpfsProbe = {state: "pending"};
+    (async () => {
       try {
         const root = await navigator.storage.getDirectory();
         const directory = await root.getDirectoryHandle("runeverything-opfs-probe", {create: true});
-        return {ok: true, directory: directory.name};
+        self.__silikeOpfsProbe = {ok: true, directory: directory.name};
       } catch (error) {
-        return {ok: false, name: error.name, message: error.message};
+        self.__silikeOpfsProbe = {ok: false, name: error.name, message: error.message};
       }
     })();
-    self.__silikeResumeFetchProbe = fetch("/ios-runtime/resume_image.js", {cache: "no-store"})
+    self.__silikeResumeFetchProbe = {state: "pending"};
+    fetch("/ios-runtime/resume_image.js", {cache: "no-store"})
       .then(async response => ({
         ok: response.ok, status: response.status,
         contentType: response.headers.get("content-type"),
         corp: response.headers.get("cross-origin-resource-policy"),
+        coep: response.headers.get("cross-origin-embedder-policy"),
         bodyLength: (await response.text()).length
       }))
-      .catch(error => ({error: error.name + ": " + error.message}));
+      .then(result => { self.__silikeResumeFetchProbe = result; })
+      .catch(error => { self.__silikeResumeFetchProbe = {error: error.name + ": " + error.message}; });
   })();`,
 });
 await send("Page.navigate", {url});
 
-const expression = `(async () => JSON.stringify(await (async () => {
+const expression = `JSON.stringify((() => {
   const el = id => document.getElementById(id);
   return {
     href: location.href,
-    resumeProbe: await fetch('/ios-runtime/resume_image.js', {cache: 'no-store'}).then(async response => ({
-      status: response.status,
-      type: response.headers.get('content-type'),
-      corp: response.headers.get('cross-origin-resource-policy'),
-      coep: response.headers.get('cross-origin-embedder-policy'),
-      bytes: (await response.arrayBuffer()).byteLength,
-    })).catch(error => ({error: error.name + ': ' + error.message})),
     isolated: self.crossOriginIsolated === true,
     sharedArrayBuffer: typeof self.SharedArrayBuffer === "function",
     webgpu: !!navigator.gpu,
@@ -197,9 +199,10 @@ const expression = `(async () => JSON.stringify(await (async () => {
     retryVisible: !!el("prepare-retry") && !el("prepare-retry").hidden,
     workerErrors: self.__silikeWorkerErrors || [],
     pageErrors: self.__silikePageErrors || [],
-    opfsProbe: await (self.__silikeOpfsProbe || "not run"),
-    resumeFetchProbe: await (self.__silikeResumeFetchProbe || "not run"),
-  })()))()`;
+    opfsProbe: self.__silikeOpfsProbe || {state: "not-run"},
+    resumeFetchProbe: self.__silikeResumeFetchProbe || {state: "not-run"},
+  };
+})())`;
 
 const started = Date.now();
 let last = "";
@@ -219,6 +222,8 @@ try {
       appCount: state.apps.length,
       status: state.status,
       retryVisible: state.retryVisible,
+      opfsProbe: state.opfsProbe,
+      resumeFetchProbe: state.resumeFetchProbe,
     });
     if (line !== last) {
       console.log(line);
