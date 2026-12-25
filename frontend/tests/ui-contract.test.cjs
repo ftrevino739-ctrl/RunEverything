@@ -51,9 +51,14 @@ test("UI connects to local runtime and uses capability APIs", () => {
   ]) {
     assert.ok(app.includes(expression), `missing session operation: ${expression}`);
   }
-  assert.match(app, /1280 \/ rect\.width/);
-  assert.match(app, /800 \/ rect\.height/);
   assert.match(html, /class="taskbar"/);
+  assert.match(app, /desktopImage\.naturalWidth/);
+  assert.match(app, /desktopImage\.naturalHeight/);
+  assert.ok(app.includes("client.androidRuntimeHealth()"));
+  assert.ok(app.includes("client.createAndroidSession(uploadInfo.id, uploadInfo.metadata.Package)"));
+  assert.ok(app.includes("client.dmgRuntimeHealth()"));
+  assert.ok(app.includes("client.createDmgSession(uploadInfo.id)"));
+  assert.ok(app.includes("window.confirm"));
   assert.match(app, /pointerdown/);
   assert.match(app, /pointerup/);
 });
