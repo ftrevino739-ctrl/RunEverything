@@ -22,7 +22,7 @@ from app import main
 from app.main import inspect_ipa
 
 
-def write_ipa(path, *, info=None, include_executable=True, extra_entries=()):
+def write_ipa(path, *, info=None, include_executable=True, executable_data=b"not-executed-test-binary", extra_entries=()):
     app_info = info or {
         "CFBundleIdentifier": "com.example.sample",
         "CFBundleExecutable": "Sample",
@@ -34,7 +34,7 @@ def write_ipa(path, *, info=None, include_executable=True, extra_entries=()):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("Payload/Sample.app/Info.plist", plistlib.dumps(app_info))
         if include_executable:
-            archive.writestr("Payload/Sample.app/Sample", b"not-executed-test-binary")
+            archive.writestr("Payload/Sample.app/Sample", executable_data)
         for name, data in extra_entries:
             archive.writestr(name, data)
 
@@ -52,7 +52,7 @@ def test_inspect_ipa_returns_bundle_metadata_without_executing_app(tmp_path):
     assert metadata["Minimum iOS"] == "15.0"
     assert metadata["Archive"] == "Valid IPA structure"
     assert metadata["Runtime"] == "SiLike local browser runtime (requires local assets)"
-    assert metadata["Execution"].startswith("Launch available when local SiLike assets")
+    assert metadata["Execution"].startswith("Not verified: a valid IPA archive")
 
 
 def test_inspect_ipa_rejects_non_zip_file(tmp_path):
@@ -388,3 +388,61 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
         headers={"Authorization": f'Bearer {data["upload_token"]}'},
     )
     assert replay.status_code == 404
+
+
+def make_macho_arm64(*, cryptid=0, signed=False):
+    commands = [
+        __import__("struct").pack("<IIIIII", 0x2C, 24, 4096, 1024, cryptid, 0),
+        __import__("struct").pack("<IIIIII", 0x32, 24, 2, 0x00110400, 0x001B0100, 0),
+    ]
+    if signed:
+        commands.append(__import__("struct").pack("<IIII", 0x1D, 16, 8192, 128))
+    payload = b"".join(commands)
+    header = __import__("struct").pack(
+        "<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(commands), len(payload), 0, 0
+    )
+    return header + payload + b"\x00" * 256
+
+
+def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path):
+    path = tmp_path / "stikdebug-like.ipa"
+    extension_info = {
+        "CFBundleIdentifier": "com.example.sample.widget",
+        "CFBundleName": "SampleWidget",
+    }
+    write_ipa(
+        path,
+        executable_data=make_macho_arm64(cryptid=0, signed=False),
+        extra_entries=[
+            ("Payload/Sample.app/PlugIns/SampleWidget.appex/Info.plist", plistlib.dumps(extension_info)),
+            ("Payload/Sample.app/PlugIns/SampleWidget.appex/SampleWidget", make_macho_arm64()),
+        ],
+    )
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Architecture"] == "ARM64"
+    assert metadata["Mach-O Format"] == "64-bit Mach-O"
+    assert metadata["Mach-O iOS Minimum"] == "17.4.0"
+    assert metadata["Mach-O SDK"] == "27.1.0"
+    assert metadata["Encryption"] == "Not encrypted (cryptid=0)"
+    assert metadata["Code Signature"] == "Not present"
+    assert metadata["Provisioning Profile"] == "Not embedded"
+    assert metadata["App Extensions"] == "1"
+    assert metadata["Extension Names"] == "SampleWidget"
+    assert metadata["Execution"].startswith("Not verified:")
+
+
+def test_inspect_ipa_detects_encryption_and_macho_code_signature(tmp_path):
+    path = tmp_path / "signed-encrypted.ipa"
+    write_ipa(
+        path,
+        executable_data=make_macho_arm64(cryptid=1, signed=True),
+        extra_entries=[("Payload/Sample.app/embedded.mobileprovision", b"profile-placeholder")],
+    )
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Encryption"] == "Encrypted"
+    assert metadata["Code Signature"] == "Present (LC_CODE_SIGNATURE)"
+    assert metadata["Provisioning Profile"] == "Present"
