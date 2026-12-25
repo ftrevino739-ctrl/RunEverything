@@ -51,7 +51,8 @@ def test_inspect_ipa_returns_bundle_metadata_without_executing_app(tmp_path):
     assert metadata["Build"] == "42"
     assert metadata["Minimum iOS"] == "15.0"
     assert metadata["Archive"] == "Valid IPA structure"
-    assert metadata["Execution"].startswith("Validation only")
+    assert metadata["Runtime"] == "SiLike local browser runtime (requires local assets)"
+    assert metadata["Execution"].startswith("Launch available when local SiLike assets")
 
 
 def test_inspect_ipa_rejects_non_zip_file(tmp_path):
