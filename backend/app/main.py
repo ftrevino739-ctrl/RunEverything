@@ -451,7 +451,7 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
             # LC_LOAD_DYLIB / LAZY / WEAK / REEXPORT / UPWARD_DYLIB.
             name_offset = struct.unpack_from(endian + "I", data, position + 8)[0]
             if 24 <= name_offset < command_size:
-                raw_name = data[position + name_offset:position + command_size].split(b"\\x00", 1)[0]
+                raw_name = data[position + name_offset:position + command_size].split(bytes((0,)), 1)[0]
                 if raw_name:
                     linked_libraries.add(raw_name[:512].decode("utf-8", "replace"))
         if command == 0x1D:  # LC_CODE_SIGNATURE
