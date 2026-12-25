@@ -58,6 +58,52 @@ jobs:
           assert payload["checks"]["root_image_parts"] is True, payload
           print("Pinned SiLike payload passed local API readiness checks.")
           PY
+      - name: Set up Node for the SiLike browser smoke test
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Boot SiLike Home in headless Chromium
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [[ -z "$CHROME" ]]; then
+            echo "No Chromium/Chrome binary is installed on this runner." >&2
+            exit 2
+          fi
+          "$CHROME" --version
+          PYTHONPATH="$GITHUB_WORKSPACE/backend" python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$RUNNER_TEMP/silike-api.log" 2>&1 &
+          API_PID=$!
+          cleanup() {
+            kill "$BROWSER_PID" "$API_PID" 2>/dev/null || true
+            wait "$BROWSER_PID" "$API_PID" 2>/dev/null || true
+          }
+          BROWSER_PID=""
+          trap cleanup EXIT
+          for attempt in {1..40}; do
+            if curl --silent --fail http://127.0.0.1:8000/api/ios/runtime/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8000/api/ios/runtime/health
+          "$CHROME" --headless=new --no-sandbox --disable-dev-shm-usage \
+            --enable-unsafe-webgpu --enable-unsafe-swiftshader --use-angle=swiftshader \
+            --enable-features=Vulkan --remote-debugging-port=9333 \
+            --user-data-dir="$RUNNER_TEMP/silike-chrome" --window-size=1280,900 about:blank \
+            >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
+          BROWSER_PID=$!
+          node scripts/test-silike-browser.mjs --url http://127.0.0.1:8000/ios-runtime/ \
+            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png"
+      - name: Upload SiLike browser boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: silike-browser-boot-evidence
+          path: |
+            ${{ runner.temp }}/silike-home.png
+            ${{ runner.temp }}/silike-api.log
+            ${{ runner.temp }}/silike-chrome.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Run backend tests
         env:
           PYTHONPATH: backend
