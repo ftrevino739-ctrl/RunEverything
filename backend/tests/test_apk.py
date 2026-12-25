@@ -13,8 +13,10 @@ from app.apk import inspect_apk
 NI=0xffffffff
 
 def l8(n): return bytes([n]) if n<128 else bytes([0x80|(n>>8),n&255])
-def make_manifest(split=None):
+def make_manifest(split=None,permissions=()):
     names=["manifest","package","versionCode","versionName","uses-sdk","minSdkVersion","targetSdkVersion","application","label","com.example.sample","3.2.1","Sample App"]
+    if permissions:
+        names.extend(["uses-permission","name",*permissions])
     if split:
         names.extend(["split", split])
     ids={v:i for i,v in enumerate(names)}; raw=bytearray(); offsets=[]
@@ -37,6 +39,8 @@ def make_manifest(split=None):
         root_attrs.append(("split","s",split))
     chunks.extend(st("manifest",root_attrs))
     chunks.extend(st("uses-sdk",[("minSdkVersion","i",23),("targetSdkVersion","i",35)])); chunks.extend(en("uses-sdk"))
+    for permission in permissions:
+        chunks.extend(st("uses-permission",[("name","s",permission)])); chunks.extend(en("uses-permission"))
     chunks.extend(st("application",[("label","s","Sample App")])); chunks.extend(en("application")); chunks.extend(en("manifest"))
     return struct.pack("<HHI",3,8,8+len(chunks))+bytes(chunks)
 
@@ -188,3 +192,24 @@ def test_inspect_apk_marks_split_apk_packages_for_bundle_installation(tmp_path):
     make_apk(path, make_manifest(split="config.arm64_v8a"))
     metadata = inspect_apk(path)
     assert metadata["Package Type"] == "Split APK"
+
+
+def test_inspect_apk_reports_native_abis_libraries_and_internet_permission(tmp_path):
+    path = tmp_path / "native.apk"
+    make_apk(
+        path,
+        make_manifest(permissions=("android.permission.INTERNET",)),
+        [
+            ("lib/arm64-v8a/libengine.so", b"\x7fELF"),
+            ("lib/arm64-v8a/libsupport.so", b"\x7fELF"),
+            ("lib/x86_64/libsupport.so", b"\x7fELF"),
+            ("assets/data.bin", b"payload"),
+        ],
+    )
+
+    metadata = inspect_apk(path)
+
+    assert metadata["Native ABIs"] == "arm64-v8a, x86_64"
+    assert metadata["Native Libraries"] == "3"
+    assert metadata["Internet Permission"] == "Declared"
+    assert metadata["Requested Permissions"] == "1"
