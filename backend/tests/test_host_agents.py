@@ -242,7 +242,7 @@ def test_android_create_session_boots_single_avd_disables_radios_and_installs_ap
             return "List of devices attached"
         if args[-1:] == ["get-state"]:
             return "device"
-        if args[-3:] == ["getprop", "sys.boot_completed"]:
+        if args[-2:] == ["getprop", "sys.boot_completed"]:
             return "1"
         if "resolve-activity" in args:
             return "com.example.app/.MainActivity"
