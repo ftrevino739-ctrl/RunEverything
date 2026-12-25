@@ -304,12 +304,16 @@ def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(t
     runtime.xdotool = "/usr/bin/xdotool"
     runtime.xwd = "/usr/bin/xwd"
     runtime.convert = "/usr/bin/convert"
+    runtime.xauth = "/usr/bin/xauth"
     runtime.lock = threading.RLock()
     runtime.session = None
 
     commands = []
     def fake_checked_run(args, **kwargs):
         commands.append((tuple(str(part) for part in args), kwargs))
+        if args[0] == runtime.xauth:
+            Path(args[2]).write_text("private-cookie", encoding="ascii")
+            return ""
         if "hdiutil" in args and "attach" in args:
             return darling.plistlib.dumps({
                 "system-entities": [{"mount-point": "/Volumes/Demo"}],
@@ -332,7 +336,11 @@ def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(t
 
     xvfb = FakeXvfb()
     monkeypatch.setattr(darling, "checked_run", fake_checked_run)
-    monkeypatch.setattr(darling.subprocess, "Popen", lambda *args, **kwargs: xvfb)
+    popen_calls = []
+    def fake_popen(*args, **kwargs):
+        popen_calls.append((args, kwargs))
+        return xvfb
+    monkeypatch.setattr(darling.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(darling.time, "sleep", lambda _seconds: None)
     def fake_download(_file_id, _token, destination):
         destination.write_bytes(b"validated-dmg")
@@ -346,6 +354,12 @@ def test_darling_create_session_mounts_read_only_catalogues_apps_and_cleans_up(t
     attach = next(command for command, _kwargs in commands if "attach" in command)
     assert "-readonly" in attach and "-nobrowse" in attach
     assert runtime.session["mount"] == "/Volumes/Demo"
+    assert runtime.session["xauthority"].stat().st_mode & 0o777 == 0o600
+    xvfb_args, xvfb_kwargs = popen_calls[0]
+    assert "-auth" in xvfb_args[0]
+    assert "-ac" not in xvfb_args[0]
+    assert xvfb_kwargs["env"]["XAUTHORITY"] == str(runtime.session["xauthority"])
+    assert any(command[0] == runtime.xauth and "MIT-MAGIC-COOKIE-1" in command for command, _ in commands)
 
     result = runtime.stop(session["id"], "Bearer " + runtime.session["token"])
     assert result == {"stopped": True, "detached": True, "cleaned": True}
