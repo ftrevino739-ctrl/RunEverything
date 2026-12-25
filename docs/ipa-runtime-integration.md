@@ -8,7 +8,7 @@
 
 Completed: IPA upload/inspection, tokenized staging and cleanup, local SiLike asset host, COOP/COEP/CORP, runtime payload readiness checks, one-time same-origin transfer bridge, and frontend/backend CI tests.
 
-Remaining before claiming IPA execution: provide the local SiLike runtime/system-image payload, verify `crossOriginIsolated` in a real browser, boot the WASM guest, install and launch a known unencrypted test IPA, and validate canvas/input. Persistent guest sessions and guest Internet access are later milestones.
+Remaining before claiming IPA execution: run the local asset installer on the Windows host, verify `crossOriginIsolated` in a real browser, boot the WASM guest, install and launch a known unencrypted test IPA, and validate canvas/input. Persistent guest sessions and guest Internet access are later milestones.
 
 
 IPA is the first new runtime target. APK is second and DMG is third. This document records the integration boundary and acceptance criteria; it does not claim IPA execution is implemented.
@@ -26,6 +26,12 @@ The inspected `rippleicethorn/SiLike-Android` source describes a browser-hosted 
 - The SiLike README explicitly lists missing Darwin/CFNetwork interfaces, including `CFHTTPMessage*`, as a cause of apps that install and launch but remain on a white startup screen.
 
 The SiLike README also distinguishes the Apache-2.0 web-shell files from the bundled runtime and system-image assets. Before copying bundled runtime binaries into RunEverything or redistributing them, their applicable terms and provenance must be verified. This is a repository integration requirement, not something the user needs to decide.
+
+## Local asset acquisition
+
+RunEverything now includes `scripts/Install-SiLikeRuntime.ps1` for the Windows development machine. It downloads a pinned SiLike-Android source archive, extracts only `app/src/main/assets/silike/` into the ignored local directory, checks the three WASM magic headers, validates `prepared.json`, and verifies every compressed system-image part against the manifest's SHA-256 and size. It prompts before downloading and can recreate the local API after installation.
+
+The pinned upstream snapshot is `cb39450ef8e32d47a0a73c9d043441d045dca8a7`. This is an acquisition convenience, not a license grant. The upstream notice marks selected shell files Apache-2.0 but does not grant a clear license for the bundled runtime and system-image payloads. The script does not commit or deploy those files; do not redistribute them until their terms are confirmed. Asset presence and a healthy endpoint still do not prove that the WASM guest boots or that an IPA works.
 
 ## Target architecture
 
@@ -55,7 +61,7 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 
 - [x] Implement the local static host, read-only asset mount, and COOP/COEP/CORP response headers.
 - [x] Implement a one-time, same-origin IPA handoff into SiLike's existing file input.
-- [ ] Obtain the permitted runtime/system-image asset set and verify the local runtime reports ready.
+- [ ] Run `scripts/Install-SiLikeRuntime.ps1` on the Windows host and verify the local runtime reports `available: true`.
 - [ ] Verify `crossOriginIsolated === true` in the actual browser session.
 - [ ] Boot the runtime, install a known non-encrypted sample IPA, launch it, render the canvas, and verify mouse/touch input.
 - [ ] Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
