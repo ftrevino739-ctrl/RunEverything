@@ -288,6 +288,8 @@ try {
       if (options["launch-sample"] === "true") {
         const sampleDeadline = Date.now() + 180000;
         let sampleApps = [];
+        let previousBundleList = "";
+        let bundleListStableSince = Date.now();
         while (Date.now() < sampleDeadline) {
           await delay(1000);
           const rawApps = await evaluate(`JSON.stringify([...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
@@ -295,9 +297,15 @@ try {
             name: node.querySelector(".app-name")?.textContent || ""
           })))`);
           sampleApps = rawApps ? JSON.parse(rawApps) : [];
-          if (sampleApps.length) break;
+          const bundleList = sampleApps.map(app => app.bundle).join(",");
+          if (bundleList !== previousBundleList) {
+            previousBundleList = bundleList;
+            bundleListStableSince = Date.now();
+          }
+          if (sampleApps.length && Date.now() - bundleListStableSince >= 8000) break;
         }
         if (!sampleApps.length) throw new Error("SiLike Home booted but no bundled sample IPA was installed.");
+        console.log("Bundled sample list settled:", JSON.stringify(sampleApps));
 
         const attempts = [];
         let renderedSample = null;
