@@ -5,6 +5,7 @@ import hashlib
 import json
 import plistlib
 import stat
+import struct
 import sys
 import zipfile
 from io import BytesIO
@@ -392,7 +393,7 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
 
 def make_macho_arm64(*, cryptid=0, signed=False):
     commands = [
-        __import__("struct").pack("<IIIIII", 0x2C, 24, 4096, 1024, cryptid, 0),
+        struct.pack("<IIIIII", 0x2C, 24, 4096, 1024, cryptid, 0),
         __import__("struct").pack("<IIIIII", 0x32, 24, 2, 0x00110400, 0x001B0100, 0),
     ]
     if signed:
