@@ -1,0 +1,56 @@
+name: Runtime bridge validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - ".github/workflows/runtime-bridge-validation.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - ".github/workflows/runtime-bridge-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-and-host-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+      - name: Compile local execution agents
+        run: |
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
+          python -m py_compile scripts/android-host-agent.py scripts/dmg-host-agent.py
+          bash -n scripts/run-dmg-darling.sh
+      - name: Run backend tests
+        env:
+          PYTHONPATH: backend
+        run: pytest -q backend/tests
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check frontend JavaScript
+        run: |
+          node --check frontend/app.js
+          node --check frontend/session-api.js
+      - name: Run browser client tests
+        run: node --test frontend/tests/*.test.cjs
