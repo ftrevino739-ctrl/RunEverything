@@ -81,9 +81,9 @@
     const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "Choose a .apk file for inspection", ipa: "Choose an .ipa file for validation", dmg: "Choose a .dmg file for inspection" };
     $("#file-picker-title").textContent = labels[type];
     const captions = {
-      ipa: "The IPA will be safely inspected; installation in the local SiLike runtime is still being integrated.",
+      ipa: "The IPA is validated and handed to the local SiLike runtime when its assets and browser requirements are ready.",
       apk: "The APK is validated and can be installed in one local Android Emulator session when the host agent is running.",
-      dmg: "The DMG will be safely inspected; Darling is a local prototype and is not connected to the web yet.",
+      dmg: "The DMG is validated and mounted read-only in local Darling. Only open trusted apps; Darling is not a sandbox.",
       deb: "or drag and drop it here · up to 512 MB",
       exe: "or drag and drop it here · up to 512 MB",
     };
@@ -326,12 +326,16 @@
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
         const runtime = await client.iosRuntimeHealth();
-        ipaRuntimeAvailable = Boolean(runtime.available);
-        $("#start-session").textContent = ipaRuntimeAvailable ? "Install in local iOS runtime" : "iOS runtime assets missing";
+        const browser = window.RunEverythingIOSBrowserReadiness();
+        ipaRuntimeAvailable = Boolean(runtime.available && browser.available);
+        $("#start-session").textContent = ipaRuntimeAvailable
+          ? "Install in local iOS runtime"
+          : runtime.available ? "Browser requirements missing" : "iOS runtime assets missing";
         $("#start-session").disabled = !ipaRuntimeAvailable;
+        const missing = [...(runtime.missing || []), ...browser.missing];
         const runtimeMessage = ipaRuntimeAvailable
-          ? "IPA validated. The local SiLike runtime is ready; open it to install the app."
-          : `IPA validated and stored. Local SiLike assets are missing: ${(runtime.missing || []).join(", ")}.`;
+          ? "IPA validated. SiLike assets and required browser capabilities are ready; app compatibility still depends on the selected IPA."
+          : `IPA validated and stored. Runtime requirements not met: ${missing.join(", ")}.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
