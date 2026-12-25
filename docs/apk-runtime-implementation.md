@@ -18,7 +18,7 @@ These scripts run natively on Windows or Fedora; the Android Emulator is not pla
 5. Execute lists the installed package, launches the activity, polls PNG screenshots and forwards pointer/keyboard input as Android input events.
 6. Stop kills the emulator and removes the temporary APK and log files.
 
-The host agent binds only to loopback, validates the exact GitHub Pages origin, supports Private Network Access preflights, accepts one active AVD, and never accepts arbitrary shell commands or filesystem paths from the browser. The API URL is fixed to a loopback origin to prevent SSRF. Guest networking stays disabled: a later broker must enforce per-session DNS/IP egress policy before apps are allowed online.
+The host agent binds only to loopback, validates the exact GitHub Pages origin, supports Private Network Access preflights, accepts one active AVD, and never accepts arbitrary shell commands or filesystem paths from the browser. The API URL is fixed to a loopback origin to prevent SSRF. The agent disables Android Wi-Fi/mobile radios and enables airplane mode, but this is only a guest-side restriction, not a host firewall. Until a per-session DNS/IP egress broker is implemented and tested, do not use untrusted APKs or assume network isolation.
 
 CI compiles the host agent and exercises the upload-capability handoff and browser client routing. It does not install a real APK or boot the user's AVD; that physical-host acceptance test remains outstanding.
 
