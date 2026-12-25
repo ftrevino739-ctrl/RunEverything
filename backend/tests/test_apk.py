@@ -13,8 +13,10 @@ from app.apk import inspect_apk
 NI=0xffffffff
 
 def l8(n): return bytes([n]) if n<128 else bytes([0x80|(n>>8),n&255])
-def make_manifest():
+def make_manifest(split=None):
     names=["manifest","package","versionCode","versionName","uses-sdk","minSdkVersion","targetSdkVersion","application","label","com.example.sample","3.2.1","Sample App"]
+    if split:
+        names.extend(["split", split])
     ids={v:i for i,v in enumerate(names)}; raw=bytearray(); offsets=[]
     for value in names:
         b=value.encode(); offsets.append(len(raw)); raw.extend(l8(len(value))); raw.extend(l8(len(b))); raw.extend(b+b"\0")
@@ -30,7 +32,10 @@ def make_manifest():
         return struct.pack("<HHI",0x102,16,n)+struct.pack("<II",1,NI)+struct.pack("<IIHHHHHH",NI,ids[name],20,20,len(attrs),0,0,0)+bytes(arr)
     def en(name): return struct.pack("<HHI",0x103,16,24)+struct.pack("<II",1,NI)+struct.pack("<II",NI,ids[name])
     chunks=bytearray(pool)
-    chunks.extend(st("manifest",[("package","s","com.example.sample"),("versionCode","i",42),("versionName","s","3.2.1")]))
+    root_attrs=[("package","s","com.example.sample"),("versionCode","i",42),("versionName","s","3.2.1")]
+    if split:
+        root_attrs.append(("split","s",split))
+    chunks.extend(st("manifest",root_attrs))
     chunks.extend(st("uses-sdk",[("minSdkVersion","i",23),("targetSdkVersion","i",35)])); chunks.extend(en("uses-sdk"))
     chunks.extend(st("application",[("label","s","Sample App")])); chunks.extend(en("application")); chunks.extend(en("manifest"))
     return struct.pack("<HHI",3,8,8+len(chunks))+bytes(chunks)
@@ -176,3 +181,10 @@ def test_inspect_apk_counts_multidex_entries_with_two_digit_indexes(tmp_path):
     )
     metadata = inspect_apk(path)
     assert metadata["DEX Files"] == "4"
+
+
+def test_inspect_apk_marks_split_apk_packages_for_bundle_installation(tmp_path):
+    path = tmp_path / "split.apk"
+    make_apk(path, make_manifest(split="config.arm64_v8a"))
+    metadata = inspect_apk(path)
+    assert metadata["Package Type"] == "Split APK"
