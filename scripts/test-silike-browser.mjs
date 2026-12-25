@@ -120,12 +120,12 @@ function send(method, params = {}) {
   });
 }
 async function evaluate(expression) {
-  const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true});
+  const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: false});
   if (response.exceptionDetails) {
     const details = response.exceptionDetails;
     const description = details.exception?.description || details.exception?.value || "";
     const location = details.lineNumber !== undefined ? ` at ${details.lineNumber + 1}:${(details.columnNumber || 0) + 1}` : "";
-    throw new Error(`${details.text || "JavaScript evaluation failed"}${location} ${description}`.trim());
+    return JSON.stringify({diagnosticError: `${details.text || "JavaScript evaluation failed"}${location} ${description}`.trim()});
   }
   return response.result?.value;
 }
@@ -183,8 +183,9 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
 await send("Page.navigate", {url});
 
 const expression = `JSON.stringify((() => {
-  const el = id => document.getElementById(id);
-  return {
+  try {
+    const el = id => document.getElementById(id);
+    return {
     href: location.href,
     isolated: self.crossOriginIsolated === true,
     sharedArrayBuffer: typeof self.SharedArrayBuffer === "function",
@@ -200,8 +201,11 @@ const expression = `JSON.stringify((() => {
     workerErrors: self.__silikeWorkerErrors || [],
     pageErrors: self.__silikePageErrors || [],
     opfsProbe: self.__silikeOpfsProbe || {state: "not-run"},
-    resumeFetchProbe: self.__silikeResumeFetchProbe || {state: "not-run"},
-  };
+      resumeFetchProbe: self.__silikeResumeFetchProbe || {state: "not-run"},
+    };
+  } catch (error) {
+    return {diagnosticError: String(error && (error.stack || error.message || error) || "unknown state-read error")};
+  }
 })())`;
 
 const started = Date.now();
@@ -212,6 +216,10 @@ try {
     const raw = await evaluate(expression);
     if (!raw) continue;
     const state = JSON.parse(raw);
+    if (state.diagnosticError) {
+      console.log("[state:read-error] " + String(state.diagnosticError).slice(0, 1000));
+      continue; // Never terminate the browser while SiLike is downloading its system image.
+    }
     const line = JSON.stringify({
       seconds: Math.round((Date.now() - started) / 1000),
       isolated: state.isolated,
