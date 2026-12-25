@@ -83,7 +83,7 @@ function send(method, params = {}) {
   });
 }
 async function evaluate(expression) {
-  const response = await send("Runtime.evaluate", {expression, returnByValue: true});
+  const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true});
   if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
   return response.result?.value;
 }
@@ -118,17 +118,25 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeOpfsProbe = (async () => {
       try {
         const root = await navigator.storage.getDirectory();
-        await root.getDirectoryHandle("runeverything-opfs-probe", {create: true});
-        return "OPFS directory access OK";
+        const directory = await root.getDirectoryHandle("runeverything-opfs-probe", {create: true});
+        return {ok: true, directory: directory.name};
       } catch (error) {
-        return error.name + ": " + error.message;
+        return {ok: false, name: error.name, message: error.message};
       }
     })();
+    self.__silikeResumeFetchProbe = fetch("/ios-runtime/resume_image.js", {cache: "no-store"})
+      .then(async response => ({
+        ok: response.ok, status: response.status,
+        contentType: response.headers.get("content-type"),
+        corp: response.headers.get("cross-origin-resource-policy"),
+        bodyLength: (await response.text()).length
+      }))
+      .catch(error => ({error: error.name + ": " + error.message}));
   })();`,
 });
 await send("Page.navigate", {url});
 
-const expression = `JSON.stringify((() => {
+const expression = `(async () => JSON.stringify(await (async () => {
   const el = id => document.getElementById(id);
   return {
     href: location.href,
@@ -145,9 +153,9 @@ const expression = `JSON.stringify((() => {
     retryVisible: !!el("prepare-retry") && !el("prepare-retry").hidden,
     workerErrors: self.__silikeWorkerErrors || [],
     pageErrors: self.__silikePageErrors || [],
-    opfsProbe: self.__silikeOpfsProbe || "not run",
-  };
-})())`;
+    opfsProbe: await (self.__silikeOpfsProbe || "not run"),
+    resumeFetchProbe: await (self.__silikeResumeFetchProbe || "not run"),
+  })()))()`;
 
 const started = Date.now();
 let last = "";
