@@ -130,6 +130,9 @@ def test_dmg_upload_stores_and_deletes_file(tmp_path, monkeypatch):
     data = response.json()
     assert data["format"] == "dmg"
     assert data["execution"]["available"] is False
+    assert data["execution"]["mode"] == "local-darling-host-agent"
+    assert data["execution"]["requires_local_runtime"] is True
+    assert data["metadata"]["Runtime"] == "Local Darling host agent (Fedora/Linux)"
     assert data["metadata"]["Container"] == "Apple UDIF disk image"
     assert len(data["sha256"]) == 64
     assert main.token_matches(tmp_path / f'{data["id"]}.upload-token', data["upload_token"])
