@@ -530,3 +530,30 @@ def test_host_agent_http_api_requires_exact_pages_origin_and_allows_private_netw
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_android_agent_keeps_guest_network_disabled_by_default():
+    runtime, calls = android_runtime()
+
+    status = runtime.configure_guest_network()
+
+    assert status == "wifi-mobile-radios-disabled; guest-network-blocked"
+    assert calls == [
+        (("shell", "svc", "wifi", "disable"), {}),
+        (("shell", "svc", "data", "disable"), {}),
+        (("shell", "settings", "put", "global", "airplane_mode_on", "1"), {}),
+    ]
+
+
+def test_android_agent_enables_guest_network_only_after_explicit_opt_in():
+    runtime, calls = android_runtime()
+    runtime.allow_network = True
+
+    status = runtime.configure_guest_network()
+
+    assert status == "internet-enabled; no-egress-filter; trusted-apks-only"
+    assert calls == [
+        (("shell", "settings", "put", "global", "airplane_mode_on", "0"), {}),
+        (("shell", "svc", "wifi", "enable"), {}),
+        (("shell", "svc", "data", "enable"), {}),
+    ]
