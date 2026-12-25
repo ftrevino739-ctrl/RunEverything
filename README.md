@@ -63,7 +63,7 @@ El agente usa `http://127.0.0.1:8000` para consumir el token de subida, escucha 
 python scripts/dmg-host-agent.py
 ```
 
-El agente escucha en `127.0.0.1:8012`, crea un display Xvfb privado y monta el DMG en solo lectura. Selecciona un bundle `.app` y confirma explícitamente antes de abrirlo. Darling ejecuta el programa con los permisos de tu usuario y no ofrece el aislamiento de una VM; nunca abras imágenes desconocidas. Los `.pkg` quedan sin instalar. La ruta DMG solo está implementada para Fedora/Linux con Darling; no es un runtime macOS nativo.
+El agente escucha en `127.0.0.1:8012`, crea un display Xvfb privado y monta el DMG en solo lectura. Selecciona un bundle `.app` y confirma explícitamente antes de abrirlo. Las sesiones se cierran tras 15 minutos sin interacción o una hora de duración máxima. Darling ejecuta el programa con los permisos de tu usuario y no ofrece el aislamiento de una VM; nunca abras imágenes desconocidas. Los `.pkg` quedan sin instalar. La ruta DMG solo está implementada para Fedora/Linux con Darling; no es un runtime macOS nativo.
 
 **IPA:** en Windows, ejecuta `scripts/Install-SiLikeRuntime.ps1` desde PowerShell y acepta la descarga local de los recursos. El runtime permanece en `local-runtime/silike`, fuera de Git. Cuando la API local informe `available=true`, Execute transfiere la IPA al selector del runtime mediante un token de un solo uso. Que SiLike arranque no garantiza compatibilidad de cada app ni acceso a Internet invitado.
 
