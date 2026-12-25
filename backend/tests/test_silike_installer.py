@@ -43,6 +43,7 @@ def make_assets(root: Path) -> Path:
         digest = hashlib.sha256(encoded).hexdigest()
         (root_dir / f"{digest}.part.gz").write_bytes(encoded)
         parts.append({
+            "sha256": hashlib.sha256(decoded).hexdigest(),
             "encodedSha256": digest,
             "offset": offset,
             "bytes": len(decoded),
