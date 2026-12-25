@@ -25,12 +25,13 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
     dispatched: [],
     files: [],
   };
-  const input = {
-    disabled: true,
-    set files(value) { state.files = Array.from(value); },
-    get files() { return state.files; },
-    dispatchEvent(event) { state.dispatched.push(event.type); },
-  };
+  class FakeHTMLInputElement {
+    constructor() { this.disabled = true; }
+    set files(value) { state.files = Array.from(value); }
+    get files() { return state.files; }
+    dispatchEvent(event) { state.dispatched.push(event.type); }
+  }
+  const input = new FakeHTMLInputElement();
   const document = {
     title: "SiLike",
     readyState: "complete",
@@ -44,6 +45,7 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
     location: { hash: state.hash, pathname: "/ios-runtime/", search: "" },
     history: { replaceState(...args) { state.historyCalls.push(args); } },
     document,
+    HTMLInputElement: FakeHTMLInputElement,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
     URLSearchParams,
     encodeURIComponent,
