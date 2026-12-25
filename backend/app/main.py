@@ -396,6 +396,7 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
         "Mach-O SDK": "Unknown",
         "Mach-O Code Signature": "Not present",
         "Mach-O Encryption": "Unknown",
+        "Mach-O Linked Libraries": "None",
     }
     if len(data) < 32:
         return result
@@ -436,6 +437,7 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
     position = command_start
     encryption_seen = False
     encrypted = False
+    linked_libraries: set[str] = set()
     for _index in range(ncmds):
         if position + 8 > command_end:
             result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
@@ -445,6 +447,13 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
             result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
             return result
 
+        if command in {0x0C, 0x20, 0x80000018, 0x8000001F, 0x80000023} and command_size >= 24:
+            # LC_LOAD_DYLIB / LAZY / WEAK / REEXPORT / UPWARD_DYLIB.
+            name_offset = struct.unpack_from(endian + "I", data, position + 8)[0]
+            if 24 <= name_offset < command_size:
+                raw_name = data[position + name_offset:position + command_size].split(b"\\x00", 1)[0]
+                if raw_name:
+                    linked_libraries.add(raw_name[:512].decode("utf-8", "replace"))
         if command == 0x1D:  # LC_CODE_SIGNATURE
             result["Mach-O Code Signature"] = "Present (LC_CODE_SIGNATURE)"
         elif command == 0x2C and command_size >= 24:  # LC_ENCRYPTION_INFO_64
@@ -471,6 +480,8 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
 
     if encryption_seen:
         result["Mach-O Encryption"] = "Encrypted" if encrypted else "Not encrypted (cryptid=0)"
+    if linked_libraries:
+        result["Mach-O Linked Libraries"] = ", ".join(sorted(linked_libraries))[:4096]
     return result
 
 
@@ -594,6 +605,21 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                     )[:120])
 
             minimum_ios = str(info.get("MinimumOSVersion") or "Not specified")[:50]
+            linked_libraries = macho["Mach-O Linked Libraries"]
+            linked_paths = [item.strip() for item in linked_libraries.split(",") if item.strip() and linked_libraries != "None"]
+            uses_swiftui = any("SwiftUI.framework/SwiftUI" in item for item in linked_paths)
+            uses_metal = any(
+                "Metal.framework/Metal" in item
+                or "MetalKit.framework/MetalKit" in item
+                or "MetalPerformanceShaders.framework/" in item
+                or item.endswith("/libswiftMetal.dylib")
+                for item in linked_paths
+            )
+            graphics_compatibility = (
+                "Warning: pinned SiLike browser runtime does not translate precompiled Metal AIR libraries; SwiftUI/Metal rendering may fail."
+                if uses_swiftui or uses_metal
+                else "No direct SwiftUI/Metal linkage detected; app rendering remains unverified."
+            )
             metadata = {
                 "Bundle Identifier": bundle_id,
                 "App Name": str(info.get("CFBundleDisplayName") or info.get("CFBundleName") or app_root.split("/")[-1])[:255],
@@ -602,9 +628,13 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 "Minimum iOS": minimum_ios,
                 "Executable": executable,
                 "Architecture": macho["Mach-O Architecture"],
+                "Uses SwiftUI": "Yes" if uses_swiftui else "No",
+                "Uses Metal": "Yes" if uses_metal else "No",
+                "Graphics Compatibility": graphics_compatibility,
                 "Mach-O Format": macho["Mach-O Format"],
                 "Mach-O iOS Minimum": macho["Mach-O iOS Minimum"],
                 "Mach-O SDK": macho["Mach-O SDK"],
+                "Linked Libraries": macho["Mach-O Linked Libraries"],
                 "Encryption": macho["Mach-O Encryption"],
                 "Code Signature": macho["Mach-O Code Signature"],
                 "Provisioning Profile": "Present" if provisioning_profile else "Not embedded",
