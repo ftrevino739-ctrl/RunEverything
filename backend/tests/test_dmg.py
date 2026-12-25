@@ -141,6 +141,37 @@ def test_dmg_upload_stores_and_deletes_file(tmp_path, monkeypatch):
     assert not (tmp_path / f'{data["id"]}.upload-token').exists()
 
 
+
+def test_dmg_download_consumes_one_time_capability_for_local_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    source = tmp_path / "source.dmg"
+    make_dmg(source)
+    payload = source.read_bytes()
+    client = TestClient(main.app)
+    upload = client.post(
+        "/api/files/dmg",
+        files={"file": ("sample.dmg", payload, "application/x-apple-diskimage")},
+    )
+    assert upload.status_code == 200
+    data = upload.json()
+
+    response = client.get(
+        f'/api/files/{data["id"]}/dmg',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+    assert response.status_code == 200
+    assert response.content == payload
+    assert not (tmp_path / f'{data["id"]}.dmg').exists()
+    assert not (tmp_path / f'{data["id"]}.upload-token').exists()
+
+    replay = client.get(
+        f'/api/files/{data["id"]}/dmg',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+    assert replay.status_code == 404
+
+
 def test_dmg_upload_rejects_wrong_extension_and_oversized_image(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024)
