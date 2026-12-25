@@ -88,7 +88,7 @@ jobs:
 
       - name: Install, launch, inspect the screen and clean up
         run: |
-          python scripts/run-android-avd.py "$RUNNER_TEMP/runeverything-smoke.apk" org.runeverything.smoketest --avd-name RunEverything_API_37 --boot-timeout 360 --screenshot "$RUNNER_TEMP/android-smoke.png" --log "$RUNNER_TEMP/android-emulator-smoke.log" --expect-text "RUNEVERYTHING APK RUNTIME OK"
+          python scripts/run-android-avd.py "$RUNNER_TEMP/runeverything-smoke.apk" org.runeverything.smoketest --avd-name RunEverything_API_37 --boot-timeout 360 --screenshot "$RUNNER_TEMP/android-smoke.png" --log "$RUNNER_TEMP/android-emulator-smoke.log" --allow-network --expect-timeout 90 --expect-text "RUNEVERYTHING APK NETWORK OK"
 
       - name: Upload emulator evidence
         if: always()
