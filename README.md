@@ -1,6 +1,6 @@
 # RunEverything
 
-Un mini escritorio web con una sola aplicación: **Execute**. El usuario elige el tipo de paquete y el archivo; el motor abre la aplicación en un escritorio remoto aislado. Los formatos `.deb` y `.exe` están implementados actualmente.
+Un mini escritorio web con una sola aplicación: **Execute**. El usuario elige el tipo de paquete y el archivo. Los runners `.deb` y `.exe` usan contenedores aislados; IPA, APK y DMG ya tienen adaptadores locales conectados al navegador, pero siguen pendientes las pruebas de compatibilidad en un equipo real y las funciones de aislamiento/red que se detallan abajo.
 
 ## Estado real del proyecto
 
