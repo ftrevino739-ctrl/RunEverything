@@ -1,0 +1,41 @@
+name: SiLike installer PowerShell validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/Install-SiLikeRuntime.ps1"
+      - ".github/workflows/silike-installer-check.yml"
+  pull_request:
+    paths:
+      - "scripts/Install-SiLikeRuntime.ps1"
+      - ".github/workflows/silike-installer-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  powershell-parser:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Parse installer script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "scripts/Install-SiLikeRuntime.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+
+          if ($errors.Count -gt 0) {
+            $errors | Format-List | Out-String | Write-Error
+            exit 1
+          }
+
+          Write-Host "PowerShell syntax is valid."
