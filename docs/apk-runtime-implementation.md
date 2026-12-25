@@ -1,78 +1,86 @@
-# Android APK runtime — implementation plan
+# Android APK — runtime and execution architecture
 
-## Actual state
+## Current implementation
 
-APK intake and inspection have a first backend implementation:
+The backend now accepts a bounded .apk upload and parses the compiled Android binary XML manifest without extracting or executing package contents. It records the package name, version, version code, min/target API, app label when literal, base-vs-split type and DEX count. The archive is stored using a random ID and one-time capability; delete and TTL cleanup remove staged files.
 
-- POST /api/files/apk accepts a bounded .apk upload, calculates SHA-256 and issues a random ID plus one-time upload capability.
-- The API checks ZIP entry count, paths, duplicates, symbolic links, encrypted entries, expanded size and suspicious compression ratios.
-- It parses the compiled Android binary XML manifest without extracting the archive or executing code.
-- It returns package name, literal app label when present, version, version code, min/target Android API, base-vs-split APK and DEX count.
-- Delete and TTL cleanup remove the staged APK.
+Host-side setup and smoke tools were added:
 
-The endpoint is inspection-only and always returns execution.available=false. The browser UI must not claim APK execution until the emulator, display, input and cleanup loop are complete. The parser has synthetic binary-manifest tests; it still needs validation against a diverse corpus of real APKs.
+- scripts/install-android-runtime.py downloads the official Android command-line tools, verifies their SHA-256, prompts for SDK license acceptance, installs the Android Emulator and a Google APIs x86_64 system image, and creates one AVD.
+- scripts/run-android-avd.py starts that AVD headless, wipes its guest data, waits for boot, disables Wi-Fi/mobile radios for the smoke test, installs a test APK, resolves its launcher activity, opens it and saves a screenshot.
 
-## Runtime selection
+These scripts run natively on Windows or Fedora; the Android Emulator is not placed inside the existing Docker runner. At this stage they are local smoke tools, not yet connected to the Execute button or browser session gateway. The APK API continues to return execution.available=false.
 
-Use the official Android Emulator (QEMU) as a separate host runtime adapter. Do not run APK files with Wine or the Debian desktop runner, and do not hide the emulator inside an ordinary Docker container: hardware acceleration belongs to the host hypervisor.
+## System image distribution
 
-Host accelerators:
-- Windows 11: Windows Hypervisor Platform (WHPX).
-- Fedora/Linux: KVM.
-- macOS, if supported later: Hypervisor.framework.
+Do not bundle Android system images in GitHub, Docker layers or the RunEverything web assets. The local installer gets them from Google's official Android SDK repository using sdkmanager, under the SDK license the operator reviews and accepts.
 
-Google's current acceleration guide recommends WHPX on Windows and notes the Android Emulator Hypervisor Driver sunset at the end of 2026. Do not build a new Windows path around the retiring driver.
+Default image:
+- Android 17, API 37 (stable channel)
+- google_apis variant (not a Google Play Store image)
+- x86_64 ABI for the user's Ryzen/Windows and Fedora x86-64 hosts
+- AVD guest RAM 1536 MB, 2 vCPUs, 720×1280 software-rendered display and 4 GB data partition
 
-The first profile should use one host-matching AVD and one active session at a time. For the current 8 GB PC, do not start an AVD when Docker/Wine sessions leave insufficient memory. Bound guest RAM, vCPU, disk size, wall-clock time and host concurrency. Start with a stable Google APIs system image; do not bundle Google Play images in this repository. Provision SDK components on the local host under their applicable terms.
+Android 18 / API 38 was in beta in December 2026 and is not the default compatibility target. The API level can be changed with --api-level; stable image availability must be confirmed by the SDK manager.
 
-## Session lifecycle
+## iDroid research — do not switch architectures
 
-1. Validate the APK and retain its random ID/capability.
-2. Create an ephemeral AVD userdata directory from a known clean system image; never share writable userdata across sessions.
-3. Start one emulator process without a visible host window, with bounded resources and no shared host folders, clipboard, camera or microphone by default.
-4. Keep the emulator console and ADB ports local to the supervisor; never expose them to the browser or LAN.
-5. Wait for sys.boot_completed, confirm ABI/API compatibility, then install using ADB. Split APKs require a separate, explicit install-multiple path.
-6. Resolve the launchable activity through Android Package Manager; do not trust a guessed activity name from uploaded metadata.
-7. Stream the guest display and forward bounded touch, key and text input. PNG screenshots may be used for a first smoke test; the product path needs measured low-latency video.
-8. Stop the emulator and destroy its per-session userdata on stop or TTL. Bound logs and redact authentication data.
+The current iDroid project runs iOS user space on an ARM64 Android device, not Android on iOS. It downloads Apple's iOS firmware on demand (about 11 GB in the current README, with around 50 GB free storage recommended), then uses its ikernel compatibility layer to answer XNU system calls, Mach IPC and IOKit calls. It maps guest processes to Linux processes and translates Metal to Vulkan on supported GPUs.
 
-## Network policy
+This is a novel approach for an ARM64 Android host. It is not a generic iOS virtual machine, and it cannot be dropped into RunEverything's browser/WASM runtime or the user's x86-64 Ryzen host without a major architecture port and ARM64 execution strategy. It also remains work in progress and reports some apps with networking issues. It does not replace SiLike for our current desktop/browser IPA path.
 
-The Android Emulator provides NAT, DNS configuration and an HTTP proxy option. NAT alone is not an egress security policy: a guest can otherwise make arbitrary outbound requests through the host. Begin with egress denied or a per-session policy proxy. Deny loopback, private, link-local and cloud-metadata destinations; filter both DNS answers and resolved IPs; apply byte, rate, socket and duration limits. Test HTTPS first; test WebSockets and UDP separately.
+The useful idea is downloading large, licensed system payloads on demand rather than committing them to Git. We adopt that distribution pattern for Android through Google's SDK Manager. SiLike's current root image is much smaller than iDroid's full iOS firmware bundle, so the current IPA architecture remains unchanged.
 
-Do not attach the Android guest to Docker's bridge network as a shortcut. Do not expose ADB, emulator console or emulator gRPC control ports to the public network.
+## Runtime lifecycle target
 
-## Acceptance milestones
+The eventual web session must not run the emulator inside the Debian/Wine containers:
+
+1. A host agent on Windows/Fedora owns the Android SDK, emulator process and ADB server.
+2. The browser-facing API authenticates with the host agent using a local secret; the browser never receives ADB credentials or a host control port.
+3. The agent enforces one active AVD, validates the APK session capability, starts a clean guest data directory, installs and launches the app.
+4. Video/screenshot capture and bounded touch/key input flow through the session gateway.
+5. On stop/TTL, the agent kills the emulator and deletes guest userdata.
+6. Egress remains disabled until the per-session DNS/IP policy broker is connected. Disabling Android radios in the current local smoke script is a test convenience, not the final network boundary.
+
+## Host resource policy
+
+The user's Windows PC has 8 GB RAM and a four-core Ryzen. RunEverything should allow at most one AVD at a time, use 1.5 GB guest RAM and 2 vCPUs initially, and refuse to start another emulator while one is active. Hardware acceleration must be confirmed: WHPX on Windows and KVM on Fedora. Software rendering is chosen for the first smoke path; performance and WebGPU/video transport are still to be measured.
+
+Do not start an AVD inside Docker and assume it has access to WHPX/KVM. The Android hypervisor runs on the host, independently from the current disposable Linux/Wine containers.
+
+## Milestones
 
 ### APK-1 — safe intake
 - [x] Bounded upload, SHA-256 and one-time upload capability.
-- [x] ZIP path, duplicate, symlink, encryption, expansion and compression checks.
-- [x] Bounded Android binary XML parser for package and SDK metadata.
-- [x] No extraction or execution during inspection.
+- [x] ZIP path, duplicate, symlink, encrypted-entry, expansion and compression checks.
+- [x] Parse Android binary XML manifest without extracting or executing.
 - [x] Delete and TTL cleanup.
-- [ ] Validate parser against signed production APKs from different build tools and SDK levels.
+- [ ] Test real APKs from different build tools, splits, ABIs and SDK levels.
 
-### APK-2 — one local Android Emulator
-- [ ] Detect SDK, emulator, ADB, host hypervisor and system image.
-- [ ] Provision or reuse a clean single AVD with host-matching ABI.
-- [ ] Boot, install, launch and stop a known open-source sample APK.
-- [ ] Verify graphics, touch, keyboard, audio and per-session data isolation.
-- [ ] Measure CPU/RAM on the 8 GB host; default to one active AVD.
+### APK-2 — local emulator bootstrap
+- [x] Download official SDK command-line tools on demand with checksum verification.
+- [x] Install API 37 Google APIs x86_64 system image with SDK Manager.
+- [x] Create one bounded AVD configuration.
+- [x] Add local start/install/launch/screenshot smoke script.
+- [ ] Run the installer and smoke test on the actual Windows/Fedora target host.
+- [ ] Validate memory headroom and hardware acceleration on both hosts.
 
-### APK-3 — browser sessions
-- [ ] Add a dedicated Android session manager without changing Debian/Wine.
-- [ ] Add measured low-latency video and touch/key mapping.
-- [ ] Prove stop/TTL cleanup and absence of cross-session userdata.
-- [ ] Enable the Execute UI only after the full lifecycle is tested.
+### APK-3 — web sessions
+- [ ] Add the authenticated local host agent and API proxy.
+- [ ] Add per-session temporary AVD userdata and lifecycle cleanup.
+- [ ] Add display/video plus touch and keyboard input to the web client.
+- [ ] Keep APK Execute disabled until this end-to-end path passes.
 
-### APK-4 — guest Internet
-- [ ] Test DNS and proxy routing through a restricted egress broker.
-- [ ] Test HTTPS, WebSockets, certificate validation and sign-in on controlled apps.
-- [ ] Test UDP and realtime traffic independently.
-- [ ] Report support by capability; never promise universal APK or game compatibility.
+### APK-4 — networking and compatibility
+- [ ] Add controlled egress broker and DNS/IP policy.
+- [ ] Validate HTTPS, WebSockets and certificate behavior.
+- [ ] Validate UDP/realtime traffic separately.
+- [ ] Publish app-by-app compatibility; do not promise that every game or APK works.
 
 ## References
 
-- Android Emulator acceleration: https://developer.android.com/studio/run/emulator-acceleration
-- Emulator command line, ADB installation and network flags: https://developer.android.com/studio/run/emulator-commandline
-- Emulator snapshots: https://developer.android.com/studio/run/emulator-snapshots
+- iDroid: https://github.com/tiann/iDroid
+- Android SDK Manager: https://developer.android.com/tools/sdkmanager
+- Android platform SDK releases: https://developer.android.com/tools/releases/platforms
+- Android Emulator command line: https://developer.android.com/studio/run/emulator-commandline
+- Emulator acceleration: https://developer.android.com/studio/run/emulator-acceleration

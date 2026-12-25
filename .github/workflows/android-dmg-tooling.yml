@@ -1,0 +1,49 @@
+name: Android and DMG host tooling checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/install-android-runtime.py"
+      - "scripts/run-android-avd.py"
+      - "scripts/run-dmg-darling.sh"
+      - ".github/workflows/android-dmg-tooling.yml"
+  pull_request:
+    paths:
+      - "scripts/install-android-runtime.py"
+      - "scripts/run-android-avd.py"
+      - "scripts/run-dmg-darling.sh"
+      - ".github/workflows/android-dmg-tooling.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Android host tools
+        run: |
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
+          python scripts/install-android-runtime.py --help
+          python scripts/run-android-avd.py --help
+
+  linux-dmg-and-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Android host tools
+        run: |
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
+          python scripts/install-android-runtime.py --help
+          python scripts/run-android-avd.py --help
+      - name: Check Darling DMG helper syntax
+        run: bash -n scripts/run-dmg-darling.sh
