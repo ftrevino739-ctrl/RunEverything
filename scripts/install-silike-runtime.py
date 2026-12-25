@@ -93,7 +93,10 @@ def validate_assets(root: Path) -> dict[str, int]:
         if not (root / name).is_file():
             raise ValueError(f"Missing required SiLike asset: {name}")
 
-    prepared = json.loads((root / "prepared.json").read_text(encoding="utf-8"))
+    prepared_path = root / "prepared.json"
+    if prepared_path.stat().st_size > 1024 * 1024:
+        raise ValueError("prepared.json exceeds the manifest size limit.")
+    prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
     runtime = prepared.get("runtime") if isinstance(prepared, dict) else None
     runtime_id = runtime.get("id") if isinstance(runtime, dict) else None
     if not isinstance(runtime_id, str) or len(runtime_id) != 64 or any(c not in "0123456789abcdef" for c in runtime_id):
@@ -122,6 +125,8 @@ def validate_assets(root: Path) -> dict[str, int]:
         raise ValueError("prepared.json contains an invalid system-image reference.")
 
     manifest_path = root / "root-image" / f"{root_id}.parts.json"
+    if manifest_path.stat().st_size > 1024 * 1024:
+        raise ValueError("System-image parts manifest exceeds the size limit.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
         raise ValueError("System-image parts manifest is invalid.")
@@ -143,7 +148,8 @@ def validate_assets(root: Path) -> dict[str, int]:
             or any(c not in "0123456789abcdef" for c in digest)
             or type(offset) is not int or offset != expected_offset
             or type(decoded_bytes) is not int or decoded_bytes <= 0
-            or type(encoded_bytes) is not int or encoded_bytes <= 0
+            or type(encoded_bytes) is not int or not 0 < encoded_bytes <= MAX_EXPANDED_BYTES
+            or expected_offset + decoded_bytes > root_bytes
         ):
             raise ValueError("System-image parts manifest contains invalid bounds.")
         part_path = root / "root-image" / f"{digest}.part.gz"
