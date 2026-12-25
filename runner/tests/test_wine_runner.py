@@ -127,4 +127,5 @@ def test_exe_session_removes_container_when_wine_prefix_fails(monkeypatch):
         files={"file": ("demo.exe", b"MZ" + b"\x00" * 128)},
     )
     assert response.status_code == 422
+    assert "wine error" in response.json()["detail"]
     assert container.removed is True
