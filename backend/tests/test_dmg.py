@@ -57,7 +57,8 @@ def test_inspect_dmg_reads_udif_footer_and_plist_without_mounting(tmp_path):
     assert metadata["Partitions"] == "1"
     assert "Apple_HFS" in metadata["Partition Names"]
     assert metadata["Block Map"] == "Present"
-    assert metadata["Execution"].startswith("Inspection only")
+    assert metadata["Runtime"] == "Local Darling host agent (Fedora/Linux)"
+    assert metadata["Execution"].startswith("Read-only mount")
 
 
 def test_inspect_dmg_rejects_non_udif_file(tmp_path):
