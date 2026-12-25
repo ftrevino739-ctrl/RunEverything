@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import plistlib
@@ -230,9 +231,9 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     ):
         payload = b"\x00asm\x01\x00\x00\x00" if name.endswith(".wasm") else b"runtime"
         (runtime_dir / name).write_bytes(payload)
-    compressed_part = b"\x1f\x8broot part"
-    part_id = hashlib.sha256(compressed_part).hexdigest()
     decoded_part = b"decoded root image bytes"
+    compressed_part = gzip.compress(decoded_part, mtime=0)
+    part_id = hashlib.sha256(compressed_part).hexdigest()
     (root_dir / f"{root_id}.parts.json").write_text(
         json.dumps({
             "id": root_id,
@@ -270,7 +271,9 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert bad_part.json()["available"] is False
     assert any("part.gz" in item for item in bad_part.json()["missing"])
 
-    corrupted_part = b"\x1f\x8b" + b"x" * (len(compressed_part) - 2)
+    # Change the gzip timestamp while preserving a valid gzip stream and size;
+    # the compressed SHA-256 must still reject the altered payload.
+    corrupted_part = compressed_part[:4] + bytes([compressed_part[4] ^ 1]) + compressed_part[5:]
     (root_dir / f"{part_id}.part.gz").write_bytes(corrupted_part)
     bad_hash = client.get("/api/ios/runtime/health")
     assert bad_hash.json()["available"] is False
