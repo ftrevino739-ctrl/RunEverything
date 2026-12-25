@@ -211,12 +211,51 @@
     } else if (fileTypeSelect.value === "apk") {
       void startAndroidSession();
     } else if (fileTypeSelect.value === "dmg") {
-      return;
+      void startDmgSession();
     } else {
       startSession();
     }
   });
 
+
+
+  async function startDmgSession() {
+    if (!selectedFile || !uploadInfo?.id || !client?.uploadToken || sessionStarting || sessionActive) return;
+    sessionStarting = true;
+    $("#start-session").disabled = true;
+    try {
+      const health = await client.dmgRuntimeHealth();
+      if (!health.available) {
+        throw new Error((health.missing || ["Darling no está preparado."]).join(", "));
+      }
+      setStatus("Transfiriendo el DMG y montándolo en solo lectura dentro de Darling…");
+      await client.createDmgSession(uploadInfo.id);
+      sessionActive = true;
+      packageCard.hidden = true;
+      sessionPanel.hidden = false;
+      $("#session-title").textContent = selectedFile.name;
+      $("#session-state").textContent = "Darling · imagen montada en solo lectura";
+      await loadApplications();
+      if (appSelect.disabled) {
+        setStatus("DMG montado en solo lectura, pero no contiene un bundle .app compatible. Los instaladores .pkg no se ejecutan automáticamente.", "info");
+      } else {
+        setStatus("DMG montado. Selecciona una aplicación y pulsa Open; RunEverything pedirá confirmación antes de ejecutarla.", "success");
+      }
+    } catch (error) {
+      if (client?.sessionId) {
+        try { await client.stop(); } catch (_) { client.clear(); }
+      } else if (client) {
+        client.clear();
+      }
+      sessionActive = false;
+      sessionPanel.hidden = true;
+      packageCard.hidden = false;
+      $("#start-session").disabled = false;
+      setStatus(error.message || "No se pudo montar el DMG con Darling.", "error");
+    } finally {
+      sessionStarting = false;
+    }
+  }
 
   async function startAndroidSession() {
     if (!selectedFile || !uploadInfo?.id || !client?.uploadToken || sessionStarting || sessionActive) return;
@@ -315,10 +354,19 @@
       }
       if (format === "dmg") {
         packageCard.hidden = false;
-        $("#start-session").textContent = "macOS host agent unavailable";
-        $("#start-session").disabled = true;
-        client.uploadToken = null;
-        setStatus("DMG validado y guardado. Darling aún no está conectado al escritorio web.", "info");
+        let runtime = { available: false, missing: ["Agente Darling local no disponible."] };
+        try { runtime = await client.dmgRuntimeHealth(); }
+        catch (error) { runtime.missing = [error.message]; }
+        $("#start-session").textContent = runtime.available
+          ? "Mount DMG read-only"
+          : "Darling host agent unavailable";
+        $("#start-session").disabled = !runtime.available;
+        setStatus(
+          runtime.available
+            ? "DMG validado. Darling está disponible; se montará en solo lectura. Las aplicaciones requieren confirmación antes de abrirse y no quedan aisladas."
+            : `DMG validado y guardado. Para continuar inicia el agente Darling en Fedora. ${(runtime.missing || []).join(", ")}.\nComando: python scripts/dmg-host-agent.py`,
+          runtime.available ? "success" : "info",
+        );
         return;
       }
       $("#start-session").textContent = "Start";
@@ -395,9 +443,18 @@
     if (!sessionActive || !appSelect.value) return;
     $("#launch-app").disabled = true;
     try {
-      await client.launch(appSelect.value);
+      if (client.sessionBackend === "dmg") {
+        const approved = window.confirm(
+          "Darling no es un sandbox ni una máquina virtual. La aplicación del DMG se ejecutará con los permisos de tu usuario en Fedora. Ejecuta solo software de confianza. ¿Abrirla?"
+        );
+        if (!approved) return;
+        await client.launch(appSelect.value, { approved: true });
+      } else {
+        await client.launch(appSelect.value);
+      }
       $("#session-state").textContent = `Abriendo ${appSelect.selectedOptions[0].textContent}…`;
       await refreshScreen();
+      scheduleScreenRefresh();
     } catch (error) {
       handleSessionError(error);
     } finally {
@@ -420,7 +477,7 @@
       desktopImage.hidden = false;
       desktopPlaceholder.hidden = true;
       if (previous) URL.revokeObjectURL(previous);
-      $("#session-state").textContent = "Escritorio activo · 1280 × 800";
+      $("#session-state").textContent = `Escritorio activo · ${desktopImage.naturalWidth} × ${desktopImage.naturalHeight}`;
     } catch (error) {
       handleSessionError(error);
     } finally {
