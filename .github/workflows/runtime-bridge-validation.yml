@@ -35,6 +35,8 @@ jobs:
         run: |
           python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
           python -m py_compile scripts/android-host-agent.py scripts/dmg-host-agent.py
+          python scripts/android-host-agent.py --help
+          python scripts/dmg-host-agent.py --help
           bash -n scripts/run-dmg-darling.sh
       - name: Run backend tests
         env:
