@@ -51,6 +51,8 @@ def main() -> int:
     parser.add_argument("--screenshot", type=Path, default=Path("android-smoke.png"))
     parser.add_argument("--log", type=Path, default=Path("android-emulator-smoke.log"))
     parser.add_argument("--expect-text", help="Require this exact visible TextView string in the launched app.")
+    parser.add_argument("--expect-timeout", type=int, default=60, help="Seconds to wait for expected visible text.")
+    parser.add_argument("--allow-network", action="store_true", help="Leave emulator networking enabled for a controlled connectivity smoke test.")
     args = parser.parse_args()
 
     apk = args.apk.expanduser().resolve(strict=True)
@@ -60,6 +62,8 @@ def main() -> int:
         raise RuntimeError("Package name is invalid.")
     if args.boot_timeout < 30 or args.boot_timeout > 900:
         raise RuntimeError("--boot-timeout must be between 30 and 900 seconds.")
+    if args.expect_timeout < 1 or args.expect_timeout > 300:
+        raise RuntimeError("--expect-timeout must be between 1 and 300 seconds.")
 
     sdk = sdk_root()
     emulator = locate(sdk, str(Path("emulator") / "emulator"))
@@ -110,11 +114,16 @@ def main() -> int:
         if not booted:
             raise RuntimeError(f"Android Emulator did not boot within {args.boot_timeout}s; inspect {log_path}.")
 
-        # Reduce accidental connectivity during local smoke tests. This is not
-        # the final per-session egress firewall or network broker.
-        adb_call("shell", "svc", "wifi", "disable")
-        adb_call("shell", "svc", "data", "disable")
-        adb_call("shell", "settings", "put", "global", "airplane_mode_on", "1")
+        if args.allow_network:
+            # Test the guest's real Internet path. This is not an egress firewall;
+            # use only the dedicated smoke APK in automated runs.
+            adb_call("shell", "settings", "put", "global", "airplane_mode_on", "0")
+            adb_call("shell", "svc", "wifi", "enable")
+            adb_call("shell", "svc", "data", "enable")
+        else:
+            adb_call("shell", "svc", "wifi", "disable")
+            adb_call("shell", "svc", "data", "disable")
+            adb_call("shell", "settings", "put", "global", "airplane_mode_on", "1")
 
         command([str(adb), "-s", serial, "install", "-r", "-t", str(apk)], timeout=180)
         resolved = adb_call(
@@ -132,17 +141,24 @@ def main() -> int:
             if len(args.expect_text) > 256 or any(ord(character) < 32 for character in args.expect_text):
                 raise RuntimeError("--expect-text must be at most 256 printable characters.")
             xml_remote = "/sdcard/RunEverything-ui.xml"
-            adb_call("shell", "uiautomator", "dump", "--compressed", xml_remote, timeout=60)
-            xml_text = adb_call("shell", "cat", xml_remote, timeout=20)
-            try:
-                ui_root = ET.fromstring(xml_text)
-            except ET.ParseError as exc:
-                raise RuntimeError("Android UIAutomator returned malformed screen XML.") from exc
-            visible_text = [node.attrib.get("text", "") for node in ui_root.iter()]
+            deadline = time.monotonic() + args.expect_timeout
+            visible_text = []
+            while time.monotonic() < deadline:
+                adb_call("shell", "uiautomator", "dump", "--compressed", xml_remote, timeout=60)
+                xml_text = adb_call("shell", "cat", xml_remote, timeout=20)
+                try:
+                    ui_root = ET.fromstring(xml_text)
+                except ET.ParseError as exc:
+                    raise RuntimeError("Android UIAutomator returned malformed screen XML.") from exc
+                visible_text = [node.attrib.get("text", "") for node in ui_root.iter()]
+                if args.expect_text in visible_text:
+                    break
+                time.sleep(2)
             if args.expect_text not in visible_text:
                 raise RuntimeError(
                     "The app launched but its expected visible text was not found on screen: "
                     + repr(args.expect_text)
+                    + "; visible text was: " + repr(visible_text[:20])
                 )
             print(f"Visible UI assertion passed: {args.expect_text}")
 
