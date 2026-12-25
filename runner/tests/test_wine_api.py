@@ -33,7 +33,7 @@ class FakeContainer:
 
     def exec_run(self, command, **kwargs):
         self.exec_commands.append((command, kwargs))
-        code = self.wineboot_exit if command == ["wineboot", "--init"] else 0
+        code = self.wineboot_exit if command == ["timeout", "90s", "wineboot", "--init"] else 0
         return SimpleNamespace(exit_code=code, output=b"")
 
     def remove(self, force=False, v=False):
@@ -92,7 +92,7 @@ def test_exe_session_creates_networkless_container_and_private_wine_prefix(monke
     assert "volumes" not in docker.containers.created
     assert "ports" not in docker.containers.created
     assert container.archive == (10001, 10001, 0o500, b"MZ" + b"\x00" * 64)
-    wineboot = next(item for item in container.exec_commands if item[0] == ["wineboot", "--init"])
+    wineboot = next(item for item in container.exec_commands if item[0] == ["timeout", "90s", "wineboot", "--init"])
     assert wineboot[1]["user"] == "10001:10001"
     assert wineboot[1]["environment"]["WINEPREFIX"] == "/home/appuser/.wine"
     assert wineboot[1]["environment"]["WINEARCH"] == "win64"
