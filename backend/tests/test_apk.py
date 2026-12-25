@@ -54,7 +54,8 @@ def test_inspect_apk_parses_manifest(tmp_path):
     assert m["Version"]=="3.2.1" and m["Version Code"]=="42"
     assert m["Minimum Android API"]=="23" and m["Target Android API"]=="35"
     assert m["Package Type"]=="Base APK" and m["DEX Files"]=="1"
-    assert m["Execution"].startswith("Validation only")
+    assert m["Runtime"] == "Local Android Emulator host agent"
+    assert m["Execution"].startswith("Install and launch through the local AVD")
 
 def test_inspect_apk_rejects_nonzip_and_missing_manifest(tmp_path):
     p=tmp_path/"bad.apk"; p.write_bytes(b"not zip")
