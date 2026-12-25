@@ -66,7 +66,9 @@ test("UI connects to local runtime and uses capability APIs", () => {
 
 test("IPA flow opens the local runtime and transfers through a one-time fragment bridge", () => {
   assert.ok(app.includes("client.iosRuntimeHealth()"));
-  assert.ok(app.includes("window.open(runtimeUrl"));
+  assert.ok(app.includes('window.open("about:blank", "_blank")'));
+  assert.ok(app.includes("runtimeWindow.location.replace(runtimeUrl)"));
+  assert.ok(app.includes("if (!runtimeWindow)"));
   assert.ok(app.includes("token: client.uploadToken"));
   assert.ok(ipaBridge.includes("history.replaceState"));
   assert.ok(ipaBridge.includes("Authorization: `Bearer ${uploadToken}`"));
