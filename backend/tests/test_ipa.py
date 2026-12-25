@@ -228,21 +228,46 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
         "silike-shaders.js", "silike-shaders.wasm",
         "neo_wgsl.wasm", "bundle_fetch.js", "image_fetch.js",
     ):
-        (runtime_dir / name).write_bytes(b"runtime")
+        payload = b"\\x00asm\\x01\\x00\\x00\\x00" if name.endswith(".wasm") else b"runtime"
+        (runtime_dir / name).write_bytes(payload)
+    compressed_part = b"\\x1f\\x8broot part"
+    decoded_part = b"decoded root image bytes"
     (root_dir / f"{root_id}.parts.json").write_text(
-        json.dumps({"parts": [{"encodedSha256": part_id}]}),
+        json.dumps({
+            "id": root_id,
+            "bytes": len(decoded_part),
+            "parts": [{
+                "encodedSha256": part_id,
+                "offset": 0,
+                "bytes": len(decoded_part),
+                "encodedBytes": len(compressed_part),
+            }],
+        }),
         encoding="utf-8",
     )
-    (root_dir / f"{part_id}.part.gz").write_bytes(b"root part")
+    (root_dir / f"{part_id}.part.gz").write_bytes(compressed_part)
     prepared = {
         "runtime": {"id": runtime_id, "base": f"./runtime/{runtime_id}/"},
-        "root": {"url": f"./root-image/{root_id}.parts.json"},
+        "root": {"id": root_id, "bytes": len(decoded_part), "url": f"./root-image/{root_id}.parts.json"},
     }
     (tmp_path / "prepared.json").write_text(json.dumps(prepared), encoding="utf-8")
 
     ready = client.get("/api/ios/runtime/health")
     assert ready.json()["available"] is True
+    assert ready.json()["checks"]["runtime_files"] is True
+    assert ready.json()["checks"]["root_image_parts"] is True
     assert ready.json()["launch_url"] == "/ios-runtime/"
+
+    (runtime_dir / "silike-runtime.wasm").write_bytes(b"not wasm")
+    bad_wasm = client.get("/api/ios/runtime/health")
+    assert bad_wasm.json()["available"] is False
+    assert any("silike-runtime.wasm" in item for item in bad_wasm.json()["missing"])
+    (runtime_dir / "silike-runtime.wasm").write_bytes(b"\\x00asm\\x01\\x00\\x00\\x00")
+
+    (root_dir / f"{part_id}.part.gz").write_bytes(b"short")
+    bad_part = client.get("/api/ios/runtime/health")
+    assert bad_part.json()["available"] is False
+    assert any("part.gz" in item for item in bad_part.json()["missing"])
 
 
 def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
