@@ -1,4 +1,6 @@
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import struct,sys,zipfile
 from pathlib import Path
 import pytest
@@ -71,6 +73,22 @@ def test_inspect_apk_rejects_duplicate_entries(tmp_path):
     with zipfile.ZipFile(p,"w") as z:
         z.writestr("AndroidManifest.xml",make_manifest()); z.writestr("androidmanifest.xml",make_manifest())
     with pytest.raises(HTTPException,match="duplicate archive paths"): inspect_apk(p)
+
+
+def test_upload_capability_is_atomically_consumed_once_under_concurrency(tmp_path):
+    token = "single-use-capability-12345678901234567890"
+    path = tmp_path / "test.upload-token"
+    path.write_text(hashlib.sha256(token.encode("utf-8")).hexdigest(), encoding="ascii")
+
+    with ThreadPoolExecutor(max_workers=12) as workers:
+        results = list(workers.map(
+            lambda _index: main.consume_upload_capability(path, token),
+            range(48),
+        ))
+
+    assert sum(results) == 1
+    assert not path.exists()
+
 
 def test_upload_apk_stores_and_deletes(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"UPLOAD_DIR",tmp_path); monkeypatch.setattr(main,"MAX_UPLOAD_BYTES",1024*1024)
