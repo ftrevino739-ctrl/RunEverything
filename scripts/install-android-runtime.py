@@ -151,7 +151,7 @@ def main() -> int:
     run([str(sdkmanager), f"--sdk_root={sdk}", "--licenses"])
 
     image_api = f"{args.api_level}.0" if args.api_level == 37 else str(args.api_level)
-    image = f"system-images;android-{image_api};google_apis;x86_64"
+    image = f"system-images;android-{image_api};google_apis_playstore;x86_64"
     platform_package = f"platforms;android-{args.api_level}"
     run([
         str(sdkmanager), f"--sdk_root={sdk}", "--install",
