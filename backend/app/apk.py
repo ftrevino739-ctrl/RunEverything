@@ -86,7 +86,7 @@ def parse_manifest(data: bytes) -> dict[str,Any]:
     doc_type,doc_header,doc_size=struct.unpack_from("<HHI",data,0)
     if doc_type!=XML_TYPE or doc_header<8 or doc_size!=len(data):
         raise ManifestError("Not a valid binary Android XML manifest")
-    strings=None; stack=[]; root=None; sdk=None; app=None; root_count=0; pos=doc_header
+    strings=None; stack=[]; root=None; sdk=None; app=None; permissions=set(); root_count=0; pos=doc_header
     while pos<doc_size:
         kind,header,size,end=read_chunk(data,pos,doc_size)
         if kind==STRING_POOL:
@@ -113,6 +113,10 @@ def parse_manifest(data: bytes) -> dict[str,Any]:
             elif name=="application":
                 if not stack or stack[-1]!="manifest" or app is not None: raise ManifestError("Unexpected application element")
                 app=attrs
+            elif name in {"uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m"}:
+                if not stack or stack[-1]!="manifest": raise ManifestError("Unexpected uses-permission element")
+                permission=attrs.get("name")
+                if isinstance(permission,str) and permission: permissions.add(permission)
             stack.append(name)
         elif kind==END_ELEMENT:
             if strings is None or header<16 or size<header+8: raise ManifestError("Invalid Android end element")
@@ -134,6 +138,8 @@ def parse_manifest(data: bytes) -> dict[str,Any]:
         "Target Android API":(sdk or {}).get("targetSdkVersion") or "Not specified",
         "Package Type":"Split APK" if root.get("split") else "Base APK",
         "Manifest":"Valid Android binary XML",
+        "Requested Permissions":str(len(permissions)),
+        "Internet Permission":"Declared" if "android.permission.INTERNET" in permissions else "Not declared",
     }
 
 def inspect_apk(path: Path) -> dict[str,str]:
@@ -142,7 +148,7 @@ def inspect_apk(path: Path) -> dict[str,str]:
         with zipfile.ZipFile(path) as archive:
             entries=archive.infolist()
             if not entries or len(entries)>50000: raise HTTPException(422,"APK archive has an invalid number of entries")
-            seen=set(); expanded=0; manifests=[]; dex=0
+            seen=set(); expanded=0; manifests=[]; dex=0; native_abis=set(); native_libraries=0
             for item in entries:
                 name=item.filename; pure=PurePosixPath(name); parts=name.rstrip("/").split("/")
                 if not name or "\0" in name or "\\" in name or name.startswith("/") or pure.is_absolute() or any(x in {"",".",".."} for x in parts) or any(":" in x for x in parts):
@@ -160,6 +166,9 @@ def inspect_apk(path: Path) -> dict[str,str]:
                     if item.compress_size and item.file_size/item.compress_size>500: raise HTTPException(422,"APK contains a suspicious compression ratio")
                 if name=="AndroidManifest.xml" and not item.is_dir(): manifests.append(item)
                 if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex",name): dex+=1
+                native_match=re.fullmatch(r"lib/([^/]+)/[^/]+\.so",name)
+                if native_match:
+                    native_abis.add(native_match.group(1)); native_libraries+=1
             if len(manifests)!=1: raise HTTPException(422,"APK must contain exactly one AndroidManifest.xml")
             manifest=manifests[0]
             if not 0<manifest.file_size<=4*1024*1024: raise HTTPException(422,"APK AndroidManifest.xml has an invalid size")
@@ -169,6 +178,8 @@ def inspect_apk(path: Path) -> dict[str,str]:
             metadata.update({
                 "Archive":"Valid APK ZIP structure",
                 "DEX Files":str(dex),
+                "Native ABIs":", ".join(sorted(native_abis)) if native_abis else "None",
+                "Native Libraries":str(native_libraries),
                 "Runtime":"Local Android Emulator host agent",
                 "Execution":"Install and launch through the local AVD when the host agent is ready",
             })
