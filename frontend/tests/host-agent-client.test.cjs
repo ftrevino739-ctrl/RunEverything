@@ -41,7 +41,7 @@ test("Android browser client completes authenticated emulator control flow", asy
   assert.equal((await client.stop()).stopped, true);
   assert.equal(client.sessionId, null);
   assert.ok(calls.some(call => call.url.endsWith("/input/button")));
-  assert.ok(calls.some(call => call.options.headers?.get("Authorization") === "Bearer " + token));
+  assert.ok(calls.some(call => new Headers(call.options.headers || {}).get("Authorization") === "Bearer " + token));
 });
 
 test("Darling browser client requires and sends explicit launch approval", async () => {
