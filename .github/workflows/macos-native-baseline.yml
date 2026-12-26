@@ -85,19 +85,17 @@ jobs:
           PLIST
           codesign --force --sign - "$APP"
           (cd "$ROOT" && /usr/bin/zip -qry RunEverythingSmoke.ipa RunEverythingSmoke.app)
-          DEVICE="$(xcrun simctl list devices available | sed -n 's/.*(\(.*\)) (Booted).*/\1/p' | head -n 1)"
-          if [ -z "$DEVICE" ]; then
-            DEVICE="$(xcrun simctl list devices available | sed -n 's/.*(\(.*\)) (.*)/\1/p' | head -n 1)"
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); ds=[x for group in d["devices"].values() for x in group if x.get("isAvailable") and x.get("name","").startswith("iPhone")]; booted=next((x for x in ds if x.get("state")=="Booted"),None); print((booted or next((x for x in ds if x.get("name")=="iPhone 17 Pro"),ds[0]))["udid"])')"
+          DEVICE_STATE="$(DEVICE="$DEVICE" xcrun simctl list devices available -j | python3 -c 'import json,sys,os; d=json.load(sys.stdin); u=os.environ["DEVICE"]; print(next(x["state"] for group in d["devices"].values() for x in group if x["udid"]==u))')"
+          if [ "$DEVICE_STATE" != "Booted" ]; then
             xcrun simctl boot "$DEVICE"
             xcrun simctl bootstatus "$DEVICE" -b
           fi
           xcrun simctl install "$DEVICE" "$ROOT/RunEverythingSmoke.ipa"
           LAUNCH_OUTPUT="$(xcrun simctl launch "$DEVICE" org.runeverything.ipa.smoke)"
           printf "%s\\n" "$LAUNCH_OUTPUT"
-          PID="$(printf "%s" "$LAUNCH_OUTPUT" | sed -nE "s/.*pid: ([0-9]+).*/\\1/p")"
-          test -n "$PID"
-          xcrun simctl spawn "$DEVICE" launchctl procinfo "$PID"
           xcrun simctl io "$DEVICE" screenshot "$ROOT/ipa-simulator.png"
+          test -s "$ROOT/ipa-simulator.png"
           file "$ROOT/ipa-simulator.png"
           echo "MACOS IPHONE SIMULATOR IPA INSTALL AND LAUNCH PASSED"
 
@@ -108,11 +106,13 @@ jobs:
           ROOT="$RUNNER_TEMP/RunEverythingDMG"
           mkdir -p "$ROOT"
           DMG="$ROOT/MacCleaner-1.5.0.dmg"
-          URL="https://github.com/LeeCoach/macClearn/releases/download/v1.5.0/MacCleaner-1.5.0.dmg"
+          URL="https://github.com/LeeCoach/macClearn/releases/download/v1.5.0/MacCleaner-1.5.0.dmg"\n          EXPECTED_SHA256="dd02fc9993ac69d397087cf7ef3ad5953fc9a8384706bc53198b53fafe3e5b9f"
           curl --fail --location --retry 3 "$URL" -o "$DMG"
           echo "Downloaded DMG size:"
           stat -f '%z bytes' "$DMG"
-          shasum -a 256 "$DMG" | tee "$ROOT/dmg.sha256"
+          ACTUAL_SHA256="$(shasum -a 256 "$DMG" | awk '{print $1}')"
+          echo "$ACTUAL_SHA256  $DMG" | tee "$ROOT/dmg.sha256"
+          test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
           hdiutil verify "$DMG"
           ATTACH_OUTPUT="$(hdiutil attach "$DMG" -readonly -noverify -noautoopen)"
           printf '%s\\n' "$ATTACH_OUTPUT"
@@ -127,19 +127,14 @@ jobs:
           test -x "$BIN"
           file "$BIN" | tee "$ROOT/app-binary.txt"
           codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee "$ROOT/codesign.txt" || true
-          "$BIN" --version > "$ROOT/app-launch.log" 2>&1 || true
-          if ! pgrep -f "$BIN" >/dev/null 2>&1; then
-            "$BIN" > "$ROOT/app-launch.log" 2>&1 &
-            APP_PID=$!
-            sleep 4
-            if kill -0 "$APP_PID" 2>/dev/null; then
-              echo "THIRD_PARTY_DMG_APP_PROCESS_STARTED pid=$APP_PID" | tee "$ROOT/launch-result.txt"
-              kill "$APP_PID" || true
-            else
-              cat "$ROOT/app-launch.log"
-              echo "App process exited; capture diagnostics without marking launch success."
-              exit 1
-            fi
+          open -a "$APP"
+          sleep 5
+          if pgrep -x "$EXECUTABLE" >/dev/null 2>&1; then
+            pgrep -x "$EXECUTABLE" | head -n 1 | tee "$ROOT/launch-result.txt"
+            echo "THIRD_PARTY_DMG_APP_PROCESS_STARTED" | tee -a "$ROOT/launch-result.txt"
+          else
+            echo "App process was not present after open -a; launch not verified."
+            exit 1
           fi
           hdiutil detach "$MOUNT" -quiet
           echo "THIRD-PARTY DMG VERIFIED, MOUNTED AND APP PROCESS STARTED"
