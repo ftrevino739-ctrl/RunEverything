@@ -85,8 +85,8 @@ jobs:
           PLIST
           codesign --force --sign - "$APP"
           (cd "$ROOT" && /usr/bin/zip -qry RunEverythingSmoke.ipa RunEverythingSmoke.app)
-          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); ds=[x for group in d["devices"].values() for x in group if x.get("isAvailable") and x.get("name","").startswith("iPhone")]; booted=next((x for x in ds if x.get("state")=="Booted"),None); print((booted or next((x for x in ds if x.get("name")=="iPhone 17 Pro"),ds[0]))["udid"])')"
-          DEVICE_STATE="$(DEVICE="$DEVICE" xcrun simctl list devices available -j | python3 -c 'import json,sys,os; d=json.load(sys.stdin); u=os.environ["DEVICE"]; print(next(x["state"] for group in d["devices"].values() for x in group if x["udid"]==u))')"
+          DEVICE_INFO="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); ds=[x for group in d["devices"].values() for x in group if x.get("isAvailable") and x.get("name","").startswith("iPhone")]; x=next((x for x in ds if x.get("state")=="Booted"),None) or next((x for x in ds if x.get("name")=="iPhone 17 Pro"),ds[0]); print(x["udid"]+"|"+x["state"])')"
+          IFS='|' read -r DEVICE DEVICE_STATE <<< "$DEVICE_INFO"
           if [ "$DEVICE_STATE" != "Booted" ]; then
             xcrun simctl boot "$DEVICE"
             xcrun simctl bootstatus "$DEVICE" -b
