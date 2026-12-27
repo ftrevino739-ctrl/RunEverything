@@ -415,3 +415,33 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
   assert.match(unsupported.missing.join(" "), /OPFS/);
   assert.match(unsupported.missing.join(" "), /WebGPU/);
 });
+
+
+test("Android and macOS runtimes never fall back to localhost when remote endpoints are absent", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url) => {
+      calls.push(url);
+      throw new Error("unexpected network request");
+    },
+  });
+
+  await assert.rejects(
+    () => client.androidRuntimeHealth(),
+    (error) => error.name === "RunEverythingApiError" && /Android remoto/.test(error.message),
+  );
+  await assert.rejects(
+    () => client.dmgRuntimeHealth(),
+    (error) => error.name === "RunEverythingApiError" && /macOS remoto/.test(error.message),
+  );
+  await assert.rejects(
+    () => client.createAndroidSession("a".repeat(32), "com.example.app"),
+    (error) => error.name === "RunEverythingApiError" && /Android remoto/.test(error.message),
+  );
+  await assert.rejects(
+    () => client.createDmgSession("b".repeat(32)),
+    (error) => error.name === "RunEverythingApiError" && /macOS remoto/.test(error.message),
+  );
+  assert.deepEqual(calls, []);
+});
