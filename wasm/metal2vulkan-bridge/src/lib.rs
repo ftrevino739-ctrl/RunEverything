@@ -42,7 +42,7 @@ pub fn translate_compute(
     }
 
     let mut output = Vec::with_capacity(words.len() * 4);
-    for word in words {
+    for word in words.iter() {
         output.extend_from_slice(&word.to_le_bytes());
     }
     Ok(output)
