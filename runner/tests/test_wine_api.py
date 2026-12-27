@@ -154,5 +154,5 @@ def test_exe_session_explains_docker_seccomp_socket_regression(monkeypatch):
     assert "socket syscall failure" in detail
     assert "cause is not established" in detail
     assert "Do not use seccomp=unconfined" in detail
-    assert any(command[0] == "/bin/sh" and command[1] == "-lc" and "trace=network,execve,prctl,seccomp" in command[2] for command, _kwargs in container.exec_commands)
+    assert any(command[0] == "/bin/sh" and command[1] == "-lc" and "trace=network,prctl,seccomp" in command[2] and "socketpair" in command[2] for command, _kwargs in container.exec_commands)
     assert container.removed is True
