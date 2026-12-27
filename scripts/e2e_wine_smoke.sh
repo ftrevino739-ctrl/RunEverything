@@ -22,7 +22,7 @@ cat > /tmp/runeverything-socket-probe.c <<'EOF'
 #include <unistd.h>
 #include <stdio.h>
 int main(void) {
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) { perror("AF_UNIX socket"); return 1; }
     close(fd);
     puts("AF_UNIX socket syscall passed under the container security profile.");
