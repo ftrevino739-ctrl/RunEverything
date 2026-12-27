@@ -15,7 +15,7 @@
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
 
-  const LOCAL_API = "http://127.0.0.1:8000";
+  const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\\/+$/, "");
 
   let selectedFile = null;
   let client = null;
@@ -33,7 +33,7 @@
   }
 
   function newClient() {
-    return new RunEverythingSessionClient({ baseUrl: LOCAL_API });
+    return new RunEverythingSessionClient({ baseUrl: API_BASE });
   }
 
   async function checkLocalRuntime() {
@@ -45,10 +45,10 @@
       const runnerReady = health.execution === "session-gateway" && health.status === "ok";
       indicator.dataset.state = "online";
       indicator.dataset.runner = runnerReady ? "ready" : "offline";
-      indicator.querySelector("span").textContent = runnerReady ? "Equipo conectado" : "API local conectada";
+      indicator.querySelector("span").textContent = runnerReady ? "Servidor remoto listo" : "API remota conectada";
       setStatus(runnerReady
         ? "Ready. Open Execute to choose an application package."
-        : "API local conectada. IPA, APK y DMG se validan; los motores locales se comprueban al seleccionar cada formato.",
+        : "API remota conectada, pero el runner todavía no está listo.",
         runnerReady ? "success" : "info");
       fileInput.disabled = false;
       runFileButton.disabled = !["ipa", "apk", "dmg"].includes(fileTypeSelect.value) && !runnerReady;
@@ -318,7 +318,7 @@
       token: client.uploadToken,
       name: selectedFile.name,
     });
-    const runtimeUrl = `${LOCAL_API}/ios-runtime/#${fragment.toString()}`;
+    const runtimeUrl = `${client.baseUrl}/ios-runtime/#${fragment.toString()}`;
     const runtimeWindow = window.open("about:blank", "_blank");
     if (!runtimeWindow) {
       setStatus("El navegador bloqueó la ventana de SiLike. Permite las ventanas emergentes para este sitio e inténtalo de nuevo; el archivo sigue autorizado.", "error");
