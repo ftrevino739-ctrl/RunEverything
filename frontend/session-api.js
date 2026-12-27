@@ -75,7 +75,40 @@
 
     async iosRuntimeHealth() {
       const response = await this.request("/api/ios/runtime/health");
-      return response.json();
+      const health = await response.json();
+      if (!health.available) return health;
+
+      // Verify the actual pinned WASM payload in this browser, not only its
+      // four-byte magic header on the API host.
+      const manifestResponse = await this.request("/ios-runtime/prepared.json");
+      const manifest = await manifestResponse.json();
+      const runtimeId = manifest?.runtime?.id;
+      const runtimeBase = manifest?.runtime?.base;
+      if (typeof runtimeId !== "string" || !/^[a-f0-9]{64}$/.test(runtimeId)
+          || runtimeBase !== "./runtime/" + runtimeId + "/") {
+        return { ...health, available: false, status: "invalid-runtime-manifest",
+          missing: [...(health.missing || []), "valid browser runtime manifest"] };
+      }
+
+      const moduleNames = ["silike-runtime.wasm", "silike-shaders.wasm", "neo_wgsl.wasm"];
+      const modules = await Promise.all(moduleNames.map(async name => {
+        const path = "/ios-runtime/runtime/" + runtimeId + "/" + name;
+        try {
+          const asset = await this.request(path);
+          const bytes = await asset.arrayBuffer();
+          const compiled = await WebAssembly.compile(bytes);
+          return { name, ok: true, bytes: bytes.byteLength,
+            imports: WebAssembly.Module.imports(compiled).length,
+            exports: WebAssembly.Module.exports(compiled).length };
+        } catch (error) {
+          return { name, ok: false, error: error.message || String(error) };
+        }
+      }));
+      const failed = modules.filter(module => !module.ok).map(module => module.name);
+      return { ...health, available: failed.length === 0,
+        status: failed.length ? "wasm-compilation-failed" : "wasm-compiled",
+        missing: [...(health.missing || []), ...failed.map(name => name + " (browser WASM compilation failed)")],
+        checks: { ...(health.checks || {}), browser_wasm_compilation: modules } };
     }
 
     async androidRuntimeHealth() {
