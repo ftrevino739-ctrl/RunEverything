@@ -42,33 +42,31 @@ fn spirv_to_wgsl_text(spirv_bytes: &[u8]) -> Result<String, String> {
         .map_err(|error| format!("WGSL generation failed: {error:?}"))
 }
 
-/// Compile a precompiled Metal library's vertex and fragment functions to WebGPU WGSL.
-///
-/// The pinned runtime-floor profile is a conservative Vulkan 1.3 compilation target. This
-/// function is a translation probe: a successful result means both AIR stages were compiled and
-/// converted to validated WGSL, not that the browser pipeline's resource bindings are integrated.
-#[wasm_bindgen]
-pub fn translate_render_pipeline(
+fn translate_render_pipeline_inner(
     metallib_bytes: &[u8],
     vertex_entry: &str,
     fragment_entry: &str,
-) -> Result<Vec<u8>, JsValue> {
+) -> Result<Vec<u8>, String> {
     if metallib_bytes.is_empty() {
-        return Err(JsValue::from_str("Metal library input is empty"));
+        return Err("Metal library input is empty".into());
     }
     if vertex_entry.trim().is_empty() || fragment_entry.trim().is_empty() {
-        return Err(JsValue::from_str("Vertex and fragment entry points are required"));
+        return Err("Vertex and fragment entry points are required".into());
     }
 
     let description = DeviceDescription::from_khronos_json(
         include_str!("../profiles/runtime-floor.json"),
         None,
     )
-    .map_err(js_error)?;
-    let device = Device::from_queries(description).map_err(js_error)?;
-    let library = Library::parse(metallib_bytes).map_err(js_error)?;
-    let vertex = library.function(vertex_entry).map_err(js_error)?;
-    let fragment = library.function(fragment_entry).map_err(js_error)?;
+    .map_err(|error| format!("Device profile: {error:?}"))?;
+    let device = Device::from_queries(description)
+        .map_err(|error| format!("Device creation: {error:?}"))?;
+    let library = Library::parse(metallib_bytes)
+        .map_err(|error| format!("Metal library parsing: {error:?}"))?;
+    let vertex = library.function(vertex_entry)
+        .map_err(|error| format!("Vertex function {vertex_entry}: {error:?}"))?;
+    let fragment = library.function(fragment_entry)
+        .map_err(|error| format!("Fragment function {fragment_entry}: {error:?}"))?;
 
     let mut descriptor =
         RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(vertex)));
@@ -77,18 +75,18 @@ pub fn translate_render_pipeline(
         Some(ColorAttachmentDescriptor::new(PixelFormat::BGRA8Unorm));
     let pipeline = device
         .compile_render_pipeline(&descriptor, &Budget::standard())
-        .map_err(js_error)?;
+        .map_err(|error| format!("Metal render pipeline compilation: {error:?}"))?;
 
     if pipeline.stages.len() != 2 {
-        return Err(JsValue::from_str(&format!(
+        return Err(format!(
             "Expected vertex and fragment stages; translator returned {} stages",
             pipeline.stages.len()
-        )));
+        ));
     }
     let vertex_wgsl = spirv_to_wgsl_text(&spirv_bytes(&pipeline.stages[0].spirv))
-        .map_err(|error| JsValue::from_str(&format!("Vertex stage: {error}")))?;
+        .map_err(|error| format!("Vertex stage: {error}"))?;
     let fragment_wgsl = spirv_to_wgsl_text(&spirv_bytes(&pipeline.stages[1].spirv))
-        .map_err(|error| JsValue::from_str(&format!("Fragment stage: {error}")))?;
+        .map_err(|error| format!("Fragment stage: {error}"))?;
 
     // Binary framing: u32 vertex length, u32 fragment length, then both UTF-8 WGSL modules.
     let vertex_bytes = vertex_wgsl.as_bytes();
@@ -99,6 +97,20 @@ pub fn translate_render_pipeline(
     output.extend_from_slice(vertex_bytes);
     output.extend_from_slice(fragment_bytes);
     Ok(output)
+}
+
+/// Compile a precompiled Metal library's vertex and fragment functions to WebGPU WGSL.
+///
+/// A successful result proves AIR parsing, render-stage lowering and WGSL validation. Browser
+/// resource-binding and draw integration remain separate acceptance steps.
+#[wasm_bindgen]
+pub fn translate_render_pipeline(
+    metallib_bytes: &[u8],
+    vertex_entry: &str,
+    fragment_entry: &str,
+) -> Result<Vec<u8>, JsValue> {
+    translate_render_pipeline_inner(metallib_bytes, vertex_entry, fragment_entry)
+        .map_err(|error| JsValue::from_str(&error))
 }
 
 /// Translate one Metal AIR compute entry point to little-endian SPIR-V bytes.
@@ -141,4 +153,41 @@ pub fn translate_compute(
 #[wasm_bindgen]
 pub fn spirv_to_wgsl(spirv_bytes: &[u8]) -> Result<String, JsValue> {
     spirv_to_wgsl_text(spirv_bytes).map_err(|error| JsValue::from_str(&error))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::translate_render_pipeline_inner;
+    use std::fs;
+
+    #[test]
+    fn translates_the_pinned_silike_triangle_metallib_when_provided() {
+        let Ok(directory) = std::env::var("SILIKE_TRIANGLE_METALLIB_DIR") else {
+            eprintln!("Skipping external SiLike sample probe: no metallib directory supplied.");
+            return;
+        };
+        let entries = fs::read_dir(directory).expect("read extracted metallib directory");
+        let mut attempts = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("metallib") {
+                continue;
+            }
+            let bytes = fs::read(&path).expect("read metallib");
+            match translate_render_pipeline_inner(&bytes, "triangle_vertex", "triangle_fragment") {
+                Ok(output) => {
+                    assert!(output.len() > 8, "translator returned an empty WGSL pair");
+                    let vertex_len = u32::from_le_bytes(output[0..4].try_into().unwrap()) as usize;
+                    let fragment_len = u32::from_le_bytes(output[4..8].try_into().unwrap()) as usize;
+                    assert_eq!(8 + vertex_len + fragment_len, output.len());
+                    assert!(vertex_len > 0 && fragment_len > 0);
+                    eprintln!("Translated Triangle stages from {}", path.display());
+                    return;
+                }
+                Err(error) => attempts.push(format!("{}: {error}", path.display())),
+            }
+        }
+        panic!("No extracted SiLike metallib translated Triangle's vertex/fragment pair: {}", attempts.join(" | "));
+    }
 }
