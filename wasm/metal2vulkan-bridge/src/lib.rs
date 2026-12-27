@@ -74,6 +74,6 @@ pub fn spirv_to_wgsl(spirv_bytes: &[u8]) -> Result<String, JsValue> {
     .validate(&module)
     .map_err(js_error)?;
 
-    naga::back::wgsl::write_string(&module, &info, &naga::back::wgsl::Options::default())
+    naga::back::wgsl::write_string(&module, &info, &naga::back::wgsl::WriterFlags::empty())
         .map_err(js_error)
 }
