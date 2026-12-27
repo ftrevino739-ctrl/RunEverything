@@ -254,6 +254,61 @@ test("client checks local SiLike runtime readiness without a session token", asy
 });
 
 
+test("client compiles every pinned SiLike WASM module before reporting IPA runtime ready", async () => {
+  const calls = [];
+  const runtimeId = "a".repeat(64);
+  const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/api/ios/runtime/health")) return Response.json({
+        runtime: "silike", available: true, status: "ready", missing: [],
+        checks: { runtime_files: true, root_image_parts: true },
+      });
+      if (url.endsWith("/ios-runtime/prepared.json")) return Response.json({
+        runtime: { id: runtimeId, base: "./runtime/" + runtimeId + "/" },
+      });
+      if (url.endsWith(".wasm")) return new Response(wasm, {
+        headers: { "Content-Type": "application/wasm" },
+      });
+      throw new Error("Unexpected request: " + url);
+    },
+  });
+  const health = await client.iosRuntimeHealth();
+  assert.equal(health.available, true);
+  assert.equal(health.status, "wasm-compiled");
+  assert.deepEqual(health.checks.browser_wasm_compilation.map(item => item.name).sort(),
+    ["neo_wgsl.wasm", "silike-runtime.wasm", "silike-shaders.wasm"].sort());
+  assert.ok(health.checks.browser_wasm_compilation.every(item => item.ok && item.bytes === 8));
+  assert.equal(calls.length, 5);
+  assert.ok(calls.every(call => call.options.headers.get("Authorization") === null));
+});
+
+test("client blocks IPA runtime when a downloaded SiLike WASM module cannot compile", async () => {
+  const runtimeId = "b".repeat(64);
+  const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async url => {
+      if (url.endsWith("/api/ios/runtime/health")) return Response.json({
+        runtime: "silike", available: true, status: "ready", missing: [],
+      });
+      if (url.endsWith("/ios-runtime/prepared.json")) return Response.json({
+        runtime: { id: runtimeId, base: "./runtime/" + runtimeId + "/" },
+      });
+      if (url.endsWith("neo_wgsl.wasm")) return new Response("not wasm");
+      if (url.endsWith(".wasm")) return new Response(wasm);
+      throw new Error("Unexpected request: " + url);
+    },
+  });
+  const health = await client.iosRuntimeHealth();
+  assert.equal(health.available, false);
+  assert.equal(health.status, "wasm-compilation-failed");
+  assert.ok(health.missing.some(item => item.includes("neo_wgsl.wasm")));
+});
+
+
 test("client routes APK uploads to the APK inspection endpoint", async () => {
   const calls = [];
   const client = new Client({
