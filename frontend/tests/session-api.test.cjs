@@ -304,21 +304,38 @@ test("client routes DMG uploads to the DMG inspection endpoint", async () => {
 
 
 
-test("iOS browser preflight requires isolation, workers, WebAssembly, gzip streams and OPFS", () => {
+test("iOS browser preflight requires isolation, workers, WebAssembly, gzip streams, OPFS and a usable WebGPU adapter", async () => {
   const ready = {
     crossOriginIsolated: true,
     SharedArrayBuffer: function SharedArrayBuffer() {},
     Worker: function Worker() {},
     WebAssembly: { instantiate() {} },
     DecompressionStream: function DecompressionStream() {},
-    navigator: { storage: { getDirectory() {} } },
+    navigator: {
+      storage: { getDirectory() {} },
+      gpu: { requestAdapter: async () => ({ features: new Set() }) },
+    },
   };
-  assert.deepEqual(global.RunEverythingIOSBrowserReadiness(ready), {
+  assert.deepEqual(await global.RunEverythingIOSBrowserReadiness(ready), {
     available: true,
     missing: [],
   });
 
-  const unsupported = global.RunEverythingIOSBrowserReadiness({
+  const noAdapter = await global.RunEverythingIOSBrowserReadiness({
+    crossOriginIsolated: true,
+    SharedArrayBuffer: function SharedArrayBuffer() {},
+    Worker: function Worker() {},
+    WebAssembly: { instantiate() {} },
+    DecompressionStream: function DecompressionStream() {},
+    navigator: {
+      storage: { getDirectory() {} },
+      gpu: { requestAdapter: async () => null },
+    },
+  });
+  assert.equal(noAdapter.available, false);
+  assert.match(noAdapter.missing.join(" "), /WebGPU adapter/);
+
+  const unsupported = await global.RunEverythingIOSBrowserReadiness({
     crossOriginIsolated: false,
     navigator: { storage: {} },
   });
@@ -328,4 +345,5 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
   assert.match(unsupported.missing.join(" "), /WebAssembly/);
   assert.match(unsupported.missing.join(" "), /gzip/);
   assert.match(unsupported.missing.join(" "), /OPFS/);
+  assert.match(unsupported.missing.join(" "), /WebGPU/);
 });
