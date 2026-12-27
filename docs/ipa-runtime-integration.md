@@ -4,11 +4,13 @@
 
 ## Current progress
 
-**75% of the IPA integration pipeline is implemented.** This percentage covers intake, validation, the local isolated host, capability-based IPA transfer into SiLike's existing installer control, UI wiring and automated contract/security tests. It does **not** mean that arbitrary iOS apps are already executable.
+The intake, local asset host, one-time IPA handoff, browser isolation and WASM module compilation are implemented. This does **not** mean arbitrary iOS apps are already executable.
 
-Completed: IPA upload/inspection, tokenized staging and cleanup, local SiLike asset host, COOP/COEP/CORP, runtime payload readiness checks, one-time same-origin transfer bridge, and frontend/backend CI tests.
+Completed: IPA upload/inspection, tokenized staging and cleanup, local SiLike asset host, COOP/COEP/CORP, runtime payload readiness checks, one-time same-origin transfer bridge, frontend/backend CI tests, and a headless Chromium boot of SiLike Home with all three WASM modules compiled, WebGPU device creation and OPFS access verified.
 
-Remaining before claiming IPA execution: run the local asset installer on the Windows host, verify `crossOriginIsolated` in a real browser, boot the WASM guest, install and launch a known unencrypted test IPA, and validate canvas/input. Persistent guest sessions and guest Internet access are later milestones.
+Latest end-to-end result (2026-12-27): SiLike Home boots in CI and discovers the bundled sample apps. The Triangle sample launches, but no frame is rendered: its Metal AIR libraries report that `triangle_vertex`, `triangle_fragment`, `compositor_vertex` and `compositor_fragment` were not translated. The runtime bridge workflow therefore correctly fails at graphics validation. This is evidence of a working browser guest boot, not successful IPA rendering.
+
+Remaining before claiming IPA execution: make the Metal AIR-to-SPIR-V translation path produce usable shader functions, rerun the sample until a stable frame is presented, verify input, and repeat on the intended local host/browser. Persistent guest sessions and guest Internet access are later milestones.
 
 
 IPA is the first new runtime target. APK is second and DMG is third. This document records the integration boundary and acceptance criteria; it does not claim IPA execution is implemented.
@@ -63,7 +65,10 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 - [x] Implement a one-time, same-origin IPA handoff into SiLike's existing file input.
 - [ ] Run `scripts/Install-SiLikeRuntime.ps1` on the Windows host and verify the local runtime reports `available: true`.
 - [ ] Verify `crossOriginIsolated === true` in the actual browser session.
-- [ ] Boot the runtime, install a known non-encrypted sample IPA, launch it, render the canvas, and verify mouse/touch input.
+- [x] Boot SiLike Home in headless Chromium CI; compile all three WASM modules; create a WebGPU device; access OPFS.
+- [x] Launch the bundled Triangle sample in CI (launch confirmed).
+- [ ] Translate the sample's Metal AIR shaders into usable WebGPU pipelines; the current run reports that the vertex, fragment and compositor functions were not translated, so no frame is rendered.
+- [ ] Verify mouse/touch input after a stable frame is presented, then repeat on the intended local host/browser.
 - [ ] Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
 - The Execute button opens the runtime only when its required local assets are present; it does not claim an IPA was executed merely because upload validation passed.
 
