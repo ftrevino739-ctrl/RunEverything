@@ -1,8 +1,9 @@
 use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::Library;
-use metal2vulkan::metal::PixelFormat;
+use metal2vulkan::metal::{PixelFormat, VertexFormat};
 use metal2vulkan::pipeline::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
+    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use metal2vulkan::Budget;
 use wasm_bindgen::prelude::*;
@@ -68,8 +69,35 @@ fn translate_render_pipeline_inner(
     let fragment = library.function(fragment_entry)
         .map_err(|error| format!("Fragment function {fragment_entry}: {error:?}"))?;
 
+    // The CI sample probe has no host-side MTLVertexDescriptor to replay. Derive the minimum
+    // attribute declaration from the metallib's VATT/VATY tags so the translator can validate
+    // the shader interface. Real browser calls will supply the application's full descriptor.
+    let vertex_properties = vertex.properties(&Budget::standard())
+        .map_err(|error| format!("Vertex function reflection: {error:?}"))?;
+    let mut vertex_descriptor = VertexDescriptor::new();
+    if let Some(attributes) = vertex_properties.vertex_attributes() {
+        for attribute in attributes {
+            let format_name = attribute.attribute_type().name()
+                .replace("MTLDataType", "MTLVertexFormat");
+            let format = VertexFormat::from_name(&format_name)
+                .ok_or_else(|| format!("No Metal vertex format matches {}", attribute.attribute_type().name()))?;
+            let index = attribute.attribute_index();
+            vertex_descriptor.attributes.insert(
+                index,
+                VertexAttributeDescriptor::new(format, 0, index),
+            );
+            vertex_descriptor.layouts.insert(
+                index,
+                VertexBufferLayoutDescriptor::new(Some(0)),
+            );
+        }
+    }
+
     let mut descriptor =
         RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(vertex)));
+    if !vertex_descriptor.attributes.is_empty() {
+        descriptor.vertex_descriptor = Some(vertex_descriptor);
+    }
     descriptor.fragment = Some(StageSource::Function(FunctionDescriptor::new(fragment)));
     descriptor.color_attachments[0] =
         Some(ColorAttachmentDescriptor::new(PixelFormat::BGRA8Unorm));
