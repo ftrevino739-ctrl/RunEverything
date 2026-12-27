@@ -112,23 +112,27 @@ async def create_exe_session(
                         "dpkg --print-foreign-architectures; "
                         "for binary in wineboot wine wineserver; do path=$(command -v $binary 2>/dev/null || true); "
                         "if [ -n $path ]; then file $path; fi; done; "
-                        "set +e; timeout 30s strace -f -qq -s 96 -e trace=network,prctl,seccomp "
+                        "printf '\\n--- resolved Wine binaries ---\\n'; "
+                        "for binary in wineboot wine wineserver; do path=$(command -v $binary 2>/dev/null || true); "
+                        "if [ -n $path ]; then resolved=$(readlink -f $path); ls -l $path $resolved; file $resolved; fi; done; "
+                        "set +e; timeout 30s strace -f -qq -tt -s 128 -yy "
+                        "-e trace=%network,%process,prctl,seccomp "
                         "-o /tmp/runeverything-wineboot.strace wineboot --init "
                         ">/tmp/runeverything-wineboot.stdout 2>&1; trace_rc=$?; set -e; "
                         "printf '\\n--- strace exit code: %s ---\\n' $trace_rc; "
-                        "printf '\\n--- relevant socket, network and sandbox syscalls ---\\n'; "
-                        "grep -E 'socket|socketpair|socketcall|connect|bind|listen|accept|send|recv|seccomp|prctl' "
-                        "/tmp/runeverything-wineboot.strace 2>/dev/null | tail -n 100 || true; "
+                        "printf '\\n--- socket failures and process creation ---\\n'; "
+                        "grep -E 'ENOSYS|socket\\(|socketpair\\(|socketcall|execve\\(|clone|fork|vfork|seccomp|prctl' "
+                        "/tmp/runeverything-wineboot.strace 2>/dev/null | tail -n 160 || true; "
                         "printf '\\n--- strace stderr / wine stdout ---\\n'; "
                         "cat /tmp/runeverything-wineboot.stdout 2>/dev/null; "
                         "printf '\\n--- raw trace tail ---\\n'; "
-                        "tail -n 30 /tmp/runeverything-wineboot.strace 2>/dev/null",
+                        "tail -n 40 /tmp/runeverything-wineboot.strace 2>/dev/null",
                     ],
                     user="10001:10001",
                     environment=prefix_env,
                     demux=True,
                 )
-                trace_output = main.command_output(trace).decode("utf-8", errors="replace")[-6000:]
+                trace_output = main.command_output(trace).decode("utf-8", errors="replace")[-9000:]
                 detail += (
                     "\nWine reported a socket syscall failure. The cause is not established; "
                     "the trace below is collected with seccomp still enabled. Do not use seccomp=unconfined."
