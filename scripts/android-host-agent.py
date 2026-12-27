@@ -94,8 +94,8 @@ class AndroidRuntime:
 
     def network_status(self) -> str:
         if getattr(self, "allow_network", False):
-            return "internet-enabled; no-egress-filter; trusted-apks-only"
-        return "wifi-mobile-radios-disabled; guest-network-blocked"
+            return "guest-network-enabled; no-egress-filter; trusted-apks-only"
+        return "wifi-mobile-radios-disabled; ethernet-egress-unverified; no-host-firewall"
 
     def configure_guest_network(self) -> str:
         """Keep guest networking off unless the local owner explicitly opts in."""
