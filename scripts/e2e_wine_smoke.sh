@@ -16,6 +16,24 @@ docker build -t runeverything-deb-runner:local -f runner/Dockerfile runner
 docker build -t runeverything-exe-runner:local -f runner/wine.Dockerfile runner
 docker compose --env-file .env.example up -d --build runner api
 
+cat > /tmp/runeverything-socket-probe.c <<'EOF'
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <stdio.h>
+int main(void) {
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) { perror("AF_UNIX socket"); return 1; }
+    close(fd);
+    puts("AF_UNIX socket syscall passed under the container security profile.");
+    return 0;
+}
+EOF
+gcc -O2 /tmp/runeverything-socket-probe.c -o /tmp/runeverything-socket-probe
+docker run --rm --network none \
+  -v /tmp/runeverything-socket-probe:/tmp/runeverything-socket-probe:ro \
+  --entrypoint /tmp/runeverything-socket-probe runeverything-exe-runner:local
+
 for attempt in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:8000/api/health >/tmp/runeverything-wine-health.json; then
     grep -q '"execution":"session-gateway"' /tmp/runeverything-wine-health.json && break
