@@ -8,14 +8,18 @@ on:
       - "scripts/run-android-avd.py"
       - "scripts/android-host-agent.py"
       - "scripts/test_android_host_agent.py"
-      - "scripts/android-host-agent.py"
-      - "scripts/test_android_host_agent.py"
+      - "scripts/dmg-host-agent.py"
+      - "scripts/test_dmg_host_agent.py"
       - "scripts/run-dmg-darling.sh"
       - ".github/workflows/android-dmg-tooling.yml"
   pull_request:
     paths:
       - "scripts/install-android-runtime.py"
       - "scripts/run-android-avd.py"
+      - "scripts/android-host-agent.py"
+      - "scripts/test_android_host_agent.py"
+      - "scripts/dmg-host-agent.py"
+      - "scripts/test_dmg_host_agent.py"
       - "scripts/run-dmg-darling.sh"
       - ".github/workflows/android-dmg-tooling.yml"
   workflow_dispatch:
@@ -31,10 +35,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile Android host tools
+      - name: Compile Android and Darling host tools
         run: |
-          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py scripts/android-host-agent.py
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py scripts/android-host-agent.py scripts/dmg-host-agent.py
           python -m unittest discover -s scripts -p 'test_android_host_agent.py' -v
+          python -m unittest discover -s scripts -p 'test_dmg_host_agent.py' -v
           python scripts/install-android-runtime.py --help
           python scripts/run-android-avd.py --help
 
@@ -45,9 +50,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile Android host tools
+      - name: Compile Android and Darling host tools
         run: |
-          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py scripts/android-host-agent.py scripts/dmg-host-agent.py
+          python -m unittest discover -s scripts -p 'test_android_host_agent.py' -v
+          python -m unittest discover -s scripts -p 'test_dmg_host_agent.py' -v
           python scripts/install-android-runtime.py --help
           python scripts/run-android-avd.py --help
       - name: Check Darling DMG helper syntax
