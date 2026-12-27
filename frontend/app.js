@@ -15,7 +15,7 @@
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
 
-  const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\\/+$/, "");
+  const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\/+$/, "");
 
   let selectedFile = null;
   let client = null;
