@@ -67,5 +67,6 @@ jobs:
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
           grep -q "translate_compute" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+          grep -q "spirv_to_wgsl" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           ls -lh .ci/metal2vulkan-wasm/metal2vulkan_bridge.js .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
-          echo "The generated module exposes translate_compute() to browser JavaScript. SPIR-V still needs conversion to WGSL before WebGPU can render it."
+          echo "The generated module exposes AIR-to-SPIR-V and validated SPIR-V-to-WGSL functions. SiLike shader-hook integration and rendered-frame validation remain separate."
