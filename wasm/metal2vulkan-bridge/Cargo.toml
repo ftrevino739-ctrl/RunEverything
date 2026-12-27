@@ -10,3 +10,4 @@ crate-type = ["cdylib"]
 [dependencies]
 metal2vulkan = { git = "https://github.com/steelbrain/metal2vulkan", rev = "a0e49ae9117ace103051760919f023e596eef465", default-features = false }
 wasm-bindgen = "=0.2.105"
+naga = { version = "=31.0.1", default-features = false, features = ["spv-in", "wgsl-out"] }
