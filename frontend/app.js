@@ -36,7 +36,7 @@
     return new RunEverythingSessionClient({ baseUrl: API_BASE });
   }
 
-  async function checkLocalRuntime() {
+  async function checkRemoteRuntime() {
     const indicator = $("#connection-state");
     if (!API_BASE) {
       indicator.dataset.state = "offline";
@@ -654,7 +654,7 @@
     }
   });
 
-  checkLocalRuntime();
+  checkRemoteRuntime();
   window.addEventListener("pagehide", () => {
     clearTimeout(screenTimer);
     if (screenUrl) URL.revokeObjectURL(screenUrl);
