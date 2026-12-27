@@ -38,7 +38,7 @@ test("UI uses a configured remote API and never falls back to localhost", () => 
     "new RunEverythingSessionClient",
     "window.RUNEVERYTHING_API_URL",
     "/api/health",
-    "checkLocalRuntime()",
+    "checkRemoteRuntime()",
     "client.upload(selectedFile, format)",
     "client.createSession(uploadInfo.id, format)",
     "client.applications()",
