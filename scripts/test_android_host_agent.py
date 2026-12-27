@@ -16,6 +16,19 @@ class AndroidHostAgentPolicyTests(unittest.TestCase):
         runtime.allow_network = allow_network
         return runtime
 
+    def test_session_capability_is_required_and_compared(self):
+        runtime = self.runtime(False)
+        runtime.session = {"id": "a" * 32, "token": "secret-token"}
+        self.assertIs(runtime._require("a" * 32, "Bearer secret-token"), runtime.session)
+        for session_id, authorization in (
+            ("b" * 32, "Bearer secret-token"),
+            ("a" * 32, "Bearer wrong-token"),
+            ("a" * 32, ""),
+        ):
+            with self.subTest(session_id=session_id, authorization=authorization):
+                with self.assertRaises(PermissionError):
+                    runtime._require(session_id, authorization)
+
     def test_api_url_is_loopback_only(self):
         self.assertEqual(validate_api_url("http://127.0.0.1:8000"), "http://127.0.0.1:8000")
         self.assertEqual(validate_api_url("http://localhost:8000"), "http://localhost:8000")
