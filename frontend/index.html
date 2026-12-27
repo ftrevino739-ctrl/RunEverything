@@ -29,7 +29,7 @@
       <span class="taskbar-separator">|</span>
       <button id="taskbar-execute" class="taskbar-app" type="button"><span class="taskbar-app-icon">›_</span><span>Execute</span></button>
       <span class="taskbar-spacer"></span>
-      <span class="taskbar-runtime">LOCAL RUNTIME</span>
+      <span class="taskbar-runtime">REMOTE RUNTIME</span>
       <span class="taskbar-clock" id="taskbar-clock"></span>
     </footer>
   </main>
@@ -56,7 +56,7 @@
         <span class="file-picker-caption" id="file-picker-caption">The IPA will be safely inspected; installation in the local SiLike runtime is still being integrated.</span>
         <input id="file" type="file" accept=".ipa">
       </label>
-      <p id="status" class="status" role="status" aria-live="polite">Connecting to the local runtime…</p>
+      <p id="status" class="status" role="status" aria-live="polite">Connecting to the remote runtime…</p>
       <div class="dialog-actions">
         <button id="cancel-execute" class="apple-button secondary" type="button">Cancel</button>
         <button id="run-file" class="apple-button primary" type="submit" disabled>Execute</button>
@@ -88,6 +88,7 @@
     <div class="session-status"><span id="session-state">Preparing isolated environment…</span><span>SECURE SESSION</span></div>
   </section>
 
+  <script src="./runtime-config.js"></script>
   <script src="./session-api.js"></script>
   <script src="./app.js"></script>
   <script>
