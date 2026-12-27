@@ -66,5 +66,6 @@ jobs:
           wasm-bindgen --target web --out-dir .ci/metal2vulkan-wasm --out-name metal2vulkan_bridge wasm/metal2vulkan-bridge/target/wasm32-unknown-unknown/release/metal2vulkan_bridge.wasm
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
+          grep -q "translate_compute" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           ls -lh .ci/metal2vulkan-wasm/metal2vulkan_bridge.js .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
           echo "The generated module exposes translate_compute() to browser JavaScript. SPIR-V still needs conversion to WGSL before WebGPU can render it."
