@@ -20,6 +20,88 @@ fn spirv_bytes(words: &[u32]) -> Vec<u8> {
     output
 }
 
+fn normalize_spirv_for_wgsl(words: &[u32]) -> Result<Vec<u32>, String> {
+    // metal2vulkan declares PhysicalStorageBufferAddresses even for shaders that do not use
+    // physical pointers. WebGPU has no physical-address equivalent. Strip only the unused
+    // declaration; refuse modules with actual PhysicalStorageBuffer pointer types.
+    const OP_EXTENSION: u16 = 10;
+    const OP_MEMORY_MODEL: u16 = 14;
+    const OP_CAPABILITY: u16 = 17;
+    const OP_TYPE_POINTER: u16 = 32;
+    const OP_TYPE_FORWARD_POINTER: u16 = 39;
+    const OP_DECORATE: u16 = 71;
+    const PHYSICAL_STORAGE_BUFFER_ADDRESSES: u32 = 5347;
+    const PHYSICAL_STORAGE_BUFFER_64: u32 = 5348;
+    const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
+    const RESTRICT_POINTER: u32 = 5355;
+    const ALIASED_POINTER: u32 = 5356;
+
+    if words.len() < 5 {
+        return Err("SPIR-V module is shorter than its five-word header".into());
+    }
+
+    let mut offset = 5;
+    let mut physical_pointer_types = 0usize;
+    while offset < words.len() {
+        let instruction = words[offset];
+        let word_count = (instruction >> 16) as usize;
+        let opcode = (instruction & 0xffff) as u16;
+        if word_count == 0 || offset + word_count > words.len() {
+            return Err("SPIR-V instruction stream has an invalid word count".into());
+        }
+        if opcode == OP_TYPE_POINTER && word_count >= 4
+            && words[offset + 2] == PHYSICAL_STORAGE_BUFFER {
+            physical_pointer_types += 1;
+        }
+        if opcode == OP_TYPE_FORWARD_POINTER && word_count >= 3
+            && words[offset + 2] == PHYSICAL_STORAGE_BUFFER {
+            physical_pointer_types += 1;
+        }
+        offset += word_count;
+    }
+
+    if physical_pointer_types != 0 {
+        return Err(format!(
+            "WebGPU cannot represent {physical_pointer_types} PhysicalStorageBuffer pointer type(s); refusing to strip live pointer semantics"
+        ));
+    }
+
+    let mut normalized = words[..5].to_vec();
+    offset = 5;
+    while offset < words.len() {
+        let instruction = words[offset];
+        let word_count = (instruction >> 16) as usize;
+        let opcode = (instruction & 0xffff) as u16;
+        let operands = &words[offset..offset + word_count];
+
+        if opcode == OP_CAPABILITY && word_count >= 2
+            && operands[1] == PHYSICAL_STORAGE_BUFFER_ADDRESSES {
+            // Unused capability: no physical pointer types or accesses exist in this module.
+        } else if opcode == OP_EXTENSION && word_count >= 2 {
+            let bytes: Vec<u8> = operands[1..].iter()
+                .flat_map(|word| word.to_le_bytes())
+                .collect();
+            let name = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
+            if name != b"SPV_KHR_physical_storage_buffer"
+                && name != b"SPV_EXT_physical_storage_buffer" {
+                normalized.extend_from_slice(operands);
+            }
+        } else if opcode == OP_MEMORY_MODEL && word_count >= 3
+            && operands[1] == PHYSICAL_STORAGE_BUFFER_64 {
+            normalized.push(instruction);
+            normalized.push(0); // Logical addressing is equivalent when no physical pointers exist.
+            normalized.extend_from_slice(&operands[2..]);
+        } else if opcode == OP_DECORATE && word_count >= 3
+            && (operands[2] == RESTRICT_POINTER || operands[2] == ALIASED_POINTER) {
+            // Pointer-only decorations have no target once physical pointers are absent.
+        } else {
+            normalized.extend_from_slice(operands);
+        }
+        offset += word_count;
+    }
+    Ok(normalized)
+}
+
 fn spirv_to_wgsl_text(spirv_bytes: &[u8]) -> Result<String, String> {
     if spirv_bytes.is_empty() || spirv_bytes.len() % 4 != 0 {
         return Err("SPIR-V input must contain complete 32-bit words".into());
@@ -29,6 +111,7 @@ fn spirv_to_wgsl_text(spirv_bytes: &[u8]) -> Result<String, String> {
         .chunks_exact(4)
         .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
         .collect();
+    let words = normalize_spirv_for_wgsl(&words)?;
     let options = naga::front::spv::Options::default();
     let module = naga::front::spv::Frontend::new(words.iter().copied(), &options)
         .parse()
