@@ -8,9 +8,11 @@ const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
 const ipaBridge = fs.readFileSync(path.join(__dirname, "../../backend/app/ios_runtime_bridge.js"), "utf8");
 
 test("published page loads the capability client before the UI controller", () => {
+  const configIndex = html.indexOf('src="./runtime-config.js"');
   const clientIndex = html.indexOf('src="./session-api.js"');
   const appIndex = html.indexOf('src="./app.js"');
-  assert.notEqual(clientIndex, -1);
+  assert.notEqual(configIndex, -1);
+  assert.ok(clientIndex > configIndex);
   assert.ok(appIndex > clientIndex);
 });
 
@@ -31,10 +33,10 @@ test("page exposes the single-app desktop controls without a server form", () =>
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
 
-test("UI connects to local runtime and uses capability APIs", () => {
+test("UI uses a configured remote API and never falls back to localhost", () => {
   for (const expression of [
     "new RunEverythingSessionClient",
-    "http://127.0.0.1:8000",
+    "window.RUNEVERYTHING_API_URL",
     "/api/health",
     "checkLocalRuntime()",
     "client.upload(selectedFile, format)",
@@ -51,6 +53,7 @@ test("UI connects to local runtime and uses capability APIs", () => {
   ]) {
     assert.ok(app.includes(expression), `missing session operation: ${expression}`);
   }
+  assert.doesNotMatch(app, /127\.0\.0\.1|localhost/);
   assert.match(html, /class="taskbar"/);
   assert.match(app, /desktopImage\.naturalWidth/);
   assert.match(app, /desktopImage\.naturalHeight/);
@@ -64,10 +67,11 @@ test("UI connects to local runtime and uses capability APIs", () => {
 });
 
 
-test("IPA flow opens the local runtime and transfers through a one-time fragment bridge", () => {
+test("IPA flow opens the configured remote runtime and transfers through a one-time fragment bridge", () => {
   assert.ok(app.includes("client.iosRuntimeHealth()"));
   assert.ok(app.includes('window.open("about:blank", "_blank")'));
   assert.ok(app.includes("runtimeWindow.location.replace(runtimeUrl)"));
+  assert.ok(app.includes("client.baseUrl}/ios-runtime/"));
   assert.ok(app.includes("if (!runtimeWindow)"));
   assert.ok(app.includes("token: client.uploadToken"));
   assert.ok(ipaBridge.includes("history.replaceState"));
