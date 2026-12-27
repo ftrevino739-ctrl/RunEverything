@@ -38,16 +38,25 @@
 
   async function checkLocalRuntime() {
     const indicator = $("#connection-state");
+    if (!API_BASE) {
+      indicator.dataset.state = "offline";
+      indicator.dataset.runner = "offline";
+      indicator.querySelector("span").textContent = "Servidor remoto sin configurar";
+      setStatus("GitHub Pages necesita la URL de una API remota. No se usa localhost ni se requiere instalar un agente local.", "error");
+      fileInput.disabled = true;
+      runFileButton.disabled = true;
+      return;
+    }
     try {
-      const response = await fetch(`${LOCAL_API}/api/health`, { cache: "no-store" });
-      if (!response.ok) throw new Error("API no disponible");
+      const response = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
+      if (!response.ok) throw new Error("API remota no disponible");
       const health = await response.json();
       const runnerReady = health.execution === "session-gateway" && health.status === "ok";
       indicator.dataset.state = "online";
       indicator.dataset.runner = runnerReady ? "ready" : "offline";
       indicator.querySelector("span").textContent = runnerReady ? "Servidor remoto listo" : "API remota conectada";
       setStatus(runnerReady
-        ? "Ready. Open Execute to choose an application package."
+        ? "Servidor remoto listo. Abre Execute para elegir un paquete."
         : "API remota conectada, pero el runner todavía no está listo.",
         runnerReady ? "success" : "info");
       fileInput.disabled = false;
@@ -55,8 +64,8 @@
     } catch (_) {
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
-      indicator.querySelector("span").textContent = "Motor local desconectado";
-      setStatus("Start the local RunEverything runtime to execute files.", "error");
+      indicator.querySelector("span").textContent = "Servidor remoto desconectado";
+      setStatus("No se pudo conectar con el servidor remoto de RunEverything.", "error");
       fileInput.disabled = true;
       runFileButton.disabled = true;
     }
