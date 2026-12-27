@@ -11,7 +11,7 @@ cleanup() {
 trap cleanup EXIT
 
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+sudo apt-get install -y --no-install-recommends gcc-multilib gcc-mingw-w64-x86-64
 docker build -t runeverything-deb-runner:local -f runner/Dockerfile runner
 docker build -t runeverything-exe-runner:local -f runner/wine.Dockerfile runner
 docker compose --env-file .env.example up -d --build runner api
@@ -33,6 +33,13 @@ gcc -O2 /tmp/runeverything-socket-probe.c -o /tmp/runeverything-socket-probe
 docker run --rm --network none \
   -v /tmp/runeverything-socket-probe:/tmp/runeverything-socket-probe:ro \
   --entrypoint /tmp/runeverything-socket-probe runeverything-exe-runner:local
+
+# Wine's helper processes can be 32-bit even when the uploaded PE is 64-bit.
+# Probe the i386 syscall ABI separately: a 64-bit pass alone does not clear seccomp.
+gcc -m32 -O2 /tmp/runeverything-socket-probe.c -o /tmp/runeverything-socket-probe-32
+docker run --rm --network none \
+  -v /tmp/runeverything-socket-probe-32:/tmp/runeverything-socket-probe-32:ro \
+  --entrypoint /tmp/runeverything-socket-probe-32 runeverything-exe-runner:local
 
 for attempt in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:8000/api/health >/tmp/runeverything-wine-health.json; then
