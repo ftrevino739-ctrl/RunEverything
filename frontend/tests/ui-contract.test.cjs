@@ -5,6 +5,8 @@ const { test } = require("node:test");
 
 const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
 const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+const sessionApi = fs.readFileSync(path.join(__dirname, "../session-api.js"), "utf8");
+const runtimeConfig = fs.readFileSync(path.join(__dirname, "../runtime-config.js"), "utf8");
 const ipaBridge = fs.readFileSync(path.join(__dirname, "../../backend/app/ios_runtime_bridge.js"), "utf8");
 
 test("published page loads the capability client before the UI controller", () => {
@@ -53,7 +55,10 @@ test("UI uses a configured remote API and never falls back to localhost", () => 
   ]) {
     assert.ok(app.includes(expression), `missing session operation: ${expression}`);
   }
-  assert.doesNotMatch(app, /127\.0\.0\.1|localhost/);
+  assert.match(app, /RUNEVERYTHING_API_URL\s*\|\|\s*""/);
+  assert.match(sessionApi, /options\.baseUrl\s*\?\?\s*root\.RUNEVERYTHING_API_URL\s*\?\?\s*""/);
+  assert.match(runtimeConfig, /window\.RUNEVERYTHING_API_URL\s*=\s*""/);
+  assert.doesNotMatch(app + sessionApi + runtimeConfig, /https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i);
   assert.match(html, /class="taskbar"/);
   assert.match(app, /desktopImage\.naturalWidth/);
   assert.match(app, /desktopImage\.naturalHeight/);
