@@ -100,3 +100,9 @@ Only after APK has a working end-to-end path, investigate whether a legally and 
 ## Definition of done for the IPA priority
 
 IPA support is not complete until a clean CI run proves: safe IPA upload and inspection; isolated session creation; cross-origin-isolated WASM boot; install and launch of a known unencrypted test IPA; visible guest graphics; working input; stop/expiry cleanup; and no regression in existing .deb/.exe tests. Networking is a separate milestone and must be reported separately.
+
+## Browser Metal AIR bridge (new implementation stage)
+
+The repository now contains `wasm/metal2vulkan-bridge`, a small Rust/`wasm-bindgen` wrapper around the pinned `steelbrain/metal2vulkan` translator. It exposes `translate_compute(air_bitcode, device_profile_json, entry_point)` to browser JavaScript and returns little-endian SPIR-V bytes. The CI probe now builds this wrapper for `wasm32-unknown-unknown` and generates the matching browser JS glue instead of merely compiling the upstream Rust libraries as `.rlib` files.
+
+This is a real callable compiler boundary, but it is not yet connected to SiLike's shader-loading hook and it does not render by itself. WebGPU consumes WGSL, not SPIR-V, so the next implementation step is a validated SPIR-V-to-WGSL conversion (for example through Naga), followed by creating a WebGPU shader module and pipeline for the existing SiLike compositor/sample. The translator's typed refusal must remain a hard failure; never substitute an approximate shader silently.
