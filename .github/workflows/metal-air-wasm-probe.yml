@@ -67,6 +67,45 @@ jobs:
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           test -s .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
           grep -q "translate_compute" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+          grep -q "translate_render_pipeline" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           grep -q "spirv_to_wgsl" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           ls -lh .ci/metal2vulkan-wasm/metal2vulkan_bridge.js .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
-          echo "The generated module exposes AIR-to-SPIR-V and validated SPIR-V-to-WGSL functions. SiLike shader-hook integration and rendered-frame validation remain separate."
+          echo "The generated module exposes AIR compute, AIR render-stage and validated SPIR-V-to-WGSL functions. Browser resource binding and rendered-frame validation remain separate."
+
+
+  triangle-render-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out RunEverything
+        uses: actions/checkout@v4
+
+      - name: Install the translator's pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-11-03
+
+      - name: Download and extract the pinned SiLike Triangle metallibs
+        run: |
+          python - <<'PY'
+          import io
+          import pathlib
+          import urllib.request
+          import zipfile
+
+          url = "https://raw.githubusercontent.com/rippleicethorn/SiLike-Android/cb39450ef8e32d47a0a73c9d043441d045dca8a7/app/src/main/assets/silike/samples/Triangle.ipa"
+          archive = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(url, timeout=60).read()))
+          output = pathlib.Path("${{ runner.temp }}/triangle-metallibs")
+          output.mkdir(parents=True, exist_ok=True)
+          names = [name for name in archive.namelist() if name.lower().endswith(".metallib")]
+          if not names:
+              raise SystemExit("The pinned Triangle IPA contains no metallib files.")
+          for index, name in enumerate(names):
+              (output / f"triangle-{index}.metallib").write_bytes(archive.read(name))
+          print(f"Extracted {len(names)} metallib files for a non-redistributing compiler probe.")
+          PY
+
+      - name: Compile Triangle AIR vertex and fragment stages to validated WGSL
+        env:
+          SILIKE_TRIANGLE_METALLIB_DIR: ${{ runner.temp }}/triangle-metallibs
+        run: cargo test --manifest-path wasm/metal2vulkan-bridge/Cargo.toml -- --nocapture
