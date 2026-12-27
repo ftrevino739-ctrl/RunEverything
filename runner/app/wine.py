@@ -105,7 +105,7 @@ async def create_exe_session(
             detail = main.command_output(init).decode("utf-8", errors="replace")[-1800:]
             if "socket : Function not implemented" in detail or "socket: Function not implemented" in detail:
                 detail += (
-                    "\\nLikely Docker Engine 29.4.2 seccomp incompatibility with 32-bit Wine. "
+                    "\nLikely Docker Engine 29.4.2 seccomp incompatibility with 32-bit Wine. "
                     "Upgrade the Docker daemon to 29.4.3 or newer; keep seccomp enabled and do not use seccomp=unconfined."
                 )
             suffix = f": {detail}" if detail else ""
