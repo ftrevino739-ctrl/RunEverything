@@ -335,7 +335,16 @@
     } else {
       try {
         const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-        if (!adapter) missing.push("WebGPU adapter");
+        if (!adapter) {
+          missing.push("WebGPU adapter");
+        } else {
+          try {
+            const device = await adapter.requestDevice();
+            device.destroy();
+          } catch (_) {
+            missing.push("WebGPU device");
+          }
+        }
       } catch (_) {
         missing.push("WebGPU adapter");
       }
