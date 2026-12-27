@@ -107,16 +107,22 @@ async def create_exe_session(
                 trace = container.exec_run(
                     [
                         "/bin/sh", "-lc",
-                        "strace -f -qq -e trace=network -o /tmp/runeverything-wineboot.strace "
-                        "timeout 30s wineboot --init >/tmp/runeverything-wineboot.stdout 2>&1 || true; "
-                        "tail -n 80 /tmp/runeverything-wineboot.strace 2>/dev/null; "
+                        "strace -f -qq -s 160 -v -e trace=network,execve,prctl,seccomp "
+                        "-o /tmp/runeverything-wineboot.strace timeout 30s wineboot --init "
+                        ">/tmp/runeverything-wineboot.stdout 2>&1 || true; "
+                        "printf '\\n--- process and ABI ---\\n'; uname -m; dpkg --print-architecture; "
+                        "dpkg --print-foreign-architectures; "
+                        "for binary in wineboot wine wineserver; do path=$(command -v $binary 2>/dev/null || true); "
+                        "if [ -n $path ]; then file $path; fi; done; "
+                        "printf '\\n--- exec, prctl, seccomp and socket trace ---\\n'; "
+                        "tail -n 120 /tmp/runeverything-wineboot.strace 2>/dev/null; "
                         "cat /tmp/runeverything-wineboot.stdout 2>/dev/null",
                     ],
                     user="10001:10001",
                     environment=prefix_env,
                     demux=True,
                 )
-                trace_output = main.command_output(trace).decode("utf-8", errors="replace")[-2400:]
+                trace_output = main.command_output(trace).decode("utf-8", errors="replace")[-6000:]
                 detail += (
                     "\nWine reported a socket syscall failure. The cause is not established; "
                     "the trace below is collected with seccomp still enabled. Do not use seccomp=unconfined."
