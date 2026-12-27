@@ -368,7 +368,7 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
     DecompressionStream: function DecompressionStream() {},
     navigator: {
       storage: { getDirectory() {} },
-      gpu: { requestAdapter: async () => ({ features: new Set() }) },
+      gpu: { requestAdapter: async () => ({ requestDevice: async () => ({ destroy() {} }) }) },
     },
   };
   assert.deepEqual(await global.RunEverythingIOSBrowserReadiness(ready), {
@@ -376,6 +376,19 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
     missing: [],
   });
 
+  const noDevice = await global.RunEverythingIOSBrowserReadiness({
+    crossOriginIsolated: true,
+    SharedArrayBuffer: function SharedArrayBuffer() {},
+    Worker: function Worker() {},
+    WebAssembly: { instantiate() {} },
+    DecompressionStream: function DecompressionStream() {},
+    navigator: {
+      storage: { getDirectory() {} },
+      gpu: { requestAdapter: async () => ({ requestDevice: async () => { throw new Error("device unavailable"); } }) },
+    },
+  });
+  assert.equal(noDevice.available, false);
+  assert.match(noDevice.missing.join(" "), /WebGPU device/);
   const noAdapter = await global.RunEverythingIOSBrowserReadiness({
     crossOriginIsolated: true,
     SharedArrayBuffer: function SharedArrayBuffer() {},
