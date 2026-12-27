@@ -6,6 +6,10 @@ on:
     paths:
       - "scripts/install-android-runtime.py"
       - "scripts/run-android-avd.py"
+      - "scripts/android-host-agent.py"
+      - "scripts/test_android_host_agent.py"
+      - "scripts/android-host-agent.py"
+      - "scripts/test_android_host_agent.py"
       - "scripts/run-dmg-darling.sh"
       - ".github/workflows/android-dmg-tooling.yml"
   pull_request:
@@ -29,7 +33,8 @@ jobs:
           python-version: "3.12"
       - name: Compile Android host tools
         run: |
-          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py
+          python -m py_compile scripts/install-android-runtime.py scripts/run-android-avd.py scripts/android-host-agent.py
+          python -m unittest discover -s scripts -p 'test_android_host_agent.py' -v
           python scripts/install-android-runtime.py --help
           python scripts/run-android-avd.py --help
 
