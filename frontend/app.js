@@ -346,7 +346,7 @@
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
         const runtime = await client.iosRuntimeHealth();
-        const browser = window.RunEverythingIOSBrowserReadiness();
+        const browser = await window.RunEverythingIOSBrowserReadiness();
         ipaRuntimeAvailable = Boolean(runtime.available && browser.available);
         $("#start-session").textContent = ipaRuntimeAvailable
           ? "Install in local iOS runtime"
