@@ -104,9 +104,23 @@ async def create_exe_session(
         if init.exit_code != 0:
             detail = main.command_output(init).decode("utf-8", errors="replace")[-1800:]
             if "socket : Function not implemented" in detail or "socket: Function not implemented" in detail:
+                trace = container.exec_run(
+                    [
+                        "/bin/sh", "-lc",
+                        "strace -f -qq -e trace=network -o /tmp/runeverything-wineboot.strace "
+                        "timeout 30s wineboot --init >/tmp/runeverything-wineboot.stdout 2>&1 || true; "
+                        "tail -n 80 /tmp/runeverything-wineboot.strace 2>/dev/null; "
+                        "cat /tmp/runeverything-wineboot.stdout 2>/dev/null",
+                    ],
+                    user="10001:10001",
+                    environment=prefix_env,
+                    demux=True,
+                )
+                trace_output = main.command_output(trace).decode("utf-8", errors="replace")[-2400:]
                 detail += (
-                    "\nLikely Docker Engine 29.4.2 seccomp incompatibility with 32-bit Wine. "
-                    "Upgrade the Docker daemon to 29.4.3 or newer; keep seccomp enabled and do not use seccomp=unconfined."
+                    "\nWine reported a socket syscall failure. The cause is not established; "
+                    "the trace below is collected with seccomp still enabled. Do not use seccomp=unconfined."
+                    f"\nSyscall trace:\n{trace_output}"
                 )
             suffix = f": {detail}" if detail else ""
             raise HTTPException(
