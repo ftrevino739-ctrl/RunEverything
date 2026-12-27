@@ -146,7 +146,7 @@ def test_exe_session_explains_docker_seccomp_socket_regression(monkeypatch):
     response = client.post(
         "/internal/sessions/exe",
         headers={"Authorization": "Bearer test-secret"},
-        files={"file": ("sample.exe", b"MZ" + b"\\x00" * 64, "application/octet-stream")},
+        files={"file": ("sample.exe", b"MZ" + b"\x00" * 64, "application/octet-stream")},
     )
 
     assert response.status_code == 422
