@@ -47,3 +47,33 @@ pub fn translate_compute(
     }
     Ok(output)
 }
+
+
+/// Convert a little-endian SPIR-V module into validated WGSL for WebGPU.
+/// This stage rejects malformed binaries and shader modules that Naga cannot
+/// validate; it does not imply that every Metal feature is WebGPU-compatible.
+#[wasm_bindgen]
+pub fn spirv_to_wgsl(spirv_bytes: &[u8]) -> Result<String, JsValue> {
+    if spirv_bytes.is_empty() || spirv_bytes.len() % 4 != 0 {
+        return Err(JsValue::from_str("SPIR-V input must contain complete 32-bit words"));
+    }
+
+    let words: Vec<u32> = spirv_bytes
+        .chunks_exact(4)
+        .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+        .collect();
+
+    let options = naga::front::spv::Options::default();
+    let module = naga::front::spv::Frontend::new(words.iter().copied(), &options)
+        .parse()
+        .map_err(js_error)?;
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .map_err(js_error)?;
+
+    naga::back::wgsl::write_string(&module, &info, &naga::back::wgsl::Options::default())
+        .map_err(js_error)
+}
