@@ -14,7 +14,7 @@ Un mini escritorio web con una sola aplicación: **Execute**. El usuario elige e
 
 ## Ejecutar gratis desde Windows 11
 
-1. Instala [Docker Desktop para Windows](https://www.docker.com/products/docker-desktop/).
+1. Instala [Docker Desktop para Windows](https://www.docker.com/products/docker-desktop/). Para ejecutar `.exe` con Wine, usa Docker Engine **29.4.3 o posterior**: Docker 29.4.2 introdujo una regresión de seccomp que puede impedir la inicialización de Wine de 32 bits. No desactives seccomp como solución.
 2. Durante la instalación usa el motor WSL 2. En Docker Desktop, espera a que aparezca **Engine running**.
 3. Abre PowerShell y ejecuta:
 
@@ -37,7 +37,7 @@ bash scripts/install-local.sh
 
 El instalador crea secretos locales, construye los entornos Debian/Wine y levanta la API en `127.0.0.1:8000`. Después abre [RunEverything](https://ftrevino739-ctrl.github.io/RunEverything/); la web detecta el motor local automáticamente. No publiques el puerto ni compartas el archivo `.env`.
 
-En Fedora, si Docker aún no está instalado, el script muestra los comandos para instalarlo y habilitarlo. La primera construcción descarga imágenes y puede tardar; después el inicio es local y no requiere pagar hosting. Consulta [la guía local y de self-hosting](docs/self-hosting.md).
+En Fedora, si Docker aún no está instalado, el script muestra los comandos para instalarlo y habilitarlo. Para ejecutar `.exe` con Wine, mantén Docker Engine en **29.4.3 o posterior**; Docker 29.4.2 puede bloquear el arranque de Wine de 32 bits por seccomp. No uses `seccomp=unconfined`. La primera construcción descarga imágenes y puede tardar; después el inicio es local y no requiere pagar hosting. Consulta [la guía local y de self-hosting](docs/self-hosting.md).
 
 ## Agentes locales de formatos Apple y Android
 
