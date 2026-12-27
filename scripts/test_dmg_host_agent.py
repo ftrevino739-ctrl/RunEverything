@@ -26,6 +26,20 @@ class DarlingLaunchPolicyTests(unittest.TestCase):
         }
         self.runtime._env = lambda *_args, **_kwargs: {}
 
+    def test_session_capability_rejects_wrong_id_and_wrong_token(self):
+        self.assertIs(
+            self.runtime._require("a" * 32, "Bearer session-secret"),
+            self.runtime.session,
+        )
+        for session_id, authorization in (
+            ("b" * 32, "Bearer session-secret"),
+            ("a" * 32, "Bearer wrong-secret"),
+            ("a" * 32, ""),
+        ):
+            with self.subTest(session_id=session_id, authorization=authorization):
+                with self.assertRaises(PermissionError):
+                    self.runtime._require(session_id, authorization)
+
     def test_launch_requires_explicit_approval_before_starting_process(self):
         with patch.object(AGENT["subprocess"], "Popen") as popen:
             with self.assertRaises(PermissionError):
