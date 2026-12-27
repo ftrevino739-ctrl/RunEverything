@@ -48,7 +48,7 @@ allowed_origins = [
     origin.strip()
     for origin in os.environ.get(
         "RUNEVERYTHING_ALLOWED_ORIGINS",
-        "http://localhost:8000,http://127.0.0.1:8000",
+        "https://ftrevino739-ctrl.github.io,http://localhost:8000,http://127.0.0.1:8000",
     ).split(",")
     if origin.strip()
 ]
