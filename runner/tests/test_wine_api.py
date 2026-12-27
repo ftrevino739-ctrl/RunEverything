@@ -129,3 +129,29 @@ def test_failed_wine_prefix_initialization_removes_container(monkeypatch):
 
     assert response.status_code == 422
     assert container.removed is True
+
+def test_exe_session_explains_docker_seccomp_socket_regression(monkeypatch):
+    container = FakeContainer(wineboot_exit=1)
+    original_exec = container.exec_run
+
+    def fail_with_seccomp_signature(command, **kwargs):
+        if command == ["timeout", "90s", "wineboot", "--init"]:
+            container.exec_commands.append((command, kwargs))
+            return SimpleNamespace(exit_code=1, output=b"wine: socket : Function not implemented")
+        return original_exec(command, **kwargs)
+
+    container.exec_run = fail_with_seccomp_signature
+    client, _ = make_client(monkeypatch, container)
+
+    response = client.post(
+        "/internal/sessions/exe",
+        headers={"Authorization": "Bearer test-secret"},
+        files={"file": ("sample.exe", b"MZ" + b"\\x00" * 64, "application/octet-stream")},
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "Docker Engine 29.4.2 seccomp incompatibility" in detail
+    assert "29.4.3 or newer" in detail
+    assert "do not use seccomp=unconfined" in detail
+    assert container.removed is True
