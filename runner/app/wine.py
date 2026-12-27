@@ -107,16 +107,22 @@ async def create_exe_session(
                 trace = container.exec_run(
                     [
                         "/bin/sh", "-lc",
-                        "strace -f -qq -s 160 -v -e trace=network,execve,prctl,seccomp "
-                        "-o /tmp/runeverything-wineboot.strace timeout 30s wineboot --init "
-                        ">/tmp/runeverything-wineboot.stdout 2>&1 || true; "
+                        "id; grep -E '^(CapEff|NoNewPrivs|Seccomp|Seccomp_filters):' /proc/self/status; "
                         "printf '\\n--- process and ABI ---\\n'; uname -m; dpkg --print-architecture; "
                         "dpkg --print-foreign-architectures; "
                         "for binary in wineboot wine wineserver; do path=$(command -v $binary 2>/dev/null || true); "
                         "if [ -n $path ]; then file $path; fi; done; "
-                        "printf '\\n--- exec, prctl, seccomp and socket trace ---\\n'; "
-                        "tail -n 120 /tmp/runeverything-wineboot.strace 2>/dev/null; "
-                        "cat /tmp/runeverything-wineboot.stdout 2>/dev/null",
+                        "set +e; timeout 30s strace -f -qq -s 96 -e trace=network,prctl,seccomp "
+                        "-o /tmp/runeverything-wineboot.strace wineboot --init "
+                        ">/tmp/runeverything-wineboot.stdout 2>&1; trace_rc=$?; set -e; "
+                        "printf '\\n--- strace exit code: %s ---\\n' $trace_rc; "
+                        "printf '\\n--- relevant socket, network and sandbox syscalls ---\\n'; "
+                        "grep -E 'socket|socketpair|socketcall|connect|bind|listen|accept|send|recv|seccomp|prctl' "
+                        "/tmp/runeverything-wineboot.strace 2>/dev/null | tail -n 100 || true; "
+                        "printf '\\n--- strace stderr / wine stdout ---\\n'; "
+                        "cat /tmp/runeverything-wineboot.stdout 2>/dev/null; "
+                        "printf '\\n--- raw trace tail ---\\n'; "
+                        "tail -n 30 /tmp/runeverything-wineboot.strace 2>/dev/null",
                     ],
                     user="10001:10001",
                     environment=prefix_env,
