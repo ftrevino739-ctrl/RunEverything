@@ -154,5 +154,5 @@ def test_exe_session_explains_docker_seccomp_socket_regression(monkeypatch):
     assert "socket syscall failure" in detail
     assert "cause is not established" in detail
     assert "Do not use seccomp=unconfined" in detail
-    assert any(command[:3] == ["/bin/sh", "-lc", "strace -f -qq -e trace=network -o /tmp/runeverything-wineboot.strace timeout 30s wineboot --init >/tmp/runeverything-wineboot.stdout 2>&1 || true; tail -n 80 /tmp/runeverything-wineboot.strace 2>/dev/null; cat /tmp/runeverything-wineboot.stdout 2>/dev/null"] for command, _kwargs in container.exec_commands)
+    assert any(command[0] == "/bin/sh" and command[1] == "-lc" and "trace=network,execve,prctl,seccomp" in command[2] for command, _kwargs in container.exec_commands)
     assert container.removed is True
