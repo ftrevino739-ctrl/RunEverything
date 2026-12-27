@@ -283,7 +283,7 @@
     }
   }
 
-  function iosBrowserReadiness(environment = root) {
+  async function iosBrowserReadiness(environment = root) {
     const missing = [];
     const navigator = environment.navigator || {};
     if (environment.crossOriginIsolated !== true || typeof environment.SharedArrayBuffer !== "function") {
@@ -293,6 +293,20 @@
     if (typeof environment.WebAssembly?.instantiate !== "function") missing.push("WebAssembly");
     if (typeof environment.DecompressionStream !== "function") missing.push("gzip decompression streams");
     if (typeof navigator.storage?.getDirectory !== "function") missing.push("Origin Private File System (OPFS)");
+
+    // SiLike renders the guest through WebGPU. Merely exposing navigator.gpu
+    // is insufficient: requestAdapter() can still return null on unsupported
+    // browsers, disabled GPU configurations, or unavailable devices.
+    if (typeof navigator.gpu?.requestAdapter !== "function") {
+      missing.push("WebGPU");
+    } else {
+      try {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+        if (!adapter) missing.push("WebGPU adapter");
+      } catch (_) {
+        missing.push("WebGPU adapter");
+      }
+    }
     return { available: missing.length === 0, missing };
   }
 
