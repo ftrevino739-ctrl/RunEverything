@@ -19,8 +19,8 @@
         throw new RunEverythingApiError("Configura RUNEVERYTHING_API_URL para conectar el servidor.");
       }
       this.fetch = options.fetch ?? root.fetch.bind(root);
-      this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "http://127.0.0.1:8011").replace(/\/+$/, "");
-      this.dmgAgentUrl = String(options.dmgAgentUrl ?? root.RUNEVERYTHING_DMG_AGENT_URL ?? "http://127.0.0.1:8012").replace(/\/+$/, "");
+      this.androidAgentUrl = String(options.androidAgentUrl ?? root.RUNEVERYTHING_ANDROID_AGENT_URL ?? "").replace(/\/+$/, "");
+      this.dmgAgentUrl = String(options.dmgAgentUrl ?? root.RUNEVERYTHING_DMG_AGENT_URL ?? "").replace(/\/+$/, "");
       this.uploadToken = null;
       this.sessionId = null;
       this.sessionToken = null;
@@ -112,6 +112,7 @@
     }
 
     async androidRuntimeHealth() {
+      if (!this.androidAgentUrl) throw new RunEverythingApiError("El runtime Android remoto no está configurado en el servidor.");
       let response;
       try {
         response = await this.fetch(`${this.androidAgentUrl}/health`, { cache: "no-store" });
@@ -125,6 +126,7 @@
     }
 
     async dmgRuntimeHealth() {
+      if (!this.dmgAgentUrl) throw new RunEverythingApiError("El runtime macOS remoto no está configurado en el servidor.");
       let response;
       try {
         response = await this.fetch(`${this.dmgAgentUrl}/health`, { cache: "no-store" });
@@ -138,6 +140,7 @@
     }
 
     async createDmgSession(fileId) {
+      if (!this.dmgAgentUrl) throw new RunEverythingApiError("El runtime macOS remoto no está configurado en el servidor.");
       if (!this.uploadToken) {
         throw new RunEverythingApiError("La autorización del DMG ya no está disponible. Súbelo de nuevo.", 401);
       }
@@ -164,6 +167,7 @@
     }
 
     async createAndroidSession(fileId, packageName) {
+      if (!this.androidAgentUrl) throw new RunEverythingApiError("El runtime Android remoto no está configurado en el servidor.");
       if (!this.uploadToken) {
         throw new RunEverythingApiError("La autorización del APK ya no está disponible. Súbelo de nuevo.", 401);
       }
@@ -198,6 +202,7 @@
         return this.request(`/api${path}`, options, authorized);
       }
       const agentUrl = this.sessionBackend === "dmg" ? this.dmgAgentUrl : this.androidAgentUrl;
+      if (!agentUrl) throw new RunEverythingApiError("El runtime remoto de esta sesión no está configurado.");
       const headers = new Headers(options.headers || {});
       if (authorized) {
         if (!this.sessionToken) {
