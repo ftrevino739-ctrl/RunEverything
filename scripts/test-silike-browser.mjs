@@ -195,6 +195,29 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         self.__silikeOpfsProbe = {ok: false, name: error.name, message: error.message};
       }
     })();
+    self.__silikeWasmProbe = {state: "pending"};
+    (async () => {
+      try {
+        const manifestResponse = await fetch("/ios-runtime/prepared.json", {cache: "no-store"});
+        if (!manifestResponse.ok) throw new Error("prepared.json HTTP " + manifestResponse.status);
+        const manifest = await manifestResponse.json();
+        const runtimeId = manifest?.runtime?.id;
+        const runtimeBase = manifest?.runtime?.base;
+        if (typeof runtimeId !== "string" || !/^[a-f0-9]{64}$/.test(runtimeId)
+            || runtimeBase !== "./runtime/" + runtimeId + "/") throw new Error("Invalid prepared.json runtime reference");
+        const names = ["silike-runtime.wasm", "silike-shaders.wasm", "neo_wgsl.wasm"];
+        const modules = await Promise.all(names.map(async name => {
+          const response = await fetch("/ios-runtime/runtime/" + runtimeId + "/" + name, {cache: "no-store"});
+          if (!response.ok) throw new Error(name + " HTTP " + response.status);
+          const bytes = await response.arrayBuffer();
+          const module = await WebAssembly.compile(bytes);
+          return {name, ok: true, bytes: bytes.byteLength, imports: WebAssembly.Module.imports(module).length, exports: WebAssembly.Module.exports(module).length};
+        }));
+        self.__silikeWasmProbe = {ok: true, modules};
+      } catch (error) {
+        self.__silikeWasmProbe = {ok: false, error: error.name + ": " + error.message};
+      }
+    })();
     self.__silikeResumeFetchProbe = {state: "pending"};
     fetch("/ios-runtime/resume_image.js", {cache: "no-store"})
       .then(async response => ({
@@ -230,6 +253,7 @@ const expression = `JSON.stringify((() => {
     workerErrors: self.__silikeWorkerErrors || [],
     pageErrors: self.__silikePageErrors || [],
     opfsProbe: self.__silikeOpfsProbe || {state: "not-run"},
+    wasmProbe: self.__silikeWasmProbe || {state: "not-run"},
       resumeFetchProbe: self.__silikeResumeFetchProbe || {state: "not-run"},
     };
   } catch (error) {
@@ -261,6 +285,7 @@ try {
       status: state.status,
       retryVisible: state.retryVisible,
       opfsProbe: state.opfsProbe,
+      wasmProbe: state.wasmProbe,
       resumeFetchProbe: state.resumeFetchProbe,
     });
     if (line !== last) {
@@ -278,6 +303,9 @@ try {
       if (!state.isolated || !state.sharedArrayBuffer) {
         throw new Error("SiLike Home appeared without cross-origin isolation and SharedArrayBuffer.");
       }
+      if (!state.gpuProbe?.available || !state.gpuProbe?.device) throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
+      if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
+      if (!state.wasmProbe?.ok || state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
       if (screenshotPath) {
         const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
         writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
