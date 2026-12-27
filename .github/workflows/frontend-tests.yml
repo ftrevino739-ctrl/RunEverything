@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "scripts/test-silike-browser.mjs"
       - "backend/app/ios_runtime_bridge.js"
       - ".github/workflows/frontend-tests.yml"
   pull_request:
     paths:
       - "frontend/**"
+      - "scripts/test-silike-browser.mjs"
       - ".github/workflows/frontend-tests.yml"
   workflow_dispatch:
 
@@ -34,6 +36,7 @@ jobs:
         run: |
           node --check frontend/session-api.js
           node --check frontend/app.js
+          node --check scripts/test-silike-browser.mjs
           node --check backend/app/ios_runtime_bridge.js
       - name: Test browser session client
         run: node --test frontend/tests/*.test.cjs
