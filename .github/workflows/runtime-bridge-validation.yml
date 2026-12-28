@@ -64,6 +64,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Create external IPA transfer fixture
+        run: |
+          python - <<'PY'
+          import os
+          import plistlib
+          import zipfile
+          from pathlib import Path
+          target = Path(os.environ["RUNNER_TEMP"]) / "external-transfer.ipa"
+          info = {
+              "CFBundleIdentifier": "com.runeverything.external-transfer",
+              "CFBundleExecutable": "ExternalTransfer",
+              "CFBundleName": "ExternalTransfer",
+              "CFBundleShortVersionString": "1.0",
+              "CFBundleVersion": "1",
+          }
+          with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              archive.writestr("Payload/ExternalTransfer.app/Info.plist", plistlib.dumps(info))
+              archive.writestr("Payload/ExternalTransfer.app/ExternalTransfer", b"transfer-only-fixture-not-executable")
+          print(f"Created IPA transport fixture: {target.stat().st_size} bytes")
+          PY
       - name: Boot SiLike Home in headless Chromium
         shell: bash
         run: |
@@ -93,8 +113,10 @@ jobs:
             --user-data-dir="$RUNNER_TEMP/silike-chrome" --window-size=1280,900 about:blank \
             >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
           BROWSER_PID=$!
+          node --check scripts/test-silike-browser.mjs
           node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&present=readback" \
-            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png"
+            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png" \
+            --external-ipa "$RUNNER_TEMP/external-transfer.ipa" --external-ipa-name "RunEverything-External-Test.ipa"
       - name: Upload SiLike browser boot evidence
         if: always()
         uses: actions/upload-artifact@v4
