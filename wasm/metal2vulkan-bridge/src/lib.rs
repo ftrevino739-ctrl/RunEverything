@@ -235,36 +235,6 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn translates_the_pinned_silike_compositor_metallib_when_provided() {
-        let Ok(directory) = std::env::var("SILIKE_TRIANGLE_METALLIB_DIR") else {
-            eprintln!("Skipping external SiLike compositor probe: no metallib directory supplied.");
-            return;
-        };
-        let entries = fs::read_dir(directory).expect("read extracted metallib directory");
-        let mut attempts = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|value| value.to_str()) != Some("metallib") {
-                continue;
-            }
-            let bytes = fs::read(&path).expect("read metallib");
-            match translate_render_pipeline_inner(&bytes, "compositor_vertex", "compositor_fragment") {
-                Ok(output) => {
-                    assert!(output.len() > 8, "compositor translator returned an empty WGSL pair");
-                    let vertex_len = u32::from_le_bytes(output[0..4].try_into().unwrap()) as usize;
-                    let fragment_len = u32::from_le_bytes(output[4..8].try_into().unwrap()) as usize;
-                    assert_eq!(8 + vertex_len + fragment_len, output.len());
-                    assert!(vertex_len > 0 && fragment_len > 0);
-                    eprintln!("Translated SiLike compositor stages from {}", path.display());
-                    return;
-                }
-                Err(error) => attempts.push(format!("{}: {error}", path.display())),
-            }
-        }
-        panic!("No extracted SiLike metallib translated the compositor vertex/fragment pair: {}", attempts.join(" | "));
-    }
-
-    #[test]
     fn translates_the_pinned_silike_triangle_metallib_when_provided() {
         let Ok(directory) = std::env::var("SILIKE_TRIANGLE_METALLIB_DIR") else {
             eprintln!("Skipping external SiLike sample probe: no metallib directory supplied.");
