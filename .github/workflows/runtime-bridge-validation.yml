@@ -107,6 +107,10 @@ jobs:
             ${{ runner.temp }}/silike-chrome.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Run IPA-specific regression tests
+        env:
+          PYTHONPATH: backend
+        run: pytest -q backend/tests/test_ipa.py
       - name: Run backend tests
         env:
           PYTHONPATH: backend
