@@ -264,13 +264,13 @@ pub fn inspect_metallib(metallib_bytes: &[u8]) -> Result<String, JsValue> {
     let functions = archive.functions.iter().filter_map(|function| {
         let stage = ShaderStageKind::from_fn_type(function.fn_type)?;
         Some(format!(
-            "{{\\"name\\":{},\\"stage\\":{},\\"airBytes\\":{}}}",
+            "{{\"name\":{},\"stage\":{},\"airBytes\":{}}}",
             json_string(function.name),
             json_string(stage_name(stage)),
             function.bitcode.len()
         ))
     }).collect::<Vec<_>>().join(",");
-    Ok(format!("{{\\"functions\\":[{}]}}", functions))
+    Ok(format!("{{\"functions\":[{}]}}", functions))
 }
 
 /// Compile one precompiled Metal function to validated WGSL and return its stage metadata.
@@ -293,19 +293,19 @@ pub fn compile_metallib_function(
     ).map_err(|error| JsValue::from_str(&format!("Metal function {entry_name}: {error:?}")))?;
     let graphics = &compiled.graphics;
     let vertex_inputs = graphics.vertex_inputs.iter().map(|item| format!(
-        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{},\\"components\\":{}}}",
+        "{{\"location\":{},\"name\":{},\"type\":{},\"components\":{}}}",
         item.location, json_string(&item.name), json_string(&item.type_name), item.components
     )).collect::<Vec<_>>().join(",");
     let varyings = graphics.varyings.iter().map(|item| format!(
-        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{},\\"interpolation\\":{}}}",
+        "{{\"location\":{},\"name\":{},\"type\":{},\"interpolation\":{}}}",
         item.location, json_string(&item.name), json_string(&item.type_name), json_string(&format!("{:?}", item.interpolation))
     )).collect::<Vec<_>>().join(",");
     let color_outputs = graphics.color_outputs.iter().map(|item| format!(
-        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{}}}",
+        "{{\"location\":{},\"name\":{},\"type\":{}}}",
         item.location, json_string(&item.name), json_string(&item.type_name)
     )).collect::<Vec<_>>().join(",");
     Ok(format!(
-        "{{\\"entry\\":{},\\"stage\\":{},\\"wgsl\\":{},\\"bindingMask\\":{},\\"readonlyMask\\":{},\\"textureMask\\":{},\\"samplerMask\\":{},\\"vertexInputMask\\":{},\\"colorOutputMask\\":{},\\"vertexInputs\\":[{}],\\"varyings\\":[{}],\\"colorOutputs\\":[{}],\\"writesDepth\\":{},\\"writesStencil\\":{},\\"usesLayer\\":{}}}",
+        "{{\"entry\":{},\"stage\":{},\"wgsl\":{},\"bindingMask\":{},\"readonlyMask\":{},\"textureMask\":{},\"samplerMask\":{},\"vertexInputMask\":{},\"colorOutputMask\":{},\"vertexInputs\":[{}],\"varyings\":[{}],\"colorOutputs\":[{}],\"writesDepth\":{},\"writesStencil\":{},\"usesLayer\":{}}}",
         json_string(&compiled.entry_point), json_string(stage_name(compiled.stage)),
         json_string(&compiled.wgsl), compiled.binding_mask(), compiled.readonly_mask(),
         compiled.texture_mask(), compiled.sampler_mask(), graphics.vertex_input_mask(),
