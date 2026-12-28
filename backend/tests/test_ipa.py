@@ -468,6 +468,18 @@ def test_inspect_ipa_detects_encryption_and_macho_code_signature(tmp_path):
     assert metadata["Provisioning Profile"] == "Present"
 
 
+
+
+def test_local_runtime_index_injects_bridge_when_html_has_no_body_close(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
+    (tmp_path / "index.html").write_text("<!doctype html><html><head></head><body><main>runtime</main></html>", encoding="utf-8")
+
+    response = TestClient(main.app).get("/ios-runtime/")
+
+    assert response.status_code == 200
+    assert response.text.count('<script src="/ios-runtime-bridge.js"></script>') == 1
+    assert response.text.index('<script src="/ios-runtime-bridge.js"></script>') < response.text.lower().index("</html>")
+
 def test_local_runtime_worker_scripts_inherit_cross_origin_isolation_headers(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
     (tmp_path / "resume_image.js").write_text("self.onmessage = () => {};", encoding="utf-8")
