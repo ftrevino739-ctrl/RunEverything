@@ -48,7 +48,7 @@ def patch(source: str) -> str:
     )
     source = replace_once(
         source,
-        r"            } else if (/^global_\\d+$/.test(word)) used.add(word);",
+        r"            } else if (/^global_\d+$/.test(word)) used.add(word);",
         "            } else if (found.some(binding => binding.name === word)) used.add(word);",
         "WGSL resource reference detection",
     )
