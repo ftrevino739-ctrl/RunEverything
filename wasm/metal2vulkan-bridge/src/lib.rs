@@ -332,7 +332,7 @@ pub fn compile_metallib_function(
     )).collect::<Vec<_>>().join(",");
     let mut entry_bindings = Vec::new();
     for item in &compiled.bindings {
-        let metal_index = item.binding.saturating_sub(64);
+        let metal_index = item.binding;
         entry_bindings.push(format!(
             "{{\"kind\":\"Buffer\",\"member\":{},\"metal_index\":{},\"descriptor\":{{\"set\":{},\"binding\":{}}}}}",
             metal_index, metal_index, item.group, item.binding
