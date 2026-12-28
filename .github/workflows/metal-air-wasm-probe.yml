@@ -76,11 +76,11 @@ jobs:
           echo "The generated module exposes metallib inspection, per-function WGSL plus stage reflection, AIR compute, AIR render-stage and validated SPIR-V-to-WGSL functions. SiLike integration and rendered-frame validation remain separate."
       - name: Verify the pinned SiLike GPU shell accepts the integration patch
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/rippleicethorn/SiLike-Android/cb39450ef8e32d47a0a73c9d043441d045dca8a7/app/src/main/assets/silike/gpu.js" -o /tmp/silike-gpu.js
-          python scripts/patch-silike-gpu.py /tmp/silike-gpu.js
-          node --check /tmp/silike-gpu.js
-          grep -q "metallibLibrary" /tmp/silike-gpu.js
-          grep -q "loadMetalBridge" /tmp/silike-gpu.js
+          curl -fsSL "https://raw.githubusercontent.com/rippleicethorn/SiLike-Android/cb39450ef8e32d47a0a73c9d043441d045dca8a7/app/src/main/assets/silike/gpu.js" -o /tmp/silike-gpu.mjs
+          python scripts/patch-silike-gpu.py /tmp/silike-gpu.mjs
+          node --check /tmp/silike-gpu.mjs
+          grep -q "metallibLibrary" /tmp/silike-gpu.mjs
+          grep -q "loadMetalBridge" /tmp/silike-gpu.mjs
           echo "Pinned SiLike GPU shell patch applied and parsed successfully."
 
   triangle-render-probe:
