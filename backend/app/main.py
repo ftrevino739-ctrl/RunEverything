@@ -339,9 +339,9 @@ async def ios_runtime_index() -> HTMLResponse:
         html_end = lowered.rfind("</html>")
         insertion = body_end if body_end >= 0 else html_end
         if insertion >= 0:
-            document = document[:insertion] + f"  {bridge_tag}\\n" + document[insertion:]
+            document = document[:insertion] + f"  {bridge_tag}\n" + document[insertion:]
         else:
-            document = document.rstrip() + f"\\n{bridge_tag}\\n"
+            document = document.rstrip() + f"\n{bridge_tag}\n"
     return HTMLResponse(
         content=document,
         headers={
