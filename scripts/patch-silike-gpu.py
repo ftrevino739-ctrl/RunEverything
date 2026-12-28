@@ -64,6 +64,16 @@ def patch(source: str) -> str:
     )
     source = replace_once(
         source,
+        """                const gpu = this.device.createBuffer({size: Math.max(4, Math.ceil(bytes.length / 4) * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX, mappedAtCreation: true});
+                new Uint8Array(gpu.getMappedRange()).set(bytes);
+                gpu.unmap();""",
+        """                const size = Math.max(4, Math.ceil(bytes.length / 4) * 4);
+                const gpu = this.device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
+                this.device.queue.writeBuffer(gpu, 0, bytes);""",
+        "inline render-pass buffer upload",
+    )
+    source = replace_once(
+        source,
         """        this.memory = null;
         this.window = null;""",
         """        this.log('NEO_DARWIN_GPU bridge dispose');
