@@ -74,7 +74,7 @@ def patch(source: str) -> str:
                 if (reflected.stage !== item.stage || !reflected.wgsl) {
                     failure(INVAL, 'Metal function ' + item.name + ' returned incomplete WGSL reflection');
                 }
-            const code = reflected.wgsl;
+            const code = reflected.wgsl.replace(/^((?:enable [^;]*;\\s*)*)/, '$1diagnostic(off, derivative_uniformity);\\n');
             const module = this.device.createShaderModule({code});
             const information = await module.getCompilationInfo();
             const errors = information.messages.filter(message => message.type === 'error');
@@ -103,8 +103,8 @@ def patch(source: str) -> str:
             }
         }
         if (!functions.size) this.log('NEO_DARWIN_GPU Metal library of ' + length + ' bytes contains no supported graphics functions');
+        // NEW_LIBRARY returns one handle; unlike NEW_LIBRARY_SOURCE it has no trailing error-length field.
         w.u32(this.insert('library', {functions, empty: functions.size === 0}));
-        w.u32(0);
     }
 
 """
