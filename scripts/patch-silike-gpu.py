@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Patch the pinned Apache-2.0 SiLike GPU shell to use RunEverything's AIR/WGSL bridge."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+MARKER = "// RunEverything AIR-to-WGSL bridge integration"
+
+
+def replace_once(source: str, old: str, new: str, label: str) -> str:
+    count = source.count(old)
+    if count != 1:
+        raise ValueError(f"Expected exactly one {label} marker; found {count}.")
+    return source.replace(old, new, 1)
+
+
+def patch(source: str) -> str:
+    if MARKER in source:
+        return source
+
+    source = replace_once(
+        source,
+        "export async function createGpu({log = console.warn, shadersURL, wgslURL} = {}) {",
+        "export async function createGpu({log = console.warn, shadersURL, wgslURL, "
+        "metalBridgeURL = new URL('./metal2vulkan_bridge.js', import.meta.url).href} = {}) {",
+        "createGpu options",
+    )
+    source = replace_once(
+        source,
+        "    let compilers;\n    const loadCompilers = () => compilers ??= (async () => {",
+        """    let compilers;
+    // RunEverything AIR-to-WGSL bridge integration
+    let metalBridge;
+    const loadMetalBridge = () => metalBridge ??= (async () => {
+        const module = await import(metalBridgeURL);
+        await module.default(new URL('./metal2vulkan_bridge_bg.wasm', metalBridgeURL));
+        return module;
+    })();
+    const loadCompilers = () => compilers ??= (async () => {""",
+        "compiler loader",
+    )
+    source = replace_once(
+        source,
+        "return {device, name, features: device.features, loadCompilers, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, shaderCache, log}, memory)};",
+        "return {device, name, features: device.features, loadCompilers, loadMetalBridge, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, loadMetalBridge, shaderCache, log}, memory)};",
+        "GPU bridge factory return",
+    )
+    start = "        case OP.NEW_LIBRARY: {"
+    end = "        case OP.NEW_LIBRARY_SOURCE: return this.librarySource(r, w);"
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise ValueError("Expected exactly one NEW_LIBRARY switch arm.")
+    begin = source.index(start)
+    finish = source.index(end, begin)
+    source = source[:begin] + "        case OP.NEW_LIBRARY: return this.metallibLibrary(r, w, aux);\n" + source[finish:]
+
+    method = r"""
+    // Compile the prebuilt AIR library carried in CALL.aux, then build the same function records as NEW_LIBRARY_SOURCE.
+    async metallibLibrary(r, w, aux) {
+        const device = r.u32(), length = r.u32();
+        this.get(device, 'device');
+        if (!aux || !length) failure(INVAL, 'a precompiled Metal library has no payload');
+        const bytes = this.bytes(aux, length).slice();
+        const compiler = await this.loadMetalBridge();
+        const inventory = JSON.parse(compiler.inspect_metallib(bytes));
+        const functions = new Map();
+        for (const item of inventory.functions ?? []) {
+            const stage = item.stage === 'vertex' ? 0 : item.stage === 'fragment' ? 1 : 2;
+            if (stage === 2) continue;
+            const reflected = JSON.parse(compiler.compile_metallib_function(bytes, item.name));
+            if (reflected.stage !== item.stage || !reflected.wgsl) {
+                failure(INVAL, 'Metal function ' + item.name + ' returned incomplete WGSL reflection');
+            }
+            const code = reflected.wgsl;
+            const module = this.device.createShaderModule({code});
+            const information = await module.getCompilationInfo();
+            const errors = information.messages.filter(message => message.type === 'error');
+            if (errors.length) failure(INVAL, 'Metal function ' + item.name + ': ' + errors[0].message);
+            const visibility = stage ? GPUShaderStage.FRAGMENT : GPUShaderStage.VERTEX;
+            const declared = declaredBindings(code, item.name, visibility);
+            const bindings = [];
+            for (const binding of reflected.entryBindings ?? []) {
+                if (!['Buffer', 'Texture', 'Sampler'].includes(binding.kind)) continue;
+                const index = binding.kind === 'Buffer' ? BUFFER_BINDING + binding.member : binding.descriptor.binding;
+                const found = declared.find(entry => entry.group === binding.descriptor.set && entry.binding === index);
+                if (found) bindings.push({kind: found.kind, index: binding.metal_index, group: found.group,
+                    entry: found.entry, bytes: found.bytes});
+            }
+            const attributes = new Map();
+            for (const binding of reflected.entryBindings ?? []) {
+                if (binding.kind === 'VertexInput') attributes.set(binding.metal_index, binding.location);
+            }
+            const passed = (reflected.entryBindings ?? [])
+                .filter(binding => binding.kind === (stage ? 'StageInput' : 'StageOutput'))
+                .map(binding => ({name: binding.name, type: binding.type, location: binding.location}));
+            functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
+                linked: new Map(), baseInstance: false});
+        }
+        if (!functions.size) this.log('NEO_DARWIN_GPU Metal library of ' + length + ' bytes contains no supported graphics functions');
+        w.u32(this.insert('library', {functions, empty: false}));
+        w.u32(0);
+    }
+
+"""
+    source = replace_once(source, "    async librarySource(r, w) {", method + "    async librarySource(r, w) {", "librarySource method")
+    return source
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("gpu_js", type=Path, help="Path to the installed SiLike gpu.js")
+    parser.add_argument("--check", action="store_true", help="Check the patch without writing the file")
+    args = parser.parse_args()
+    original = args.gpu_js.read_text(encoding="utf-8")
+    updated = patch(original)
+    if args.check:
+        if updated == original:
+            print("SiLike GPU bridge patch is already installed.")
+        else:
+            print("SiLike GPU bridge patch is applicable.")
+        return 0
+    if updated != original:
+        args.gpu_js.write_text(updated, encoding="utf-8", newline="\n")
+        print("Installed the AIR-to-WGSL precompiled Metal library path.")
+    else:
+        print("SiLike GPU bridge patch was already installed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
