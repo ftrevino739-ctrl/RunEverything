@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -21,8 +22,12 @@ ARCHIVE_PREFIX = f"SiLike-Android-{UPSTREAM_COMMIT}/app/src/main/assets/silike/"
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_EXPANDED_BYTES = 200 * 1024 * 1024
 MAX_FILES = 256
+MAX_BRIDGE_JS_BYTES = 5 * 1024 * 1024
+MAX_BRIDGE_WASM_BYTES = 50 * 1024 * 1024
+BRIDGE_RELEASES_URL = "https://api.github.com/repos/ftrevino739-ctrl/RunEverything/releases?per_page=30"
+BRIDGE_ASSETS = ("metal2vulkan_bridge.js", "metal2vulkan_bridge_bg.wasm")
 EXPECTED_ROOT_PARTS = 40
-REQUIRED_FILES = ("index.html", "silike.js", "silike.css", "prepared.json", "NOTICE.txt")
+REQUIRED_FILES = ("index.html", "silike.js", "silike.css", "gpu.js", "prepared.json", "NOTICE.txt")
 RUNTIME_FILES = (
     "bundle_fetch.js", "image_fetch.js", "silike-runtime.js", "silike-runtime.wasm",
     "silike-shaders.js", "silike-shaders.wasm", "neo_wgsl.wasm",
@@ -88,6 +93,64 @@ def extract_pinned_assets(archive_path: Path, destination: Path) -> int:
     return count
 
 
+
+def download_browser_bridge(destination: Path) -> str:
+    request = urllib.request.Request(
+        BRIDGE_RELEASES_URL,
+        headers={"User-Agent": "RunEverything-SiLike-installer/1.0", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        releases = json.loads(response.read().decode("utf-8"))
+    release = next(
+        (
+            item for item in releases
+            if isinstance(item, dict)
+            and isinstance(item.get("tag_name"), str)
+            and item["tag_name"].startswith("metal-air-bridge-")
+            and not item.get("draft", False)
+        ),
+        None,
+    )
+    if release is None:
+        raise ValueError("No validated Metal AIR browser bridge release exists yet; wait for the IPA compiler workflow to publish one.")
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError("The latest Metal AIR bridge release has no asset list.")
+    by_name = {item.get("name"): item for item in assets if isinstance(item, dict)}
+    for name in BRIDGE_ASSETS:
+        asset = by_name.get(name)
+        if not asset:
+            raise ValueError(f"The Metal AIR bridge release is missing {name}.")
+        url = asset.get("browser_download_url")
+        expected = asset.get("size")
+        limit = MAX_BRIDGE_WASM_BYTES if name.endswith(".wasm") else MAX_BRIDGE_JS_BYTES
+        if (
+            not isinstance(url, str)
+            or not url.startswith("https://github.com/ftrevino739-ctrl/RunEverything/releases/download/")
+            or type(expected) is not int
+            or expected <= 0
+            or expected > limit
+        ):
+            raise ValueError(f"The Metal AIR bridge release contains invalid metadata for {name}.")
+        download = urllib.request.Request(url, headers={"User-Agent": "RunEverything-SiLike-installer/1.0"})
+        target = destination / name
+        total = 0
+        with urllib.request.urlopen(download, timeout=180) as response, target.open("xb") as output:
+            while chunk := response.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise ValueError(f"The Metal AIR bridge asset exceeds its size limit: {name}")
+                output.write(chunk)
+        if total != expected:
+            raise ValueError(f"The Metal AIR bridge asset size does not match its release metadata: {name}")
+    bridge_js = (destination / "metal2vulkan_bridge.js").read_text(encoding="utf-8")
+    for export in ("inspect_metallib", "compile_metallib_function"):
+        if export not in bridge_js:
+            raise ValueError(f"The downloaded Metal AIR bridge does not export {export}.")
+    if (destination / "metal2vulkan_bridge_bg.wasm").read_bytes()[:4] != b"\x00asm":
+        raise ValueError("The downloaded Metal AIR bridge has an invalid WebAssembly header.")
+    return release["tag_name"]
+
 def validate_assets(root: Path) -> dict[str, int]:
     for name in REQUIRED_FILES:
         if not (root / name).is_file():
@@ -104,6 +167,15 @@ def validate_assets(root: Path) -> dict[str, int]:
     if runtime.get("base") != f"./runtime/{runtime_id}/":
         raise ValueError("prepared.json contains an invalid runtime base.")
     runtime_dir = root / "runtime" / runtime_id
+    bridge_js = root / "metal2vulkan_bridge.js"
+    bridge_wasm = root / "metal2vulkan_bridge_bg.wasm"
+    if not bridge_js.is_file() or not bridge_wasm.is_file():
+        raise ValueError("Missing the published Metal AIR browser bridge assets.")
+    if bridge_wasm.stat().st_size <= 0 or bridge_wasm.read_bytes()[:4] != b"\x00asm":
+        raise ValueError("Invalid Metal AIR browser bridge WebAssembly asset.")
+    bridge_source = bridge_js.read_text(encoding="utf-8")
+    if "inspect_metallib" not in bridge_source or "compile_metallib_function" not in bridge_source:
+        raise ValueError("Metal AIR browser bridge is missing required compiler exports.")
     for name in RUNTIME_FILES:
         path = runtime_dir / name
         if not path.is_file() or path.stat().st_size <= 0:
@@ -225,8 +297,12 @@ def install(repository_root: Path) -> dict[str, int]:
         staging.mkdir()
         print(f"Downloading pinned SiLike commit {UPSTREAM_COMMIT}...")
         download_archive(archive)
-        print("Extracting and validating runtime assets...")
+        print("Extracting SiLike assets and downloading the validated Metal AIR bridge...")
         extract_pinned_assets(archive, staging)
+        bridge_tag = download_browser_bridge(staging)
+        patcher = Path(__file__).with_name("patch-silike-gpu.py")
+        subprocess.run([sys.executable, str(patcher), str(staging / "gpu.js")], check=True)
+        print(f"Installed browser Metal bridge release {bridge_tag}.")
         summary = validate_assets(staging)
 
         readme = destination / "README.md"
