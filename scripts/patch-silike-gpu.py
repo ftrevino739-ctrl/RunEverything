@@ -42,6 +42,16 @@ def patch(source: str) -> str:
     )
     source = replace_once(
         source,
+        "    const device = await adapter.requestDevice({requiredFeatures, requiredLimits});",
+        """    const device = await adapter.requestDevice({requiredFeatures, requiredLimits});
+    try {
+        const destroy = device.destroy.bind(device);
+        device.destroy = () => { log('NEO_DARWIN_GPU device.destroy called ' + new Error().stack); return destroy(); };
+    } catch (error) { log('NEO_DARWIN_GPU device.destroy instrumentation unavailable: ' + error); }""",
+        "WebGPU device destroy diagnostics",
+    )
+    source = replace_once(
+        source,
         "return {device, name, features: device.features, loadCompilers, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, shaderCache, log}, memory)};",
         "return {device, name, features: device.features, loadCompilers, loadMetalBridge, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, loadMetalBridge, shaderCache, log}, memory)};",
         "GPU bridge factory return",
