@@ -83,6 +83,16 @@ jobs:
           grep -q "loadMetalBridge" /tmp/silike-gpu.mjs
           echo "Pinned SiLike GPU shell patch applied and parsed successfully."
 
+      - name: Package browser-callable Metal AIR bridge
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal2vulkan-browser-bridge
+          path: |
+            .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+            .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
+          if-no-files-found: error
+          retention-days: 7
+
   triangle-render-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -134,3 +144,28 @@ jobs:
         env:
           SILIKE_TRIANGLE_METALLIB_DIR: ${{ runner.temp }}/triangle-metallibs
         run: cargo test --manifest-path wasm/metal2vulkan-bridge/Cargo.toml -- --nocapture
+
+  publish-browser-bridge:
+    needs: [wasm-build, triangle-render-probe]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated browser bridge
+        uses: actions/download-artifact@v4
+        with:
+          name: metal2vulkan-browser-bridge
+          path: .ci/metal2vulkan-wasm
+
+      - name: Publish versioned browser bridge release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: metal-air-bridge-${{ github.sha }}
+          name: Metal AIR browser bridge ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: |
+            .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+            .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
+          fail_on_unmatched_files: true
+          body: "Validated browser-side AIR-to-WGSL compiler bridge for the IPA runtime. Built from the pinned dependencies and tested against the pinned SiLike Triangle sample."
