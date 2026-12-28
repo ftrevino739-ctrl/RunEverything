@@ -488,9 +488,10 @@ def test_ipa_download_rejects_wrong_token_without_consuming_valid_capability(tmp
     monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
     client = TestClient(main.app)
+    ipa_bytes = make_ipa_bytes()
     upload = client.post(
         "/api/files/ipa",
-        files={"file": ("protected.ipa", make_ipa_bytes(), "application/octet-stream")},
+        files={"file": ("protected.ipa", ipa_bytes, "application/octet-stream")},
     )
     assert upload.status_code == 200
     data = upload.json()
@@ -512,6 +513,6 @@ def test_ipa_download_rejects_wrong_token_without_consuming_valid_capability(tmp
     )
 
     assert accepted.status_code == 200
-    assert accepted.content == make_ipa_bytes()
+    assert accepted.content == ipa_bytes
     assert not package.exists()
     assert not token.exists()
