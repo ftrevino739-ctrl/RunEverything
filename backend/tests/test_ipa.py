@@ -448,7 +448,8 @@ def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path)
     assert metadata["Uses Metal"] == "Yes"
     assert "SwiftUI.framework/SwiftUI" in metadata["Linked Libraries"]
     assert "Metal.framework/Metal" in metadata["Linked Libraries"]
-    assert "does not translate precompiled Metal AIR libraries" in metadata["Graphics Compatibility"]
+    assert "precompiled Metal AIR shaders are translated to WGSL" in metadata["Graphics Compatibility"]
+    assert "full SwiftUI and app-level compatibility remain unverified" in metadata["Graphics Compatibility"]
     assert metadata["Execution"].startswith("Not verified:")
 
 
