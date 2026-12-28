@@ -54,8 +54,11 @@ def patch(source: str) -> str:
     )
     source = replace_once(
         source,
-        "        this.memory = null;\\n        this.window = null;",
-        "        this.log('NEO_DARWIN_GPU bridge dispose');\\n        this.memory = null;\\n        this.window = null;",
+        """        this.memory = null;
+        this.window = null;""",
+        """        this.log('NEO_DARWIN_GPU bridge dispose');
+        this.memory = null;
+        this.window = null;""",
         "bridge disposal diagnostics",
     )
     start = "        case OP.NEW_LIBRARY: {"
