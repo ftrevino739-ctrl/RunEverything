@@ -74,7 +74,7 @@ def patch(source: str) -> str:
                 if (reflected.stage !== item.stage || !reflected.wgsl) {
                     failure(INVAL, 'Metal function ' + item.name + ' returned incomplete WGSL reflection');
                 }
-            const code = reflected.wgsl.replace(/^((?:enable [^;]*;\\s*)*)/, '$1diagnostic(off, derivative_uniformity);\\n');
+            const code = reflected.wgsl.replace(/^((?:enable [^;]*;\s*)*)/, '$1diagnostic(off, derivative_uniformity);\n');
             const module = this.device.createShaderModule({code});
             const information = await module.getCompilationInfo();
             const errors = information.messages.filter(message => message.type === 'error');
