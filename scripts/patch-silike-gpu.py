@@ -113,7 +113,7 @@ def patch(source: str) -> str:
     source = replace_once(
         source,
         "        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
-        "        this.log('NEO_DARWIN_GPU pipeline ' + vertex.entry + '/' + (fragment?.entry ?? 'none') + ' group entries=' + JSON.stringify(groups.map(entries => entries.map(entry => ({binding: entry.binding, visibility: entry.visibility, buffer: entry.buffer, texture: entry.texture, sampler: entry.sampler})))));\\n        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
+        "        this.log('NEO_DARWIN_GPU pipeline ' + vertex.entry + '/' + (fragment?.entry ?? 'none') + ' group entries=' + JSON.stringify(groups.map(entries => entries.map(entry => ({binding: entry.binding, visibility: entry.visibility, buffer: entry.buffer, texture: entry.texture, sampler: entry.sampler})))));\n        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
         "pipeline layout diagnostics",
     )
     return source
