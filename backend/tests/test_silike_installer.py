@@ -21,10 +21,10 @@ spec.loader.exec_module(installer)
 
 def make_bridge_assets(root: Path) -> None:
     (root / "metal2vulkan_bridge.js").write_text(
-        "export function inspect_metallib() {}\\nexport function compile_metallib_function() {}\\n",
+        "export function inspect_metallib() {}\nexport function compile_metallib_function() {}\n",
         encoding="utf-8",
     )
-    (root / "metal2vulkan_bridge_bg.wasm").write_bytes(b"\\x00asm\\x01\\x00\\x00\\x00")
+    (root / "metal2vulkan_bridge_bg.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
 
 
 def make_assets(root: Path) -> Path:
