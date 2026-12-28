@@ -95,10 +95,11 @@ def extract_pinned_assets(archive_path: Path, destination: Path) -> int:
 
 
 def download_browser_bridge(destination: Path) -> str:
-    request = urllib.request.Request(
-        BRIDGE_RELEASES_URL,
-        headers={"User-Agent": "RunEverything-SiLike-installer/1.0", "Accept": "application/vnd.github+json"},
-    )
+    headers = {"User-Agent": "RunEverything-SiLike-installer/1.0", "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(BRIDGE_RELEASES_URL, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         releases = json.loads(response.read().decode("utf-8"))
     release = next(
