@@ -46,6 +46,12 @@ def patch(source: str) -> str:
         "return {device, name, features: device.features, loadCompilers, loadMetalBridge, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, loadMetalBridge, shaderCache, log}, memory)};",
         "GPU bridge factory return",
     )
+    source = replace_once(
+        source,
+        r"            } else if (/^global_\\d+$/.test(word)) used.add(word);",
+        "            } else if (found.some(binding => binding.name === word)) used.add(word);",
+        "WGSL resource reference detection",
+    )
     start = "        case OP.NEW_LIBRARY: {"
     end = "        case OP.NEW_LIBRARY_SOURCE: return this.librarySource(r, w);"
     if source.count(start) != 1 or source.count(end) != 1:
