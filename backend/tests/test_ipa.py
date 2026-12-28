@@ -483,3 +483,35 @@ def test_local_runtime_worker_scripts_inherit_cross_origin_isolation_headers(tmp
     assert worker.headers["x-content-type-options"] == "nosniff"
     assert stylesheet.status_code == 200
     assert "cross-origin-embedder-policy" not in stylesheet.headers
+
+def test_ipa_download_rejects_wrong_token_without_consuming_valid_capability(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    client = TestClient(main.app)
+    upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("protected.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert upload.status_code == 200
+    data = upload.json()
+    package = tmp_path / f'{data["id"]}.ipa'
+    token = tmp_path / f'{data["id"]}.upload-token'
+
+    rejected = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": "Bearer " + "x" * 48},
+    )
+
+    assert rejected.status_code == 401
+    assert package.is_file()
+    assert token.is_file()
+
+    accepted = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": f'Bearer {data["upload_token"]}'},
+    )
+
+    assert accepted.status_code == 200
+    assert accepted.content == make_ipa_bytes()
+    assert not package.exists()
+    assert not token.exists()
