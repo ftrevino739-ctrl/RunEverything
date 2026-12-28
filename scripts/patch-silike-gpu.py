@@ -96,6 +96,7 @@ def patch(source: str) -> str:
             const passed = (reflected.entryBindings ?? [])
                 .filter(binding => binding.kind === (stage ? 'StageInput' : 'StageOutput'))
                 .map(binding => ({name: binding.name, type: binding.type, location: binding.location}));
+                this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' stage=' + stage + ' bindings=' + JSON.stringify(bindings.map(binding => ({group: binding.group, binding: binding.entry.binding, kind: binding.kind}))));
                 functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
                     linked: new Map(), baseInstance: false});
             } catch (error) {
@@ -109,9 +110,15 @@ def patch(source: str) -> str:
 
 """
     source = replace_once(source, "    async librarySource(r, w) {", method + "    async librarySource(r, w) {", "librarySource method")
+    source = replace_once(
+        source,
+        "        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
+        "        this.log('NEO_DARWIN_GPU pipeline ' + vertex.entry + '/' + (fragment?.entry ?? 'none') + ' group entries=' + JSON.stringify(groups.map(entries => entries.map(entry => ({binding: entry.binding, visibility: entry.visibility, buffer: entry.buffer, texture: entry.texture, sampler: entry.sampler})))));\\n        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
+        "pipeline layout diagnostics",
+    )
     return source
 
-
+    
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gpu_js", type=Path, help="Path to the installed SiLike gpu.js")
