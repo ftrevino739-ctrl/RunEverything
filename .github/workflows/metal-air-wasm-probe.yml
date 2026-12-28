@@ -69,8 +69,10 @@ jobs:
           grep -q "translate_compute" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           grep -q "translate_render_pipeline" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           grep -q "spirv_to_wgsl" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+          grep -q "inspect_metallib" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
+          grep -q "compile_metallib_function" .ci/metal2vulkan-wasm/metal2vulkan_bridge.js
           ls -lh .ci/metal2vulkan-wasm/metal2vulkan_bridge.js .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
-          echo "The generated module exposes AIR compute, AIR render-stage and validated SPIR-V-to-WGSL functions. Browser resource binding and rendered-frame validation remain separate."
+          echo "The generated module exposes metallib inspection, per-function WGSL plus stage reflection, AIR compute, AIR render-stage and validated SPIR-V-to-WGSL functions. SiLike integration and rendered-frame validation remain separate."
 
   triangle-render-probe:
     runs-on: ubuntu-latest
