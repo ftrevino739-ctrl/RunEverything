@@ -236,11 +236,11 @@ fn json_string(value: &str) -> String {
     for ch in value.chars() {
         match ch {
             '"' => out.push_str("\\\""),
-            '\\\\' => out.push_str("\\\\\\\\"),
-            '\\n' => out.push_str("\\\\n"),
-            '\\r' => out.push_str("\\\\r"),
-            '\\t' => out.push_str("\\\\t"),
-            c if c < ' ' => out.push_str(&format!("\\\\u{:04x}", c as u32)),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
     }
