@@ -96,7 +96,7 @@ def patch(source: str) -> str:
             const passed = (reflected.entryBindings ?? [])
                 .filter(binding => binding.kind === (stage ? 'StageInput' : 'StageOutput'))
                 .map(binding => ({name: binding.name, type: binding.type, location: binding.location}));
-                this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' stage=' + stage + ' bindings=' + JSON.stringify(bindings.map(binding => ({group: binding.group, binding: binding.entry.binding, kind: binding.kind}))) + ' raw=' + JSON.stringify(reflected.entryBindings ?? []) + ' declared=' + JSON.stringify(declared.map(binding => ({group: binding.group, binding: binding.binding, kind: binding.kind, name: binding.name}))) + ' wgslResources=' + JSON.stringify([...code.matchAll(/@group\\([\\s\\S]{0,220}?;/g)].map(match => match[0])));
+                this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' stage=' + stage + ' bindings=' + JSON.stringify(bindings.map(binding => ({group: binding.group, binding: binding.entry.binding, kind: binding.kind}))) + ' raw=' + JSON.stringify(reflected.entryBindings ?? []) + ' declared=' + JSON.stringify(declared.map(binding => ({group: binding.group, binding: binding.binding, kind: binding.kind, name: binding.name}))) + ' wgslResources=' + JSON.stringify([...code.matchAll(/@group\([\s\S]{0,220}?;/g)].map(match => match[0])));
                 functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
                     linked: new Map(), baseInstance: false});
             } catch (error) {
