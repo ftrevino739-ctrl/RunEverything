@@ -292,25 +292,91 @@ pub fn compile_metallib_function(
         metallib_bytes, entry_name, Some(stage), &CompileOptions::default()
     ).map_err(|error| JsValue::from_str(&format!("Metal function {entry_name}: {error:?}")))?;
     let graphics = &compiled.graphics;
+    let buffers = compiled.bindings.iter().map(|item| format!(
+        "{{\"group\":{},\"binding\":{},\"readOnly\":{},\"atomic\":{},\"metalIndex\":{}}}",
+        item.group, item.binding, item.read_only, item.atomic,
+        item.binding.saturating_sub(64)
+    )).collect::<Vec<_>>().join(",");
+    let textures = graphics.textures.iter().map(|item| format!(
+        "{{\"group\":{},\"binding\":{},\"metalSlot\":{},\"dimension\":{},\"sampleKind\":{},\"access\":{},\"storage\":{},\"storageFormat\":{},\"name\":{}}}",
+        item.group, item.binding, item.metal_slot,
+        json_string(&format!("{:?}", item.dim)),
+        json_string(&format!("{:?}", item.sample_kind)),
+        json_string(&format!("{:?}", item.access)),
+        item.is_storage,
+        item.storage_format.as_ref().map(|value| json_string(&format!("{value:?}"))).unwrap_or_else(|| "null".to_string()),
+        json_string(&item.name)
+    )).collect::<Vec<_>>().join(",");
+    let samplers = graphics.samplers.iter().map(|item| format!(
+        "{{\"group\":{},\"binding\":{},\"metalSlot\":{},\"comparison\":{},\"constexpr\":{},\"name\":{}}}",
+        item.group, item.binding, item.metal_slot, item.comparison, item.is_constexpr, json_string(&item.name)
+    )).collect::<Vec<_>>().join(",");
     let vertex_inputs = graphics.vertex_inputs.iter().map(|item| format!(
-        "{{\"location\":{},\"name\":{},\"type\":{},\"components\":{}}}",
-        item.location, json_string(&item.name), json_string(&item.type_name), item.components
+        "{{\"location\":{},\"name\":{},\"type\":{},\"components\":{},\"scalar\":{}}}",
+        item.location, json_string(&item.name), json_string(&item.type_name), item.components,
+        json_string(&format!("{:?}", item.scalar))
     )).collect::<Vec<_>>().join(",");
     let varyings = graphics.varyings.iter().map(|item| format!(
-        "{{\"location\":{},\"name\":{},\"type\":{},\"interpolation\":{}}}",
-        item.location, json_string(&item.name), json_string(&item.type_name), json_string(&format!("{:?}", item.interpolation))
+        "{{\"location\":{},\"name\":{},\"type\":{},\"interpolation\":{},\"sampling\":{},\"userTag\":{}}}",
+        item.location, json_string(&item.name), json_string(&item.type_name),
+        json_string(&format!("{:?}", item.interpolation)),
+        json_string(&format!("{:?}", item.sampling)), json_string(&item.user_tag)
     )).collect::<Vec<_>>().join(",");
     let color_outputs = graphics.color_outputs.iter().map(|item| format!(
         "{{\"location\":{},\"name\":{},\"type\":{}}}",
         item.location, json_string(&item.name), json_string(&item.type_name)
     )).collect::<Vec<_>>().join(",");
+    let color_inputs = graphics.color_inputs.iter().map(|item| format!(
+        "{{\"index\":{},\"group\":{},\"binding\":{},\"name\":{},\"type\":{}}}",
+        item.index, item.group, item.binding, json_string(&item.name), json_string(&item.type_name)
+    )).collect::<Vec<_>>().join(",");
+    let mut entry_bindings = Vec::new();
+    for item in &compiled.bindings {
+        let metal_index = item.binding.saturating_sub(64);
+        entry_bindings.push(format!(
+            "{{\"kind\":\"Buffer\",\"member\":{},\"metal_index\":{},\"descriptor\":{{\"set\":{},\"binding\":{}}}}}",
+            metal_index, metal_index, item.group, item.binding
+        ));
+    }
+    for item in &graphics.textures {
+        entry_bindings.push(format!(
+            "{{\"kind\":\"Texture\",\"metal_index\":{},\"descriptor\":{{\"set\":{},\"binding\":{}}}}}",
+            item.metal_slot, item.group, item.binding
+        ));
+    }
+    for item in &graphics.samplers {
+        entry_bindings.push(format!(
+            "{{\"kind\":\"Sampler\",\"metal_index\":{},\"descriptor\":{{\"set\":{},\"binding\":{}}}}}",
+            item.metal_slot, item.group, item.binding
+        ));
+    }
+    for item in &graphics.vertex_inputs {
+        entry_bindings.push(format!(
+            "{{\"kind\":\"VertexInput\",\"metal_index\":{},\"location\":{}}}",
+            item.location, item.location
+        ));
+    }
+    let varying_kind = if compiled.stage == ShaderStageKind::Vertex { "StageOutput" } else { "StageInput" };
+    for item in &graphics.varyings {
+        entry_bindings.push(format!(
+            "{{\"kind\":{},\"name\":{},\"type\":{},\"location\":{}}}",
+            json_string(varying_kind), json_string(&item.name),
+            json_string(&item.type_name), item.location
+        ));
+    }
+    let entry_bindings = entry_bindings.join(",");
+    let immediate = compiled.immediate_buffer.as_ref().map(|item| format!(
+        "{{\"slot\":{},\"sizeBytes\":{}}}", item.slot, item.size_bytes
+    )).unwrap_or_else(|| "null".to_string());
     Ok(format!(
-        "{{\"entry\":{},\"stage\":{},\"wgsl\":{},\"bindingMask\":{},\"readonlyMask\":{},\"textureMask\":{},\"samplerMask\":{},\"vertexInputMask\":{},\"colorOutputMask\":{},\"vertexInputs\":[{}],\"varyings\":[{}],\"colorOutputs\":[{}],\"writesDepth\":{},\"writesStencil\":{},\"usesLayer\":{}}}",
+        "{{\"entry\":{},\"stage\":{},\"wgsl\":{},\"bindingMask\":{},\"readonlyMask\":{},\"textureMask\":{},\"samplerMask\":{},\"vertexInputMask\":{},\"colorOutputMask\":{},\"buffers\":[{}],\"textures\":[{}],\"samplers\":[{}],\"vertexInputs\":[{}],\"varyings\":[{}],\"colorOutputs\":[{}],\"colorInputs\":[{}],\"entryBindings\":[{}],\"immediateBuffer\":{},\"writesDepth\":{},\"writesStencil\":{},\"usesLayer\":{},\"clipDistanceCount\":{},\"earlyFragmentTests\":{}}}",
         json_string(&compiled.entry_point), json_string(stage_name(compiled.stage)),
         json_string(&compiled.wgsl), compiled.binding_mask(), compiled.readonly_mask(),
         compiled.texture_mask(), compiled.sampler_mask(), graphics.vertex_input_mask(),
-        graphics.color_output_mask(), vertex_inputs, varyings, color_outputs,
-        graphics.writes_depth, graphics.writes_stencil, graphics.uses_layer
+        graphics.color_output_mask(), buffers, textures, samplers, vertex_inputs, varyings,
+        color_outputs, color_inputs, entry_bindings, immediate, graphics.writes_depth,
+        graphics.writes_stencil, graphics.uses_layer, graphics.clip_distance_count,
+        graphics.early_fragment_tests
     ))
 }
 
