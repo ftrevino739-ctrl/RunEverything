@@ -81,7 +81,7 @@ def patch(source: str) -> str:
             const bindings = [];
             for (const binding of reflected.entryBindings ?? []) {
                 if (!['Buffer', 'Texture', 'Sampler'].includes(binding.kind)) continue;
-                const index = binding.kind === 'Buffer' ? BUFFER_BINDING + binding.member : binding.descriptor.binding;
+                const index = binding.descriptor.binding;
                 const found = declared.find(entry => entry.group === binding.descriptor.set && entry.binding === index);
                 if (found) bindings.push({kind: found.kind, index: binding.metal_index, group: found.group,
                     entry: found.entry, bytes: found.bytes});
