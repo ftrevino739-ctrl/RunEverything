@@ -61,7 +61,7 @@ def patch(source: str) -> str:
     source = source[:begin] + "        case OP.NEW_LIBRARY: return this.metallibLibrary(r, w, aux);\n" + source[finish:]
 
     method = r"""
-    // Compile the prebuilt AIR library carried in CALL.aux, then build the same function records as NEW_LIBRARY_SOURCE.
+    // Compile the prebuilt AIR library serialized in CALL.request, then build the same function records as NEW_LIBRARY_SOURCE.
     async metallibLibrary(r, w, aux) {
         const device = r.u32(), length = r.u32();
         this.get(device, 'device');
