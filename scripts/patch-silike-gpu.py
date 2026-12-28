@@ -67,10 +67,11 @@ def patch(source: str) -> str:
         for (const item of inventory.functions ?? []) {
             const stage = item.stage === 'vertex' ? 0 : item.stage === 'fragment' ? 1 : 2;
             if (stage === 2) continue;
-            const reflected = JSON.parse(compiler.compile_metallib_function(bytes, item.name));
-            if (reflected.stage !== item.stage || !reflected.wgsl) {
-                failure(INVAL, 'Metal function ' + item.name + ' returned incomplete WGSL reflection');
-            }
+            try {
+                const reflected = JSON.parse(compiler.compile_metallib_function(bytes, item.name));
+                if (reflected.stage !== item.stage || !reflected.wgsl) {
+                    failure(INVAL, 'Metal function ' + item.name + ' returned incomplete WGSL reflection');
+                }
             const code = reflected.wgsl;
             const module = this.device.createShaderModule({code});
             const information = await module.getCompilationInfo();
@@ -93,11 +94,14 @@ def patch(source: str) -> str:
             const passed = (reflected.entryBindings ?? [])
                 .filter(binding => binding.kind === (stage ? 'StageInput' : 'StageOutput'))
                 .map(binding => ({name: binding.name, type: binding.type, location: binding.location}));
-            functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
-                linked: new Map(), baseInstance: false});
+                functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
+                    linked: new Map(), baseInstance: false});
+            } catch (error) {
+                this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' did not translate: ' + (error?.message ?? error));
+            }
         }
         if (!functions.size) this.log('NEO_DARWIN_GPU Metal library of ' + length + ' bytes contains no supported graphics functions');
-        w.u32(this.insert('library', {functions, empty: false}));
+        w.u32(this.insert('library', {functions, empty: functions.size === 0}));
         w.u32(0);
     }
 
