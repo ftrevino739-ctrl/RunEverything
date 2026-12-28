@@ -52,6 +52,12 @@ def patch(source: str) -> str:
         "            } else if (found.some(binding => binding.name === word)) used.add(word);",
         "WGSL resource reference detection",
     )
+    source = replace_once(
+        source,
+        "        this.memory = null;\\n        this.window = null;",
+        "        this.log('NEO_DARWIN_GPU bridge dispose');\\n        this.memory = null;\\n        this.window = null;",
+        "bridge disposal diagnostics",
+    )
     start = "        case OP.NEW_LIBRARY: {"
     end = "        case OP.NEW_LIBRARY_SOURCE: return this.librarySource(r, w);"
     if source.count(start) != 1 or source.count(end) != 1:
