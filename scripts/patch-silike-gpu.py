@@ -59,8 +59,10 @@ def patch(source: str) -> str:
     async metallibLibrary(r, w, aux) {
         const device = r.u32(), length = r.u32();
         this.get(device, 'device');
-        if (!aux || !length) failure(INVAL, 'a precompiled Metal library has no payload');
-        const bytes = this.bytes(aux, length).slice();
+        if (!length) failure(INVAL, 'a precompiled Metal library has no payload');
+        // NEW_LIBRARY serializes the AIR bytes after its device and length fields in CALL.request.
+        // CALL.aux is reserved for operations that explicitly carry an auxiliary memory pointer.
+        const bytes = r.take(length).slice();
         const compiler = await this.loadMetalBridge();
         const inventory = JSON.parse(compiler.inspect_metallib(bytes));
         const functions = new Map();
