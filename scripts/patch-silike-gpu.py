@@ -42,16 +42,6 @@ def patch(source: str) -> str:
     )
     source = replace_once(
         source,
-        "    const device = await adapter.requestDevice({requiredFeatures, requiredLimits});",
-        """    const device = await adapter.requestDevice({requiredFeatures, requiredLimits});
-    try {
-        const destroy = device.destroy.bind(device);
-        device.destroy = () => { log('NEO_DARWIN_GPU device.destroy called ' + new Error().stack); return destroy(); };
-    } catch (error) { log('NEO_DARWIN_GPU device.destroy instrumentation unavailable: ' + error); }""",
-        "WebGPU device destroy diagnostics",
-    )
-    source = replace_once(
-        source,
         "return {device, name, features: device.features, loadCompilers, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, shaderCache, log}, memory)};",
         "return {device, name, features: device.features, loadCompilers, loadMetalBridge, shaderCache, log, instance: memory => new Bridge({device, name, loadCompilers, loadMetalBridge, shaderCache, log}, memory)};",
         "GPU bridge factory return",
@@ -71,15 +61,6 @@ def patch(source: str) -> str:
                 const gpu = this.device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
                 this.device.queue.writeBuffer(gpu, 0, bytes);""",
         "inline render-pass buffer upload",
-    )
-    source = replace_once(
-        source,
-        """        this.memory = null;
-        this.window = null;""",
-        """        this.log('NEO_DARWIN_GPU bridge dispose');
-        this.memory = null;
-        this.window = null;""",
-        "bridge disposal diagnostics",
     )
     start = "        case OP.NEW_LIBRARY: {"
     end = "        case OP.NEW_LIBRARY_SOURCE: return this.librarySource(r, w);"
@@ -131,7 +112,7 @@ def patch(source: str) -> str:
             const passed = (reflected.entryBindings ?? [])
                 .filter(binding => binding.kind === (stage ? 'StageInput' : 'StageOutput'))
                 .map(binding => ({name: binding.name, type: binding.type, location: binding.location}));
-                this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' stage=' + stage + ' bindings=' + JSON.stringify(bindings.map(binding => ({group: binding.group, binding: binding.entry.binding, kind: binding.kind}))) + ' raw=' + JSON.stringify(reflected.entryBindings ?? []) + ' declared=' + JSON.stringify(declared.map(binding => ({group: binding.group, binding: binding.binding, kind: binding.kind, name: binding.name}))) + ' wgslResources=' + JSON.stringify([...code.matchAll(/@group\([\s\S]{0,220}?;/g)].map(match => match[0])));
+                if (new URLSearchParams(location.search).has('gputrace')) this.log('NEO_DARWIN_GPU Metal function ' + item.name + ' stage=' + stage + ' bindings=' + JSON.stringify(bindings.map(binding => ({group: binding.group, binding: binding.entry.binding, kind: binding.kind}))) + ' raw=' + JSON.stringify(reflected.entryBindings ?? []) + ' declared=' + JSON.stringify(declared.map(binding => ({group: binding.group, binding: binding.binding, kind: binding.kind, name: binding.name}))) + ' wgslResources=' + JSON.stringify([...code.matchAll(/@group\([\s\S]{0,220}?;/g)].map(match => match[0])));
                 functions.set(item.name, {module, code, entry: item.name, stage, bindings, attributes, passed,
                     linked: new Map(), baseInstance: false});
             } catch (error) {
@@ -148,7 +129,7 @@ def patch(source: str) -> str:
     source = replace_once(
         source,
         "        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
-        "        this.log('NEO_DARWIN_GPU pipeline ' + vertex.entry + '/' + (fragment?.entry ?? 'none') + ' group entries=' + JSON.stringify(groups.map(entries => entries.map(entry => ({binding: entry.binding, visibility: entry.visibility, buffer: entry.buffer, texture: entry.texture, sampler: entry.sampler})))));\n        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
+        "        if (new URLSearchParams(location.search).has('gputrace')) this.log('NEO_DARWIN_GPU pipeline ' + vertex.entry + '/' + (fragment?.entry ?? 'none') + ' group entries=' + JSON.stringify(groups.map(entries => entries.map(entry => ({binding: entry.binding, visibility: entry.visibility, buffer: entry.buffer, texture: entry.texture, sampler: entry.sampler})))));\n        const layout = groups.map(entries => device.createBindGroupLayout({entries}));",
         "pipeline layout diagnostics",
     )
     return source
