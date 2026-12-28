@@ -383,7 +383,7 @@ pub fn compile_metallib_function(
 
 #[cfg(test)]
 mod tests {
-    use super::translate_render_pipeline_inner;
+    use super::{compile_metallib_function, inspect_metallib, translate_render_pipeline_inner};
     use std::fs;
 
     #[test]
@@ -402,6 +402,21 @@ mod tests {
             let bytes = fs::read(&path).expect("read metallib");
             match translate_render_pipeline_inner(&bytes, "triangle_vertex", "triangle_fragment") {
                 Ok(output) => {
+                    let inventory = inspect_metallib(&bytes).expect("inspect Triangle metallib");
+                    assert!(inventory.contains("triangle_vertex"));
+                    assert!(inventory.contains("triangle_fragment"));
+                    let vertex = compile_metallib_function(&bytes, "triangle_vertex")
+                        .expect("compile Triangle vertex and serialize reflection");
+                    let fragment = compile_metallib_function(&bytes, "triangle_fragment")
+                        .expect("compile Triangle fragment and serialize reflection");
+                    assert!(vertex.contains(r#""stage":"vertex""#));
+                    assert!(fragment.contains(r#""stage":"fragment""#));
+                    for reflection in [&vertex, &fragment] {
+                        assert!(reflection.contains(r#""entryBindings":["#));
+                        assert!(reflection.contains(r#""buffers":["#));
+                        assert!(reflection.contains(r#""textures":["#));
+                        assert!(reflection.contains(r#""samplers":["#));
+                    }
                     assert!(output.len() > 8, "translator returned an empty WGSL pair");
                     let vertex_len = u32::from_le_bytes(output[0..4].try_into().unwrap()) as usize;
                     let fragment_len = u32::from_le_bytes(output[4..8].try_into().unwrap()) as usize;
