@@ -19,6 +19,14 @@ sys.modules[spec.name] = installer
 spec.loader.exec_module(installer)
 
 
+def make_bridge_assets(root: Path) -> None:
+    (root / "metal2vulkan_bridge.js").write_text(
+        "export function inspect_metallib() {}\\nexport function compile_metallib_function() {}\\n",
+        encoding="utf-8",
+    )
+    (root / "metal2vulkan_bridge_bg.wasm").write_bytes(b"\\x00asm\\x01\\x00\\x00\\x00")
+
+
 def make_assets(root: Path) -> Path:
     for name in installer.REQUIRED_FILES:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -58,13 +66,14 @@ def make_assets(root: Path) -> Path:
         "runtime": {"id": runtime_id, "base": f"./runtime/{runtime_id}/"},
         "root": {"id": root_id, "bytes": offset, "url": f"./root-image/{manifest_id}.parts.json"},
     }), encoding="utf-8")
+    make_bridge_assets(root)
     return root
 
 
 def make_archive(source: Path, archive_path: Path) -> None:
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in source.rglob("*"):
-            if path.is_file():
+            if path.is_file() and path.name not in installer.BRIDGE_ASSETS:
                 archive.write(path, installer.ARCHIVE_PREFIX + path.relative_to(source).as_posix())
 
 
@@ -104,6 +113,7 @@ def test_silike_installer_extracts_only_the_pinned_asset_tree(tmp_path):
     extracted.mkdir()
 
     count = installer.extract_pinned_assets(archive_path, extracted)
+    make_bridge_assets(extracted)
     result = installer.validate_assets(extracted)
     assert count >= 50
     assert result["root_parts"] == installer.EXPECTED_ROOT_PARTS
