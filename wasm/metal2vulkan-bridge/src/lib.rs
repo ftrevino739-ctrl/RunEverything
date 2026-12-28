@@ -1,7 +1,7 @@
 use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::Library;
 use metal2vulkan::pipeline::{FunctionDescriptor, StageSource};
-use air2_naga::{CompileOptions, ShaderStageKind};
+use air2_naga::{CompileOptions, MetallibArchive, ShaderStageKind};
 use metal2vulkan::Budget;
 use wasm_bindgen::prelude::*;
 
@@ -226,6 +226,92 @@ pub fn translate_compute(
 #[wasm_bindgen]
 pub fn spirv_to_wgsl(spirv_bytes: &[u8]) -> Result<String, JsValue> {
     spirv_to_wgsl_text(spirv_bytes).map_err(|error| JsValue::from_str(&error))
+}
+
+
+
+fn json_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\\\' => out.push_str("\\\\\\\\"),
+            '\\n' => out.push_str("\\\\n"),
+            '\\r' => out.push_str("\\\\r"),
+            '\\t' => out.push_str("\\\\t"),
+            c if c < ' ' => out.push_str(&format!("\\\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn stage_name(stage: ShaderStageKind) -> &'static str {
+    match stage {
+        ShaderStageKind::Vertex => "vertex",
+        ShaderStageKind::Fragment => "fragment",
+        ShaderStageKind::Compute => "compute",
+    }
+}
+
+/// Inspect the function table of a precompiled Metal library without executing it.
+#[wasm_bindgen]
+pub fn inspect_metallib(metallib_bytes: &[u8]) -> Result<String, JsValue> {
+    let archive = MetallibArchive::parse(metallib_bytes)
+        .map_err(|error| JsValue::from_str(&format!("Metallib inspection failed: {error:?}")))?;
+    let functions = archive.functions.iter().filter_map(|function| {
+        let stage = ShaderStageKind::from_fn_type(function.fn_type)?;
+        Some(format!(
+            "{{\\"name\\":{},\\"stage\\":{},\\"airBytes\\":{}}}",
+            json_string(function.name),
+            json_string(stage_name(stage)),
+            function.bitcode.len()
+        ))
+    }).collect::<Vec<_>>().join(",");
+    Ok(format!("{{\\"functions\\":[{}]}}", functions))
+}
+
+/// Compile one precompiled Metal function to validated WGSL and return its stage metadata.
+#[wasm_bindgen]
+pub fn compile_metallib_function(
+    metallib_bytes: &[u8],
+    entry_name: &str,
+) -> Result<String, JsValue> {
+    if entry_name.trim().is_empty() {
+        return Err(JsValue::from_str("Metal entry point is required"));
+    }
+    let archive = MetallibArchive::parse(metallib_bytes)
+        .map_err(|error| JsValue::from_str(&format!("Metallib inspection failed: {error:?}")))?;
+    let function = archive.functions.iter().find(|function| function.name == entry_name)
+        .ok_or_else(|| JsValue::from_str(&format!("Metal function {entry_name} was not found")))?;
+    let stage = ShaderStageKind::from_fn_type(function.fn_type)
+        .ok_or_else(|| JsValue::from_str(&format!("Metal function {entry_name} has an unsupported stage")))?;
+    let compiled = air2_naga::compile_metallib_shader_to_wgsl(
+        metallib_bytes, entry_name, Some(stage), &CompileOptions::default()
+    ).map_err(|error| JsValue::from_str(&format!("Metal function {entry_name}: {error:?}")))?;
+    let graphics = &compiled.graphics;
+    let vertex_inputs = graphics.vertex_inputs.iter().map(|item| format!(
+        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{},\\"components\\":{}}}",
+        item.location, json_string(&item.name), json_string(&item.type_name), item.components
+    )).collect::<Vec<_>>().join(",");
+    let varyings = graphics.varyings.iter().map(|item| format!(
+        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{},\\"interpolation\\":{}}}",
+        item.location, json_string(&item.name), json_string(&item.type_name), json_string(&format!("{:?}", item.interpolation))
+    )).collect::<Vec<_>>().join(",");
+    let color_outputs = graphics.color_outputs.iter().map(|item| format!(
+        "{{\\"location\\":{},\\"name\\":{},\\"type\\":{}}}",
+        item.location, json_string(&item.name), json_string(&item.type_name)
+    )).collect::<Vec<_>>().join(",");
+    Ok(format!(
+        "{{\\"entry\\":{},\\"stage\\":{},\\"wgsl\\":{},\\"bindingMask\\":{},\\"readonlyMask\\":{},\\"textureMask\\":{},\\"samplerMask\\":{},\\"vertexInputMask\\":{},\\"colorOutputMask\\":{},\\"vertexInputs\\":[{}],\\"varyings\\":[{}],\\"colorOutputs\\":[{}],\\"writesDepth\\":{},\\"writesStencil\\":{},\\"usesLayer\\":{}}}",
+        json_string(&compiled.entry_point), json_string(stage_name(compiled.stage)),
+        json_string(&compiled.wgsl), compiled.binding_mask(), compiled.readonly_mask(),
+        compiled.texture_mask(), compiled.sampler_mask(), graphics.vertex_input_mask(),
+        graphics.color_output_mask(), vertex_inputs, varyings, color_outputs,
+        graphics.writes_depth, graphics.writes_stencil, graphics.uses_layer
+    ))
 }
 
 
