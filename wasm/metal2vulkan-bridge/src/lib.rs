@@ -1,10 +1,7 @@
 use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::Library;
-use metal2vulkan::metal::{PixelFormat, VertexFormat};
-use metal2vulkan::pipeline::{
-    ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
-    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
-};
+use metal2vulkan::pipeline::{FunctionDescriptor, StageSource};
+use air2_naga::{CompileOptions, ShaderStageKind};
 use metal2vulkan::Budget;
 use wasm_bindgen::prelude::*;
 
@@ -138,70 +135,35 @@ fn translate_render_pipeline_inner(
         return Err("Vertex and fragment entry points are required".into());
     }
 
-    let description = DeviceDescription::from_khronos_json(
-        include_str!("../profiles/runtime-floor.json"),
-        None,
+    // Unlike the Vulkan-oriented translator, air2 lowers AIR directly into Naga's
+    // logical resource model and emits WGSL. This avoids PhysicalStorageBuffer
+    // pointers, which WebGPU cannot represent.
+    let options = CompileOptions::default();
+    let vertex = air2_naga::compile_metallib_shader_to_wgsl(
+        metallib_bytes,
+        vertex_entry,
+        Some(ShaderStageKind::Vertex),
+        &options,
     )
-    .map_err(|error| format!("Device profile: {error:?}"))?;
-    let device = Device::from_queries(description)
-        .map_err(|error| format!("Device creation: {error:?}"))?;
-    let library = Library::parse(metallib_bytes)
-        .map_err(|error| format!("Metal library parsing: {error:?}"))?;
-    let vertex = library.function(vertex_entry)
-        .map_err(|error| format!("Vertex function {vertex_entry}: {error:?}"))?;
-    let fragment = library.function(fragment_entry)
-        .map_err(|error| format!("Fragment function {fragment_entry}: {error:?}"))?;
+    .map_err(|error| format!("Vertex function {vertex_entry}: {error:?}"))?;
+    let fragment = air2_naga::compile_metallib_shader_to_wgsl(
+        metallib_bytes,
+        fragment_entry,
+        Some(ShaderStageKind::Fragment),
+        &options,
+    )
+    .map_err(|error| format!("Fragment function {fragment_entry}: {error:?}"))?;
 
-    // The CI sample probe has no host-side MTLVertexDescriptor to replay. Derive the minimum
-    // attribute declaration from the metallib's VATT/VATY tags so the translator can validate
-    // the shader interface. Real browser calls will supply the application's full descriptor.
-    let vertex_properties = vertex.properties(&Budget::standard())
-        .map_err(|error| format!("Vertex function reflection: {error:?}"))?;
-    let mut vertex_descriptor = VertexDescriptor::new();
-    if let Some(attributes) = vertex_properties.vertex_attributes() {
-        for attribute in attributes {
-            let format_name = attribute.attribute_type().name()
-                .replace("MTLDataType", "MTLVertexFormat");
-            let format = VertexFormat::from_name(&format_name)
-                .ok_or_else(|| format!("No Metal vertex format matches {}", attribute.attribute_type().name()))?;
-            let index = attribute.attribute_index();
-            vertex_descriptor.attributes.insert(
-                index,
-                VertexAttributeDescriptor::new(format, 0, index),
-            );
-            vertex_descriptor.layouts.insert(
-                index,
-                VertexBufferLayoutDescriptor::new(Some(0)),
-            );
-        }
+    if vertex.stage != ShaderStageKind::Vertex || fragment.stage != ShaderStageKind::Fragment {
+        return Err("AIR compiler returned an unexpected render stage".into());
     }
-
-    let mut descriptor =
-        RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(vertex)));
-    if !vertex_descriptor.attributes.is_empty() {
-        descriptor.vertex_descriptor = Some(vertex_descriptor);
+    if vertex.wgsl.is_empty() || fragment.wgsl.is_empty() {
+        return Err("AIR compiler returned an empty WGSL module".into());
     }
-    descriptor.fragment = Some(StageSource::Function(FunctionDescriptor::new(fragment)));
-    descriptor.color_attachments[0] =
-        Some(ColorAttachmentDescriptor::new(PixelFormat::BGRA8Unorm));
-    let pipeline = device
-        .compile_render_pipeline(&descriptor, &Budget::standard())
-        .map_err(|error| format!("Metal render pipeline compilation: {error:?}"))?;
-
-    if pipeline.stages.len() != 2 {
-        return Err(format!(
-            "Expected vertex and fragment stages; translator returned {} stages",
-            pipeline.stages.len()
-        ));
-    }
-    let vertex_wgsl = spirv_to_wgsl_text(&spirv_bytes(&pipeline.stages[0].spirv))
-        .map_err(|error| format!("Vertex stage: {error}"))?;
-    let fragment_wgsl = spirv_to_wgsl_text(&spirv_bytes(&pipeline.stages[1].spirv))
-        .map_err(|error| format!("Fragment stage: {error}"))?;
 
     // Binary framing: u32 vertex length, u32 fragment length, then both UTF-8 WGSL modules.
-    let vertex_bytes = vertex_wgsl.as_bytes();
-    let fragment_bytes = fragment_wgsl.as_bytes();
+    let vertex_bytes = vertex.wgsl.as_bytes();
+    let fragment_bytes = fragment.wgsl.as_bytes();
     let mut output = Vec::with_capacity(8 + vertex_bytes.len() + fragment_bytes.len());
     output.extend_from_slice(&(vertex_bytes.len() as u32).to_le_bytes());
     output.extend_from_slice(&(fragment_bytes.len() as u32).to_le_bytes());
@@ -213,7 +175,7 @@ fn translate_render_pipeline_inner(
 /// Compile a precompiled Metal library's vertex and fragment functions to WebGPU WGSL.
 ///
 /// A successful result proves AIR parsing, render-stage lowering and WGSL validation. Browser
-/// resource-binding and draw integration remain separate acceptance steps.
+/// resource binding, pipeline state and draw integration remain separate acceptance steps.
 #[wasm_bindgen]
 pub fn translate_render_pipeline(
     metallib_bytes: &[u8],
