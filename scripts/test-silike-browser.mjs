@@ -353,7 +353,13 @@ try {
               fileName: file?.name || "",
               fileSize: file?.size || 0,
               status: document.querySelector("#status")?.textContent || "",
-              isolated: self.crossOriginIsolated === true
+              isolated: self.crossOriginIsolated === true,
+              href: location.href,
+              hash: location.hash,
+              bridgeScript: [...document.scripts].some(script => script.src.endsWith("/ios-runtime-bridge.js")),
+              bridgeResources: performance.getEntriesByType("resource")
+                .map(entry => entry.name).filter(name => /ios-runtime-bridge|api\/files/.test(name)).slice(-10),
+              scripts: [...document.scripts].map(script => script.src).filter(Boolean).slice(-12)
             };
           })())`);
           transferState = rawTransfer ? JSON.parse(rawTransfer) : null;
