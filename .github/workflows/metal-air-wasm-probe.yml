@@ -43,6 +43,21 @@ jobs:
           path: .ci/metal2vulkan
           persist-credentials: false
 
+      - name: Keep small constants in shader modules for WebGPU compatibility
+        working-directory: .ci/metal2vulkan
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("crates/metal2vulkan/src/memory/blob.rs")
+          source = path.read_text()
+          old = "pub const PIPELINE_BYTES: u64 = 4 * 1024;"
+          new = "pub const PIPELINE_BYTES: u64 = u64::MAX;"
+          if source.count(old) != 1:
+              raise SystemExit("Pinned translator constant threshold changed; refusing an ambiguous patch.")
+          path.write_text(source.replace(old, new))
+          print("Patched only the constant-blob placement threshold for the WebGPU probe.")
+          PY
+
       - name: Install the translator's pinned Rust toolchain and WebAssembly target
         uses: dtolnay/rust-toolchain@master
         with:
@@ -72,13 +87,35 @@ jobs:
           ls -lh .ci/metal2vulkan-wasm/metal2vulkan_bridge.js .ci/metal2vulkan-wasm/metal2vulkan_bridge_bg.wasm
           echo "The generated module exposes AIR compute, AIR render-stage and validated SPIR-V-to-WGSL functions. Browser resource binding and rendered-frame validation remain separate."
 
-
   triangle-render-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - name: Check out RunEverything
         uses: actions/checkout@v4
+
+      - name: Check out pinned Metal AIR to SPIR-V translator
+        uses: actions/checkout@v4
+        with:
+          repository: steelbrain/metal2vulkan
+          ref: a0e49ae9117ace103051760919f023e596eef465
+          path: .ci/metal2vulkan
+          persist-credentials: false
+
+      - name: Keep small constants in shader modules for WebGPU compatibility
+        working-directory: .ci/metal2vulkan
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("crates/metal2vulkan/src/memory/blob.rs")
+          source = path.read_text()
+          old = "pub const PIPELINE_BYTES: u64 = 4 * 1024;"
+          new = "pub const PIPELINE_BYTES: u64 = u64::MAX;"
+          if source.count(old) != 1:
+              raise SystemExit("Pinned translator constant threshold changed; refusing an ambiguous patch.")
+          path.write_text(source.replace(old, new))
+          print("Patched only the constant-blob placement threshold for the WebGPU probe.")
+          PY
 
       - name: Install the translator's pinned Rust toolchain
         uses: dtolnay/rust-toolchain@master
