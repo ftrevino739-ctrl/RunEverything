@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Boot the pinned SiLike browser runtime against the local RunEverything API.
 // Uses Node's built-in WebSocket/CDP; no npm dependencies.
-import {writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 
 const options = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, args) => {
   if (value.startsWith("--")) pairs.push([value.slice(2), args[index + 1] ?? ""]);
@@ -312,6 +313,69 @@ try {
       }
       console.log("SILIKE HOME BOOT PASSED", JSON.stringify(state));
       process.exitCode = 0;
+
+      if (options["external-ipa"]) {
+        const ipaPath = options["external-ipa"];
+        const ipaBytes = readFileSync(ipaPath);
+        const ipaName = options["external-ipa-name"] || "RunEverything-External-Test.ipa";
+        const expectedSha256 = createHash("sha256").update(ipaBytes).digest("hex");
+        const apiBase = new URL(options.url || url).origin;
+        const form = new FormData();
+        form.append("file", new Blob([ipaBytes], {type: "application/octet-stream"}), ipaName);
+        const uploadResponse = await fetch(new URL("/api/files/ipa", apiBase), {method: "POST", body: form});
+        const upload = await uploadResponse.json();
+        if (!uploadResponse.ok) throw new Error("External IPA upload failed: " + JSON.stringify(upload));
+        if (upload.sha256 !== expectedSha256 || upload.size !== ipaBytes.length) {
+          throw new Error("External IPA upload integrity mismatch: " + JSON.stringify({
+            expectedSha256, actualSha256: upload.sha256, expectedBytes: ipaBytes.length, actualBytes: upload.size
+          }));
+        }
+        console.log("EXTERNAL IPA UPLOAD VERIFIED", JSON.stringify({
+          filename: upload.filename, size: upload.size, sha256: upload.sha256,
+          bundle: upload.metadata?.["Bundle Identifier"]
+        }));
+
+        const transferUrl = new URL("/ios-runtime/?present=readback", apiBase);
+        transferUrl.hash = new URLSearchParams({
+          ipa: upload.id, token: upload.upload_token, name: upload.filename
+        }).toString();
+        await send("Page.navigate", {url: transferUrl.toString()});
+
+        const transferDeadline = Date.now() + 60000;
+        let transferState = null;
+        while (Date.now() < transferDeadline) {
+          await delay(500);
+          const rawTransfer = await evaluate(`JSON.stringify((() => {
+            const input = document.querySelector("#ipa");
+            const file = input?.files?.[0];
+            return {
+              inputFound: input instanceof HTMLInputElement,
+              fileName: file?.name || "",
+              fileSize: file?.size || 0,
+              status: document.querySelector("#status")?.textContent || "",
+              isolated: self.crossOriginIsolated === true
+            };
+          })())`);
+          transferState = rawTransfer ? JSON.parse(rawTransfer) : null;
+          if (transferState?.fileName === ipaName && transferState.fileSize === ipaBytes.length) break;
+        }
+        if (transferState?.fileName !== ipaName || transferState.fileSize !== ipaBytes.length) {
+          throw new Error("External IPA did not reach SiLike's installer input: " + JSON.stringify(transferState));
+        }
+        if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
+        const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
+          headers: {Authorization: `Bearer ${upload.upload_token}`}
+        });
+        if (replay.status !== 404) {
+          throw new Error("External IPA one-time capability was not consumed; replay status=" + replay.status);
+        }
+        console.log("EXTERNAL IPA TRANSFER PASSED", JSON.stringify({
+          fileName: transferState.fileName, fileSize: transferState.fileSize,
+          status: transferState.status, isolated: transferState.isolated,
+          replayStatus: replay.status
+        }));
+        process.exitCode = 0;
+      }
 
       if (options["launch-sample"] === "true") {
         const sampleDeadline = Date.now() + 180000;
