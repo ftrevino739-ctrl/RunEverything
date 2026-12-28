@@ -616,7 +616,7 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 for item in linked_paths
             )
             graphics_compatibility = (
-                "Warning: pinned SiLike browser runtime does not translate precompiled Metal AIR libraries; SwiftUI/Metal rendering may fail."
+                "Experimental: precompiled Metal AIR shaders are translated to WGSL by the browser bridge; full SwiftUI and app-level compatibility remain unverified."
                 if uses_swiftui or uses_metal
                 else "No direct SwiftUI/Metal linkage detected; app rendering remains unverified."
             )
