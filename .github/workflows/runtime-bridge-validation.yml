@@ -45,6 +45,8 @@ jobs:
           python scripts/dmg-host-agent.py --help
           bash -n scripts/run-dmg-darling.sh scripts/runeverything-host.sh
       - name: Download and validate the pinned SiLike runtime payload
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/install-silike-runtime.py --yes --skip-api-check
           PYTHONPATH=backend python - <<'PY'
