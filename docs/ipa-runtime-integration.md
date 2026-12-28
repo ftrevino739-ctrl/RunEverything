@@ -8,9 +8,9 @@ The intake, local asset host, one-time IPA handoff, browser isolation and WASM m
 
 Completed: IPA upload/inspection, tokenized staging and cleanup, local SiLike asset host, COOP/COEP/CORP, runtime payload readiness checks, one-time same-origin transfer bridge, frontend/backend CI tests, and a headless Chromium boot of SiLike Home with all three WASM modules compiled, WebGPU device creation and OPFS access verified.
 
-Latest end-to-end result (2026-12-27): SiLike Home boots in CI and discovers the bundled sample apps. The Triangle sample launches, but no frame is rendered: its Metal AIR libraries report that `triangle_vertex`, `triangle_fragment`, `compositor_vertex` and `compositor_fragment` were not translated. The runtime bridge workflow therefore correctly fails at graphics validation. This is evidence of a working browser guest boot, not successful IPA rendering.
+Latest compiler probe (2026-12-28): the real pinned Triangle sample IPA now passes a focused compiler test. The extracted `.metallib` is parsed and both `triangle_vertex` and `triangle_fragment` compile directly to Naga-validated WGSL using the pinned pure-Rust `air2-naga` backend (RunEverything Actions run 26, 1 passed / 0 failed). This avoids the physical-storage-buffer pointers emitted by the Vulkan-oriented translator. It is a shader-translation result only: the WGSL and reflection are not yet connected to SiLike's `NEW_LIBRARY` / `NEW_RENDER_PIPELINE` path, the compositor pair has not been validated, and no WebGPU frame has been rendered.
 
-Remaining before claiming IPA execution: make the Metal AIR-to-SPIR-V translation path produce usable shader functions, rerun the sample until a stable frame is presented, verify input, and repeat on the intended local host/browser. Persistent guest sessions and guest Internet access are later milestones.
+Remaining before claiming IPA execution: expose the compiler and stage reflection to the browser, connect precompiled libraries and render-pipeline descriptors, translate and link the compositor stages, present a stable Triangle frame, verify input, and repeat on the intended local host/browser. Persistent guest sessions and guest Internet access are later milestones.
 
 
 IPA is the first new runtime target. APK is second and DMG is third. This document records the integration boundary and acceptance criteria; it does not claim IPA execution is implemented.
@@ -67,7 +67,8 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 - [ ] Verify `crossOriginIsolated === true` in the actual browser session.
 - [x] Boot SiLike Home in headless Chromium CI; compile all three WASM modules; create a WebGPU device; access OPFS.
 - [x] Launch the bundled Triangle sample in CI (launch confirmed).
-- [ ] Translate the sample's Metal AIR shaders into usable WebGPU pipelines; the current run reports that the vertex, fragment and compositor functions were not translated, so no frame is rendered.
+- [x] Compile the real Triangle IPA's `triangle_vertex` and `triangle_fragment` metallib entries directly to Naga-validated WGSL in CI with the pinned `air2-naga` backend.
+- [ ] Connect the WGSL and stage reflection to SiLike's `NEW_LIBRARY` / `NEW_RENDER_PIPELINE` path; validate compositor stages and present a stable frame.
 - [ ] Verify mouse/touch input after a stable frame is presented, then repeat on the intended local host/browser.
 - [ ] Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
 - The Execute button opens the runtime only when its required local assets are present; it does not claim an IPA was executed merely because upload validation passed.
