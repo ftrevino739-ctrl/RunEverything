@@ -83,12 +83,12 @@ jobs:
                   raise SystemExit(f"Expected one app Info.plist, found {len(candidates)}")
               info = plistlib.loads(archive.read(candidates[0]))
           bundle = info.get("CFBundleIdentifier", "")
-          if not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", bundle):
+          if not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle):
               raise SystemExit("Triangle IPA has an invalid bundle identifier")
           print(bundle)
           PY
           )"
-          printf 'path=%s\\nbundle=%s\\n' "$IPA_PATH" "$BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          printf 'path=%s\nbundle=%s\n' "$IPA_PATH" "$BUNDLE_ID" >> "$GITHUB_OUTPUT"
           echo "Prepared a real SiLike sample IPA for browser install: $BUNDLE_ID ($(stat -c%s "$IPA_PATH") bytes)"
       - name: Boot SiLike Home in headless Chromium
         shell: bash
