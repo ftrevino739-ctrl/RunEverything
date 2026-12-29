@@ -16,7 +16,7 @@ async function waitForStatus(state, expected) {
   assert.fail("Timed out waiting for bridge status: " + state.status);
 }
 
-function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
+function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true } = {}) {
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
     historyCalls: [],
@@ -25,8 +25,10 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
     dispatched: [],
     files: [],
   };
+  const launcher = { hidden: !runtimeReady };
+  const retry = { hidden: true };
   class FakeHTMLInputElement {
-    constructor() { this.disabled = true; }
+    constructor() { this.disabled = !runtimeReady; }
     set files(value) { state.files = Array.from(value); }
     get files() { return state.files; }
     dispatchEvent(event) { state.dispatched.push(event.type); }
@@ -38,6 +40,8 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
     querySelector(selector) {
       if (selector === "#status") return { set textContent(value) { state.status = value; } };
       if (selector === "#ipa") return input;
+      if (selector === "#launcher") return launcher;
+      if (selector === "#prepare-retry") return retry;
       return null;
     },
   };
@@ -65,6 +69,7 @@ function createBrowser({ hash, isolated = true, fetchImpl } = {}) {
       return fetchImpl(...args);
     },
   };
+  state.setRuntimeReady = () => { input.disabled = false; launcher.hidden = false; };
   vm.runInNewContext(BRIDGE_SOURCE, context, { filename: "ios_runtime_bridge.js" });
   return state;
 }
@@ -87,6 +92,22 @@ test("IPA bridge removes the one-time token from history before transferring the
   assert.equal(state.files[0].size, 10);
   assert.deepEqual(state.dispatched, ["change"]);
   assert.equal(state.status, "RunEverything: IPA transferred. SiLike is processing the installation.");
+});
+
+
+test("IPA bridge waits for SiLike system preparation before consuming the one-time token", async () => {
+  const state = createBrowser({ runtimeReady: false });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  assert.equal(state.fetchCalls.length, 0);
+  assert.equal(state.files.length, 0);
+  assert.match(state.status, /waiting for SiLike/);
+
+  state.setRuntimeReady();
+  await waitForStatus(state, "transferred");
+  assert.equal(state.fetchCalls.length, 1);
+  assert.equal(state.files.length, 1);
+  assert.deepEqual(state.dispatched, ["change"]);
 });
 
 test("IPA bridge refuses to transfer when cross-origin isolation is unavailable", async () => {
