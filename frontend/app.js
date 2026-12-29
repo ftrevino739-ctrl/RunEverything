@@ -337,7 +337,7 @@
     runtimeWindow.location.replace(runtimeUrl);
     client.uploadToken = null;
     $("#start-session").disabled = true;
-    setStatus("Remote SiLike runtime opened. The one-time IPA transfer will begin there.", "success");
+    setStatus("SiLike is preparing its system. Your IPA will be installed automatically when preparation finishes.", "info");
   }
 
   async function startSession() {
