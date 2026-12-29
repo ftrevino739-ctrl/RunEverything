@@ -120,7 +120,7 @@ jobs:
             >"$RUNNER_TEMP/silike-chrome.log" 2>&1 &
           BROWSER_PID=$!
           node --check scripts/test-silike-browser.mjs
-          node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&present=readback" \
+          node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&timing=1&present=readback" \
             --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png" \
             --external-ipa "${{ steps.external-ipa.outputs.path }}" --external-ipa-name "RunEverything-Triangle-External.ipa" --external-ipa-bundle "${{ steps.external-ipa.outputs.bundle }}"
       - name: Upload SiLike browser boot evidence
