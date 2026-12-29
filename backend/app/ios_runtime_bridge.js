@@ -18,6 +18,31 @@
     if (node) node.textContent = message;
   };
 
+  // SiLike keeps its installer busy while the system image and guest runtime prepare.
+  // Wait for Home to reveal itself and re-enable the IPA input before dispatching change.
+  const waitForInstallerReady = () => new Promise((resolve, reject) => {
+    const deadline = Date.now() + 20 * 60 * 1000;
+    const check = () => {
+      const input = document.querySelector("#ipa");
+      const launcher = document.querySelector("#launcher");
+      const retry = document.querySelector("#prepare-retry");
+      if (retry && !retry.hidden) {
+        reject(new Error("SiLike could not prepare its system. Retry the system download, then upload the IPA again."));
+        return;
+      }
+      if (input instanceof HTMLInputElement && !input.disabled && launcher && !launcher.hidden) {
+        resolve(input);
+        return;
+      }
+      if (Date.now() >= deadline) {
+        reject(new Error("SiLike did not finish preparing its system within 20 minutes. Keep the runtime tab open and retry."));
+        return;
+      }
+      setTimeout(check, 250);
+    };
+    check();
+  });
+
   if (!/^[a-f0-9]{32}$/.test(fileId) || uploadToken.length < 32 || uploadToken.length > 128) {
     setStatus("RunEverything: IPA transfer link is invalid or expired.");
     return;
@@ -30,6 +55,8 @@
           "The browser did not enable COOP/COEP isolation or SharedArrayBuffer. Open the local runtime in a browser that supports cross-origin isolation."
         );
       }
+      setStatus("RunEverything: waiting for SiLike to finish preparing its system…");
+      const input = await waitForInstallerReady();
       setStatus("RunEverything: securely transferring the selected IPA…");
       const response = await fetch(`/api/files/${encodeURIComponent(fileId)}/ipa`, {
         method: "GET",
@@ -90,13 +117,8 @@
       const ipaFile = new File([bytes], safeName.toLowerCase().endsWith(".ipa") ? safeName : `${safeName}.ipa`, {
         type: "application/octet-stream",
       });
-      const input = document.querySelector("#ipa");
-      if (!(input instanceof HTMLInputElement)) {
-        throw new Error("The SiLike IPA installer control was not found.");
-      }
       const transfer = new DataTransfer();
       transfer.items.add(ipaFile);
-      input.disabled = false;
       input.files = transfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
       setStatus("RunEverything: IPA transferred. SiLike is processing the installation.");
