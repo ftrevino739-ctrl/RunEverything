@@ -5,6 +5,7 @@
   const fileInput = $("#file");
   const dropzone = $("#dropzone");
   const status = $("#status");
+  const packageStatus = $("#package-status");
   const packageCard = $("#package-card");
   const sessionPanel = $("#session");
   const desktopFrame = $("#desktop-frame");
@@ -29,7 +30,9 @@
 
   function setStatus(message, kind = "") {
     status.textContent = message;
+    packageStatus.textContent = message;
     status.dataset.kind = kind;
+    packageStatus.dataset.kind = kind;
   }
 
   function newClient() {
@@ -337,7 +340,7 @@
     runtimeWindow.location.replace(runtimeUrl);
     client.uploadToken = null;
     $("#start-session").disabled = true;
-    setStatus("SiLike is preparing its system. Your IPA will be installed automatically when preparation finishes.", "info");
+    setStatus("SiLike está preparando su sistema. Tu IPA se instalará automáticamente cuando termine.", "info");
   }
 
   async function startSession() {
@@ -363,8 +366,8 @@
         $("#start-session").disabled = !ipaRuntimeAvailable;
         const missing = [...(runtime.missing || []), ...browser.missing];
         const runtimeMessage = ipaRuntimeAvailable
-          ? "IPA validated. SiLike assets and required browser capabilities are ready; app compatibility still depends on the selected IPA."
-          : `IPA validated and stored. Runtime requirements not met: ${missing.join(", ")}.`;
+          ? "IPA validado. SiLike está listo. En la primera ejecución descargará y preparará su sistema invitado en el navegador; después instalará el IPA. La compatibilidad de la app todavía debe comprobarse."
+          : `IPA validado y guardado. Faltan recursos de SiLike: ${missing.join(", ")}. Descárgalos en este equipo ejecutando "python scripts/install-silike-runtime.py" desde la carpeta de RunEverything y reinicia la API. La descarga del sistema invitado en el navegador ocurre después, al abrir SiLike.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
