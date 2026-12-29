@@ -69,7 +69,7 @@ socket.addEventListener("message", event => {
   if (message.method === "Network.requestWillBeSentExtraInfo") {
     const requestId = message.params.requestId;
     const requestUrl = requestURLs.get(requestId) || "";
-    if (/resume_image/.test(requestUrl)) {
+    if (/resume_image|api\/files\//.test(requestUrl)) {
       const headers = message.params.headers || {};
       const selected = {};
       for (const [key, value] of Object.entries(headers)) {
@@ -80,7 +80,7 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.responseReceivedExtraInfo") {
     const requestUrl = requestURLs.get(message.params.requestId) || "";
-    if (/resume_image/.test(requestUrl)) {
+    if (/resume_image|api\/files\//.test(requestUrl)) {
       const headers = message.params.headers || {};
       const selected = {};
       for (const [key, value] of Object.entries(headers)) {
@@ -94,7 +94,7 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.responseReceived") {
     const response = message.params.response;
-    if (/root-image|parts\\.json|part\\.gz|resume_image/.test(response.url)) {
+    if (/root-image|parts\\.json|part\\.gz|resume_image|api\\/files\\//.test(response.url)) {
       console.log(`[network:response] ${response.status} ${response.url}`);
     }
   }
@@ -352,7 +352,9 @@ try {
               inputFound: input instanceof HTMLInputElement,
               fileName: file?.name || "",
               fileSize: file?.size || 0,
+              statusFound: !!document.querySelector("#status"),
               status: document.querySelector("#status")?.textContent || "",
+              pageErrors: self.__silikePageErrors || [],
               isolated: self.crossOriginIsolated === true,
               href: location.href,
               hash: location.hash,
