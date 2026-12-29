@@ -21,7 +21,7 @@ test("published page loads the capability client before the UI controller", () =
 test("page exposes the single-app desktop controls without a server form", () => {
   for (const id of [
     "connection-state", "execute-shortcut", "taskbar-execute", "execute-dialog", "execute-form",
-    "file-type", "file", "run-file", "status", "stop-session", "applications", "launch-app",
+    "file-type", "file", "run-file", "status", "package-status", "stop-session", "applications", "launch-app",
     "refresh-apps", "refresh-screen", "desktop-frame", "desktop-screen", "session-state",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing UI control: ${id}`);
@@ -83,4 +83,8 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.ok(ipaBridge.includes("Authorization: `Bearer ${uploadToken}`"));
   assert.ok(ipaBridge.includes('document.querySelector("#ipa")'));
   assert.ok(ipaBridge.includes('dispatchEvent(new Event("change"'));
+  assert.match(html, /id="package-status"/);
+  assert.ok(app.includes("packageStatus.textContent = message"));
+  assert.ok(app.includes("SiLike está preparando su sistema"));
+  assert.ok(app.includes("scripts/install-silike-runtime.py"));
 });
