@@ -94,7 +94,7 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.responseReceived") {
     const response = message.params.response;
-    if (/root-image|parts\\.json|part\\.gz|resume_image|api\\/files\\//.test(response.url)) {
+    if (/root-image|parts\\.json|part\\.gz|resume_image|api\/files\//.test(response.url)) {
       console.log(`[network:response] ${response.status} ${response.url}`);
     }
   }
