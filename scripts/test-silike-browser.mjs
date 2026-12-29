@@ -358,7 +358,7 @@ try {
               hash: location.hash,
               bridgeScript: [...document.scripts].some(script => script.src.endsWith("/ios-runtime-bridge.js")),
               bridgeResources: performance.getEntriesByType("resource")
-                .map(entry => entry.name).filter(name => /ios-runtime-bridge|api\/files/.test(name)).slice(-10),
+                .map(entry => entry.name).filter(name => /ios-runtime-bridge|api\\/files/.test(name)).slice(-10),
               scripts: [...document.scripts].map(script => script.src).filter(Boolean).slice(-12)
             };
           })())`);
