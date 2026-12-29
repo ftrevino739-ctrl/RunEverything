@@ -93,7 +93,7 @@
     const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "Choose a .apk file for inspection", ipa: "Choose an .ipa file for validation", dmg: "Choose a .dmg file for inspection" };
     $("#file-picker-title").textContent = labels[type];
     const captions = {
-      ipa: "The IPA is validated and handed to the configured remote SiLike runtime when its assets and browser requirements are ready.",
+      ipa: "SiLike prepares its guest system on first launch, then installs the IPA automatically. The local SiLike runtime assets must be installed first.",
       apk: "The APK is validated and can be installed in one local Android Emulator session when the host agent is running.",
       dmg: "The DMG is validated and mounted read-only in local Darling. Only open trusted apps; Darling is not a sandbox.",
       deb: "or drag and drop it here · up to 512 MB",
