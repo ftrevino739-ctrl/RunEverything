@@ -56,6 +56,7 @@ function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true }
     File,
     Blob,
     Event,
+    setTimeout,
     DataTransfer: class {
       constructor() {
         this._files = [];
