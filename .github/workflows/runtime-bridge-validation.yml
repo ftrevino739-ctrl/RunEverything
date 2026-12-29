@@ -64,26 +64,32 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Create external IPA transfer fixture
+      - name: Select a real SiLike Triangle IPA for external install
+        id: external-ipa
         run: |
-          python - <<'PY'
-          import os
+          IPA_PATH="$GITHUB_WORKSPACE/local-runtime/silike/samples/Triangle.ipa"
+          test -s "$IPA_PATH"
+          BUNDLE_ID="$(python - "$IPA_PATH" <<'PY'
           import plistlib
+          import re
+          import sys
           import zipfile
-          from pathlib import Path
-          target = Path(os.environ["RUNNER_TEMP"]) / "external-transfer.ipa"
-          info = {
-              "CFBundleIdentifier": "com.runeverything.external-transfer",
-              "CFBundleExecutable": "ExternalTransfer",
-              "CFBundleName": "ExternalTransfer",
-              "CFBundleShortVersionString": "1.0",
-              "CFBundleVersion": "1",
-          }
-          with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-              archive.writestr("Payload/ExternalTransfer.app/Info.plist", plistlib.dumps(info))
-              archive.writestr("Payload/ExternalTransfer.app/ExternalTransfer", b"transfer-only-fixture-not-executable")
-          print(f"Created IPA transport fixture: {target.stat().st_size} bytes")
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              candidates = [
+                  name for name in archive.namelist()
+                  if name.startswith("Payload/") and name.endswith(".app/Info.plist")
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(f"Expected one app Info.plist, found {len(candidates)}")
+              info = plistlib.loads(archive.read(candidates[0]))
+          bundle = info.get("CFBundleIdentifier", "")
+          if not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", bundle):
+              raise SystemExit("Triangle IPA has an invalid bundle identifier")
+          print(bundle)
           PY
+          )"
+          printf 'path=%s\\nbundle=%s\\n' "$IPA_PATH" "$BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "Prepared a real SiLike sample IPA for browser install: $BUNDLE_ID ($(stat -c%s "$IPA_PATH") bytes)"
       - name: Boot SiLike Home in headless Chromium
         shell: bash
         run: |
@@ -116,7 +122,7 @@ jobs:
           node --check scripts/test-silike-browser.mjs
           node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&present=readback" \
             --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png" \
-            --external-ipa "$RUNNER_TEMP/external-transfer.ipa" --external-ipa-name "RunEverything-External-Test.ipa"
+            --external-ipa "${{ steps.external-ipa.outputs.path }}" --external-ipa-name "RunEverything-Triangle-External.ipa" --external-ipa-bundle "${{ steps.external-ipa.outputs.bundle }}"
       - name: Upload SiLike browser boot evidence
         if: always()
         uses: actions/upload-artifact@v4
