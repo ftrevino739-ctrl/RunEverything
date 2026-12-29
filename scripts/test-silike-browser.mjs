@@ -341,17 +341,24 @@ try {
         }).toString();
         await send("Page.navigate", {url: transferUrl.toString()});
 
-        const transferDeadline = Date.now() + 60000;
+        const expectedBundle = options["external-ipa-bundle"] || upload.metadata?.["Bundle Identifier"] || "";
+        if (!expectedBundle) throw new Error("External IPA test requires a bundle identifier.");
+        const transferDeadline = Date.now() + 180000;
         let transferState = null;
         while (Date.now() < transferDeadline) {
           await delay(500);
           const rawTransfer = await evaluate(`JSON.stringify((() => {
             const input = document.querySelector("#ipa");
-            const file = input?.files?.[0];
+            const launcher = document.querySelector("#launcher");
             return {
               inputFound: input instanceof HTMLInputElement,
-              fileName: file?.name || "",
-              fileSize: file?.size || 0,
+              inputDisabled: input?.disabled ?? true,
+              inputCleared: !input?.files?.length,
+              launcherReady: !!launcher && !launcher.hidden,
+              installedApps: [...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
+                bundle: node.getAttribute("data-bundle"),
+                name: node.querySelector(".app-name")?.textContent || ""
+              })),
               statusFound: !!document.querySelector("#status"),
               status: document.querySelector("#status")?.textContent || "",
               pageErrors: self.__silikePageErrors || [],
@@ -365,10 +372,11 @@ try {
             };
           })())`);
           transferState = rawTransfer ? JSON.parse(rawTransfer) : null;
-          if (transferState?.fileName === ipaName && transferState.fileSize === ipaBytes.length) break;
+          if (transferState?.installedApps?.some(app => app.bundle === expectedBundle)) break;
         }
-        if (transferState?.fileName !== ipaName || transferState.fileSize !== ipaBytes.length) {
-          throw new Error("External IPA did not reach SiLike's installer input: " + JSON.stringify(transferState));
+        const installedApp = transferState?.installedApps?.find(app => app.bundle === expectedBundle);
+        if (!installedApp) {
+          throw new Error("External IPA was not installed into SiLike Home: " + JSON.stringify(transferState));
         }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
         const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
@@ -377,8 +385,8 @@ try {
         if (replay.status !== 404) {
           throw new Error("External IPA one-time capability was not consumed; replay status=" + replay.status);
         }
-        console.log("EXTERNAL IPA TRANSFER PASSED", JSON.stringify({
-          fileName: transferState.fileName, fileSize: transferState.fileSize,
+        console.log("EXTERNAL IPA INSTALL PASSED", JSON.stringify({
+          installedApp, inputClearedBySiLike: transferState.inputCleared,
           status: transferState.status, isolated: transferState.isolated,
           replayStatus: replay.status
         }));
