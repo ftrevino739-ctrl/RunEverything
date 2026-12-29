@@ -563,6 +563,64 @@ try {
           const sampleShot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
           writeFileSync(sampleScreenshotPath, Buffer.from(sampleShot.data, "base64"));
         }
+
+        // Exercise SiLike's actual canvas pointer listeners with Chrome input events.
+        // The listeners enqueue touch records for the guest's _silike_touch WASM export.
+        const pointerProbeRaw = await evaluate(`JSON.stringify((() => {
+          const canvas = [document.querySelector("#screen"), document.querySelector("#gpu-screen")]
+            .find(node => node && !node.hidden);
+          if (!canvas) return {ok: false, reason: "no-visible-app-canvas"};
+          self.__runeverythingPointerEvents = [];
+          const record = event => self.__runeverythingPointerEvents.push({
+            type: event.type, pointerType: event.pointerType
+          });
+          canvas.addEventListener("pointerdown", record, {once: true});
+          canvas.addEventListener("pointerup", record, {once: true});
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return {ok: false, reason: "empty-app-canvas"};
+          return {
+            ok: true, canvas: canvas.id,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+          };
+        })())`);
+        const pointerProbe = pointerProbeRaw ? JSON.parse(pointerProbeRaw) : null;
+        if (!pointerProbe?.ok) {
+          throw new Error("SiLike app input probe could not locate its visible canvas: " + JSON.stringify(pointerProbe));
+        }
+        await send("Input.dispatchMouseEvent", {
+          type: "mouseMoved", x: pointerProbe.x, y: pointerProbe.y, button: "none"
+        });
+        await send("Input.dispatchMouseEvent", {
+          type: "mousePressed", x: pointerProbe.x, y: pointerProbe.y, button: "left", clickCount: 1
+        });
+        await send("Input.dispatchMouseEvent", {
+          type: "mouseReleased", x: pointerProbe.x, y: pointerProbe.y, button: "left", clickCount: 1
+        });
+        await delay(500);
+        const pointerEventsRaw = await evaluate("JSON.stringify(self.__runeverythingPointerEvents || [])");
+        const pointerEvents = pointerEventsRaw ? JSON.parse(pointerEventsRaw) : [];
+        if (!pointerEvents.some(event => event.type === "pointerdown" && event.pointerType === "mouse")
+            || !pointerEvents.some(event => event.type === "pointerup" && event.pointerType === "mouse")) {
+          throw new Error("Chrome pointer input did not reach SiLike's app canvas: " + JSON.stringify({
+            pointerProbe, pointerEvents
+          }));
+        }
+        const postInputRaw = await evaluate(`JSON.stringify((() => {
+          const screen = document.querySelector("#screen");
+          const gpu = document.querySelector("#gpu-screen");
+          const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
+          return {
+            frameNumber: Number(frame) || 0,
+            screenVisible: !!screen && !screen.hidden,
+            gpuVisible: !!gpu && !gpu.hidden
+          };
+        })())`);
+        const postInput = postInputRaw ? JSON.parse(postInputRaw) : null;
+        if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
+          throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
+        }
+        console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({pointerProbe, pointerEvents, postInput}));
         console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
           sample: renderedSample,
           launchState: renderedState,
