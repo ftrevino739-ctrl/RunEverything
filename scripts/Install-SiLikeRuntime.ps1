@@ -35,7 +35,7 @@ Write-Host "Commit fijado: $UpstreamCommit"
 Write-Host "Destino local: $Destination"
 Write-Host ""
 Write-Warning "El repositorio upstream no declara una licencia para el runtime y la imagen del sistema. NOTICE.txt solo identifica como Apache-2.0 determinados archivos de la interfaz web. Esta descarga queda en tu equipo, fuera de Git. No redistribuyas estos recursos sin confirmar sus permisos."
-Write-Host "La descarga contiene aproximadamente 63 MB de recursos desplegados, además del ZIP temporal."
+Write-Host "La descarga contiene aproximadamente 63 MB del runtime SiLike, además de los recursos del puente Metal AIR y del ZIP temporal."
 if ($Yes) {
     $Confirmation = "DESCARGAR"
 }
