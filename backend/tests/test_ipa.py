@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import plistlib
 import stat
 import struct
@@ -361,6 +362,54 @@ def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypat
 
     with pytest.raises(HTTPException, match="not found"):
         main.resolve_silike_asset("leak.txt")
+
+
+def test_cleanup_removes_expired_ipa_upload_but_keeps_fresh_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    monkeypatch.setenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "60")
+    client = TestClient(main.app)
+
+    expired_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("expired.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    fresh_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("fresh.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert expired_upload.status_code == fresh_upload.status_code == 200
+    expired = expired_upload.json()
+    fresh = fresh_upload.json()
+    expired_package = tmp_path / f'{expired["id"]}.ipa'
+    expired_token = tmp_path / f'{expired["id"]}.upload-token'
+    fresh_package = tmp_path / f'{fresh["id"]}.ipa'
+    fresh_token = tmp_path / f'{fresh["id"]}.upload-token'
+
+    fixed_now = 1_800_000_000
+    os.utime(expired_token, (fixed_now - 120, fixed_now - 120))
+    monkeypatch.setattr(main.time, "time", lambda: fixed_now)
+    monkeypatch.setattr(main, "authenticate_internal", lambda authorization: None)
+
+    async def fake_call_runner(method, path):
+        class RunnerResponse:
+            @staticmethod
+            def json():
+                return {"removed": []}
+        return RunnerResponse()
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
+    response = client.post(
+        "/internal/maintenance/cleanup",
+        headers={"Authorization": "Bearer test-internal"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["expired_uploads"] == 1
+    assert not expired_package.exists()
+    assert not expired_token.exists()
+    assert fresh_package.is_file()
+    assert fresh_token.is_file()
 
 
 def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monkeypatch):
