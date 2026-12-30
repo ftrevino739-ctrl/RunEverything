@@ -52,26 +52,29 @@
   // That queue shares the same busy lock as user IPA installs, so reserve its
   // localStorage guard until this one-time external install has finished.
   const sampleInstallKey = "silike.samples";
-  let sampleInstallGuard = null;
+  const nativeStorageGetItem = Storage.prototype.getItem;
+  let sampleInstallGuardActive = true;
+  const guardedStorageGetItem = function (key) {
+    if (this === localStorage && key === sampleInstallKey && sampleInstallGuardActive) return "1";
+    return Reflect.apply(nativeStorageGetItem, this, [key]);
+  };
   try {
-    const previousValue = localStorage.getItem(sampleInstallKey);
-    if (!previousValue) {
-      localStorage.setItem(sampleInstallKey, "1");
-      sampleInstallGuard = {previousValue, restored: false};
+    Storage.prototype.getItem = guardedStorageGetItem;
+    if (Storage.prototype.getItem !== guardedStorageGetItem) {
+      throw new Error("The browser would not allow a temporary storage read guard.");
     }
-  } catch (error) {
-    setStatus("RunEverything: browser storage is unavailable; cannot safely queue the IPA install.");
+  } catch {
+    sampleInstallGuardActive = false;
+    setStatus("RunEverything: cannot safely pause SiLike's sample installer in this browser.");
     return;
   }
 
   const restoreSampleInstallGuard = () => {
-    if (!sampleInstallGuard || sampleInstallGuard.restored) return;
-    sampleInstallGuard.restored = true;
-    try {
-      if (localStorage.getItem(sampleInstallKey) !== "1") return;
-      if (sampleInstallGuard.previousValue === null) localStorage.removeItem(sampleInstallKey);
-      else localStorage.setItem(sampleInstallKey, sampleInstallGuard.previousValue);
-    } catch {}
+    if (!sampleInstallGuardActive) return;
+    sampleInstallGuardActive = false;
+    if (Storage.prototype.getItem === guardedStorageGetItem) {
+      Storage.prototype.getItem = nativeStorageGetItem;
+    }
   };
   addEventListener("pagehide", restoreSampleInstallGuard, {once: true});
 
