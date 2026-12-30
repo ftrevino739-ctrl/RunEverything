@@ -18,7 +18,7 @@ async function waitForStatus(state, expected) {
 
 function createBrowser({
   hash, search = "", isolated = true, fetchImpl, runtimeReady = true, activeApp = false,
-  confirmClear = true,
+  confirmClear = true, existingSessionDirectories = [], localStorageSeed = {},
 } = {}) {
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
@@ -35,6 +35,8 @@ function createBrowser({
     clearButton: null,
     clearHandler: null,
     leaveClicks: 0,
+    existingSessionDirectories,
+    localStorageValues: new Map(Object.entries(localStorageSeed)),
   };
   const launcher = { hidden: !runtimeReady };
   const retry = { hidden: true };
@@ -101,14 +103,26 @@ function createBrowser({
       storage: {
         async getDirectory() {
           return {
-            async removeEntry(...args) { state.removedEntries.push(args); },
+            async *entries() {
+              for (const name of state.existingSessionDirectories) yield [name, {name}];
+            },
+            async removeEntry(...args) {
+              state.removedEntries.push(args);
+              state.existingSessionDirectories = state.existingSessionDirectories.filter(name => name !== args[0]);
+            },
           };
         },
       },
     },
     localStorage: {
-      removeItem(key) { state.removedLocalStorage.push(key); },
+      getItem(key) { return state.localStorageValues.has(key) ? state.localStorageValues.get(key) : null; },
+      setItem(key, value) { state.localStorageValues.set(key, String(value)); },
+      removeItem(key) {
+        state.removedLocalStorage.push(key);
+        state.localStorageValues.delete(key);
+      },
     },
+    setInterval() { return 1; },
     HTMLInputElement: FakeHTMLInputElement,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
     URLSearchParams,
@@ -243,6 +257,7 @@ test("session clear removes only upload-scoped guest data and retains shared SiL
   assert.equal(state.removedEntries[0][1].recursive, true);
   assert.deepEqual(state.removedLocalStorage.sort(), [
     "runeverything.silike." + sessionId + ".stateRev",
+    "runeverything.silike." + sessionId + ".lastUsed",
     "silike-home-order-" + sessionId,
     "silike.samples." + sessionId,
   ].sort());
@@ -262,6 +277,40 @@ test("session clear waits for a running guest app to leave before deleting its O
   assert.equal(state.leaveClicks, 1);
   assert.equal(state.reloads, 1);
   assert.equal(state.removedEntries[0][0], "runeverything-silike-" + sessionId);
+});
+
+test("expired inactive IPA sessions are pruned without touching the current or recent session", async () => {
+  const currentSession = "d".repeat(32);
+  const expiredSession = "e".repeat(32);
+  const recentSession = "f".repeat(32);
+  const now = Date.now();
+  const state = createBrowser({
+    hash: "",
+    search: "?session=" + currentSession,
+    existingSessionDirectories: [
+      "runeverything-silike-" + currentSession,
+      "runeverything-silike-" + expiredSession,
+      "runeverything-silike-" + recentSession,
+      "silike-images",
+    ],
+    localStorageSeed: {
+      ["runeverything.silike." + expiredSession + ".lastUsed"]: String(now - 31 * 24 * 60 * 60 * 1000),
+      ["runeverything.silike." + recentSession + ".lastUsed"]: String(now - 2 * 24 * 60 * 60 * 1000),
+    },
+  });
+
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  assert.deepEqual(
+    state.removedEntries.map(args => args[0]),
+    ["runeverything-silike-" + expiredSession],
+  );
+  assert.ok(state.localStorageValues.has("runeverything.silike." + currentSession + ".lastUsed"));
+  assert.ok(!state.localStorageValues.has("runeverything.silike." + expiredSession + ".lastUsed"));
+  assert.ok(state.localStorageValues.has("runeverything.silike." + recentSession + ".lastUsed"));
+  assert.ok(state.existingSessionDirectories.includes("runeverything-silike-" + currentSession));
+  assert.ok(state.existingSessionDirectories.includes("runeverything-silike-" + recentSession));
+  assert.ok(state.existingSessionDirectories.includes("silike-images"));
 });
 
 test("session clear is not shown without a valid upload session", () => {
