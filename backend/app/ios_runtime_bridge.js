@@ -1,22 +1,119 @@
 (() => {
   "use strict";
 
+  const searchParams = new URLSearchParams(location.search || "");
+  const candidateSessionId = searchParams.get("session") || "";
+  const sessionId = /^[a-f0-9]{32}$/.test(candidateSessionId) ? candidateSessionId : "";
   const fragment = location.hash.startsWith("#") ? location.hash.slice(1) : "";
-  if (!fragment) return;
-
   const params = new URLSearchParams(fragment);
   const fileId = params.get("ipa") || "";
   const uploadToken = params.get("token") || "";
   const requestedName = params.get("name") || "application.ipa";
   const MAX_IPA_BYTES = 512 * 1024 * 1024;
 
-  // Remove the one-time capability from the visible URL and browser history immediately.
-  history.replaceState(null, document.title, location.pathname + location.search);
-
   const setStatus = (message) => {
     const node = document.querySelector("#status");
     if (node) node.textContent = message;
   };
+
+  // A session only owns its guest apps and mutable state. Keep SiLike's shared
+  // compatibility image, runtime CacheStorage entries and shader cache intact.
+  const waitForSessionIdle = () => new Promise((resolve, reject) => {
+    const deadline = Date.now() + 3 * 60 * 1000;
+    const check = () => {
+      const launcher = document.querySelector("#launcher");
+      const input = document.querySelector("#ipa");
+      const leave = document.querySelector("#leave");
+      const retry = document.querySelector("#prepare-retry");
+      if (leave && !leave.hidden) {
+        if (!leave.disabled) leave.click();
+      } else if (retry && !retry.hidden) {
+        resolve();
+        return;
+      } else if (launcher && !launcher.hidden && input instanceof HTMLInputElement && !input.disabled) {
+        resolve();
+        return;
+      }
+      if (Date.now() >= deadline) {
+        reject(new Error("SiLike is still preparing or processing an app. Wait for it to finish, then clear the session."));
+        return;
+      }
+      setTimeout(check, 150);
+    };
+    check();
+  });
+
+  const mountSessionControl = () => {
+    if (!sessionId) return;
+    const device = document.querySelector("#device");
+    if (!device || !document.createElement) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "×";
+    button.title = "Clear this IPA session";
+    button.setAttribute("aria-label", "Clear this IPA session");
+    Object.assign(button.style, {
+      position: "absolute",
+      top: "12px",
+      right: "14px",
+      zIndex: "100",
+      width: "30px",
+      height: "30px",
+      display: "grid",
+      placeItems: "center",
+      padding: "0",
+      border: "1px solid rgba(255,255,255,.22)",
+      borderRadius: "50%",
+      color: "rgba(255,255,255,.96)",
+      background: "rgba(24,24,28,.78)",
+      backdropFilter: "blur(12px)",
+      WebkitBackdropFilter: "blur(12px)",
+      font: "500 20px/1 system-ui, sans-serif",
+      cursor: "pointer",
+    });
+    button.addEventListener("click", async () => {
+      if (button.disabled) return;
+      const accepted = window.confirm(
+        "Clear this IPA session? Installed apps, bundles and saved app data in this browser will be removed. The shared SiLike system image and runtime downloads will stay available."
+      );
+      if (!accepted) return;
+      button.disabled = true;
+      try {
+        await waitForSessionIdle();
+        const root = await navigator.storage.getDirectory();
+        const directoryName = "runeverything-silike-" + sessionId;
+        try {
+          await root.removeEntry(directoryName, {recursive: true});
+        } catch (error) {
+          if (error.name !== "NotFoundError") throw error;
+        }
+        for (const key of [
+          `runeverything.silike.${sessionId}.stateRev`,
+          `silike-home-order-${sessionId}`,
+          `silike.samples.${sessionId}`,
+        ]) {
+          try { localStorage.removeItem(key); } catch {}
+        }
+        window.location.reload();
+      } catch (error) {
+        button.disabled = false;
+        setStatus(`RunEverything: ${error.message || "Could not clear this IPA session."}`);
+      }
+    });
+    device.append(button);
+  };
+
+  if (sessionId) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", mountSessionControl, {once: true});
+    } else {
+      mountSessionControl();
+    }
+  }
+
+  // Remove the one-time capability from the visible URL and browser history immediately.
+  if (fragment) history.replaceState(null, document.title, location.pathname + location.search);
+  if (!fragment) return;
 
   // SiLike keeps its installer busy while the system image and guest runtime prepare.
   // Wait for Home to reveal itself and re-enable the IPA input before dispatching change.
