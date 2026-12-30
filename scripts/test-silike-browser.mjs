@@ -132,6 +132,49 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeIpaInputEvents = [];
+    self.__silikeTouchQueue = {enqueued: [], consumed: []};
+    const silikeTouchQueues = new WeakSet();
+    const nativeArrayPush = Array.prototype.push;
+    const nativeArrayShift = Array.prototype.shift;
+    self.__runeverythingPointerDispatchType = null;
+    for (const [eventName, type] of [["pointerdown", 1], ["pointermove", 2], ["pointerup", 3], ["pointercancel", 4]]) {
+      document.addEventListener(eventName, () => {
+        self.__runeverythingPointerDispatchType = type;
+        queueMicrotask(() => {
+          if (self.__runeverythingPointerDispatchType === type) {
+            self.__runeverythingPointerDispatchType = null;
+          }
+        });
+      }, true);
+    }
+    Array.prototype.push = function(...items) {
+      const dispatchType = self.__runeverythingPointerDispatchType;
+      if (dispatchType !== null) {
+        for (const item of items) {
+          if (Array.isArray(item) && item.length === 4 && item[0] === dispatchType
+              && Number.isInteger(item[1]) && Number.isFinite(item[2]) && Number.isFinite(item[3])) {
+            silikeTouchQueues.add(this);
+            self.__silikeTouchQueue.enqueued.push({
+              type: item[0], finger: item[1], x: item[2], y: item[3]
+            });
+          }
+        }
+      }
+      return Reflect.apply(nativeArrayPush, this, items);
+    };
+    Array.prototype.shift = function(...args) {
+      const tracked = silikeTouchQueues.has(this);
+      const item = Reflect.apply(nativeArrayShift, this, args);
+      if (tracked && Array.isArray(item) && item.length === 4) {
+        self.__silikeTouchQueue.consumed.push({
+          type: item[0], finger: item[1], x: item[2], y: item[3]
+        });
+        if (self.__silikeTouchQueue.consumed.length > 100) {
+          self.__silikeTouchQueue.consumed.shift();
+        }
+      }
+      return item;
+    };
     document.addEventListener("change", event => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement) || input.id !== "ipa") return;
@@ -710,6 +753,20 @@ try {
         if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
+        const touchQueueRaw = await evaluate("JSON.stringify(self.__silikeTouchQueue || {})");
+        const touchQueue = touchQueueRaw ? JSON.parse(touchQueueRaw) : {};
+        const consumedDown = (touchQueue.consumed || []).some(item => item.type === 1);
+        const consumedUp = (touchQueue.consumed || []).some(item => item.type === 3);
+        const queuedDown = (touchQueue.enqueued || []).some(item => item.type === 1);
+        const queuedUp = (touchQueue.enqueued || []).some(item => item.type === 3);
+        if (!queuedDown || !queuedUp || !consumedDown || !consumedUp) {
+          throw new Error("SiLike guest _silike_touch queue did not consume both pointer records: " + JSON.stringify({
+            pointerProbe, pointerEvents, touchQueue, postInput
+          }));
+        }
+        console.log("SILIKE IPA GUEST INPUT CONSUMED PASSED", JSON.stringify({
+          pointerProbe, pointerEvents, touchQueue, postInput
+        }));
         console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
           pointerProbe, pointerEvents, postInput
         }));
