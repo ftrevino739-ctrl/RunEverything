@@ -394,11 +394,11 @@ function bumpStateRev() {
     silike = client.get("/ios-runtime/silike.js")
     assert storage.status_code == home.status_code == silike.status_code == 200
     assert storage.headers["cross-origin-embedder-policy"] == "require-corp"
-    assert "runeverything-silike-\${session}" in storage.text
-    assert "runeverything.silike.\${session}.stateRev" in storage.text
+    assert "runeverything-silike-${session}" in storage.text
+    assert "runeverything.silike.${session}.stateRev" in storage.text
     assert "stateRevisionKey()" in storage.text
-    assert "silike-home-order-\${session}" in home.text
-    assert "silike.samples.\${session}" in silike.text
+    assert "silike-home-order-${session}" in home.text
+    assert "silike.samples.${session}" in silike.text
 
     invalid = client.get("/ios-runtime/?session=../../outside")
     assert invalid.status_code == 400
