@@ -464,6 +464,25 @@ try {
           bundle: upload.metadata?.["Bundle Identifier"]
         }));
 
+        // Seed an abandoned session (>30 days idle) so the next IPA runtime startup
+        // proves automatic expiry cleanup without touching active or shared storage.
+        const expiredSessionId = upload.id === "e".repeat(32) ? "d".repeat(32) : "e".repeat(32);
+        const seedExpiredSession = `(async () => {
+          const root = await navigator.storage.getDirectory();
+          const directory = await root.getDirectoryHandle("runeverything-silike-${expiredSessionId}", {create: true});
+          await directory.getFileHandle("expired-session-sentinel", {create: true});
+          const lastUsed = Date.now() - 31 * 24 * 60 * 60 * 1000;
+          localStorage.setItem("runeverything.silike." + ${JSON.stringify(expiredSessionId)} + ".lastUsed", String(lastUsed));
+          localStorage.setItem("runeverything.silike." + ${JSON.stringify(expiredSessionId)} + ".stateRev", "7");
+          localStorage.setItem("silike-home-order-" + ${JSON.stringify(expiredSessionId)}, "{}");
+          localStorage.setItem("silike.samples." + ${JSON.stringify(expiredSessionId)}, "1");
+          return JSON.stringify({sessionId: ${JSON.stringify(expiredSessionId)}, lastUsed});
+        })()`;
+        const seededExpiredRaw = await evaluate(seedExpiredSession, true);
+        const seededExpired = seededExpiredRaw ? JSON.parse(seededExpiredRaw) : null;
+        if (!seededExpired?.sessionId) throw new Error("Could not seed expired IPA session for the E2E test.");
+        console.log("IPA EXPIRED SESSION SEEDED", JSON.stringify(seededExpired));
+
         // Bind guest storage to this one-time upload. Disable bundled sample auto-installs
         // so this E2E can prove the externally uploaded IPA is the only installed app.
         const transferUrl = new URL("/ios-runtime/?present=readback&timing=1", apiBase);
@@ -599,6 +618,28 @@ try {
           throw new Error("Timed out waiting for isolated SiLike session " + expectedSession + ": " + JSON.stringify(latest));
         };
         const secondSessionHome = await waitForHome(otherSessionId);
+        const expiredSessionProbe = `(async () => {
+          const root = await navigator.storage.getDirectory();
+          let directoryPresent = false;
+          try {
+            await root.getDirectoryHandle("runeverything-silike-" + ${JSON.stringify(expiredSessionId)}, {create: false});
+            directoryPresent = true;
+          } catch (error) { if (error.name !== "NotFoundError") throw error; }
+          const keys = [
+            "runeverything.silike." + ${JSON.stringify(expiredSessionId)} + ".lastUsed",
+            "runeverything.silike." + ${JSON.stringify(expiredSessionId)} + ".stateRev",
+            "silike-home-order-" + ${JSON.stringify(expiredSessionId)},
+            "silike.samples." + ${JSON.stringify(expiredSessionId)}
+          ];
+          return JSON.stringify({directoryPresent, remainingKeys: keys.filter(key => localStorage.getItem(key) !== null)});
+        })()`;
+        const expiredSessionRaw = await evaluate(expiredSessionProbe, true);
+        const expiredSessionResult = expiredSessionRaw ? JSON.parse(expiredSessionRaw) : null;
+        if (!expiredSessionResult || expiredSessionResult.directoryPresent || expiredSessionResult.remainingKeys.length) {
+          throw new Error("An abandoned IPA session older than 30 days was not automatically removed: "
+            + JSON.stringify(expiredSessionResult));
+        }
+        console.log("IPA EXPIRED SESSION CLEANUP PASSED", JSON.stringify(expiredSessionResult));
         const secondSessionStorage = await inspectSessionStorage(otherSessionId);
         const secondSessionApps = secondSessionHome.apps.filter(app => app.bundle);
         if (secondSessionApps.length !== 0 || !secondSessionStorage?.directoryPresent
@@ -976,15 +1017,20 @@ try {
                 && order.dock[0] === "app.twoyi.silike.install";
             } catch {}
           }
+          const lastUsedKey = "runeverything.silike." + session + ".lastUsed";
+          const lastUsed = Number(localStorage.getItem(lastUsedKey) || 0);
+          const lastUsedIsRecent = Number.isFinite(lastUsed) && lastUsed > 0
+            && Date.now() - lastUsed < 120000;
           const keys = [
             "runeverything.silike." + session + ".stateRev",
             "silike.samples." + session
           ];
           const remainingKeys = keys.filter(key => localStorage.getItem(key) !== null);
           if (!homeOrderIsDefault) remainingKeys.push(homeOrderKey);
+          if (!lastUsedIsRecent) remainingKeys.push(lastUsedKey);
           return JSON.stringify({
             directoryPresent: !!directory, stateBytes, bundleNames, remainingKeys,
-            homeOrderIsDefault
+            homeOrderIsDefault, lastUsedIsRecent
           });
         })()`;
         const cleanupStorageRaw = await evaluate(cleanupStorageExpression, true);
