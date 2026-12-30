@@ -369,6 +369,10 @@ function bumpStateRev() {
 """,
         encoding="utf-8",
     )
+    (tmp_path / "preparation.js").write_text(
+        "    const bundleWorkerURL = URL.createObjectURL(bundleReader);\n",
+        encoding="utf-8",
+    )
     (tmp_path / "home.js").write_text("const ORDER_KEY = 'silike-home-order';\n", encoding="utf-8")
     (tmp_path / "silike.js").write_text(
         "async function installSamples() {\n    const key = 'silike.samples';\n}\n",
@@ -399,6 +403,13 @@ function bumpStateRev() {
     assert "stateRevisionKey()" in storage.text
     assert "silike-home-order-${session}" in home.text
     assert "silike.samples.${session}" in silike.text
+
+    preparation = client.get("/ios-runtime/preparation.js")
+    assert preparation.status_code == 200
+    assert preparation.headers["cross-origin-embedder-policy"] == "require-corp"
+    assert "runeverything-silike-${session}" in preparation.text
+    assert "workerSource.replace(sharedDirectory, scopedDirectory)" in preparation.text
+    assert "bundleWorkerBlob = new Blob([workerSource" in preparation.text
 
     invalid = client.get("/ios-runtime/?session=../../outside")
     assert invalid.status_code == 400
