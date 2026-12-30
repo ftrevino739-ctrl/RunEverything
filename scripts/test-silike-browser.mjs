@@ -274,6 +274,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
               actualBytes: image.size, markerText: markerText.slice(0, 80),
               markerBytes, expectedBytes
             };
+            self.__silikeImageStorageProbe = {state: "checking", imageName, ...lastObservation};
           } catch (error) {
             if (error.name !== "NotFoundError") throw error;
             lastObservation = {missingEntry: error.message, expectedBytes};
@@ -400,6 +401,9 @@ try {
       if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
       if (state.imageStorageProbe?.state === "pending") continue;
       if (!state.imageStorageProbe?.ok) {
+        if (state.imageStorageProbe?.state === "pending" || state.imageStorageProbe?.state === "checking") {
+          continue;
+        }
         throw new Error("SiLike's prepared system image was not fully persisted and verified in OPFS: " + JSON.stringify(state.imageStorageProbe));
       }
       if (!state.wasmProbe?.ok || state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
