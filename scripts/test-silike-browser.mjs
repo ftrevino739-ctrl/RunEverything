@@ -66,7 +66,7 @@ socket.addEventListener("message", event => {
           const original = response.base64Encoded
             ? Buffer.from(response.body, "base64").toString("utf8")
             : response.body;
-          const needle = "    const mod = run.module;\\n    while (pending.length && mod._silike_touch(...pending[0])) pending.shift();";
+          const needle = "    const mod = run.module;\n    while (pending.length && mod._silike_touch(...pending[0])) pending.shift();";
           const replacement = [
             "    const mod = run.module;",
             "    if (self.__runeverythingTouchProbeEnabled && !run.runeverythingTouchProbeInstalled) {",
@@ -82,7 +82,7 @@ socket.addEventListener("message", event => {
             "    }",
             "    while (pending.length && mod._silike_touch(...pending[0])) pending.shift();",
             "    if (self.__runeverythingTouchProbeEnabled && self.__runeverythingTouchProbe) self.__runeverythingTouchProbe.pending = pending.length;"
-          ].join("\\n");
+          ].join("\n");
           if (original.split(needle).length - 1 !== 1) {
             throw new Error("Pinned SiLike paint/touch instrumentation anchor was not unique.");
           }
