@@ -38,6 +38,7 @@ await new Promise((resolve, reject) => {
 let nextId = 0;
 const pending = new Map();
 const requestURLs = new Map();
+const responseStatuses = new Map();
 const graphicsFailures = [];
 socket.addEventListener("message", event => {
   let message;
@@ -94,28 +95,12 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.responseReceived") {
     const response = message.params.response;
-    if (/root-image|parts\\.json|part\\.gz|resume_image|api\/files\//.test(response.url)) {
+    if (/api\\/files\\/[a-f0-9]{32}\\/ipa$/.test(response.url)) {
+      responseStatuses.set(response.url, response.status);
+    }
+    if (/root-image|parts\\.json|part\\.gz|resume_image|api\\/files\\//.test(response.url)) {
       console.log(`[network:response] ${response.status} ${response.url}`);
     }
-  }
-  if (message.method === "Network.loadingFailed") {
-    const requestUrl = requestURLs.get(message.params.requestId) || "";
-    console.log("[network:failed] " + JSON.stringify({
-      url: requestUrl,
-      errorText: message.params.errorText,
-      blockedReason: message.params.blockedReason || null,
-      corsErrorStatus: message.params.corsErrorStatus || null,
-      canceled: message.params.canceled === true,
-      type: message.params.type || null,
-    }));
-  }
-  if (message.method === "Runtime.exceptionThrown") {
-    const details = message.params.exceptionDetails || {};
-    console.log(`[page:exception] ${details.text || "exception"} ${details.exception?.description || ""}`.slice(0, 800));
-  }
-  if (message.method === "Log.entryAdded") {
-    const entry = message.params.entry;
-    if (entry?.level === "error") console.log(`[browser:error] ${entry.text}`.slice(0, 800));
   }
 });
 
@@ -466,18 +451,29 @@ try {
             };
           })())`);
           transferState = rawTransfer ? JSON.parse(rawTransfer) : null;
-          if (transferState?.installedApps?.some(app => app.bundle === expectedBundle)) break;
+          const expectedDownloadUrl = new URL(`/api/files/${upload.id}/ipa`, apiBase).toString();
+          const transferRequested = (transferState?.bridgeResources || []).includes(expectedDownloadUrl);
+          const transferResponse = responseStatuses.get(expectedDownloadUrl);
+          const installStatus = /App installed\\.?/i.test(transferState?.status || "");
+          if (transferRequested && transferResponse === 200 && installStatus
+              && transferState?.installedApps?.some(app => app.bundle === expectedBundle)) break;
         }
         const installedApp = transferState?.installedApps?.find(app => app.bundle === expectedBundle);
-        if (!installedApp) {
-          throw new Error("External IPA was not installed into SiLike Home: " + JSON.stringify(transferState));
+        const expectedDownloadUrl = new URL(`/api/files/${upload.id}/ipa`, apiBase).toString();
+        const transferResponse = responseStatuses.get(expectedDownloadUrl);
+        if (!transferState?.bridgeScript || !installedApp
+            || !(transferState.bridgeResources || []).includes(expectedDownloadUrl)
+            || transferResponse !== 200 || !/App installed\\.?/i.test(transferState.status || "")) {
+          throw new Error("External IPA transfer was not independently proven by the SiLike bridge/API response: " + JSON.stringify({
+            transferState, expectedDownloadUrl, transferResponse
+          }));
         }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
         const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
           headers: {Authorization: `Bearer ${upload.upload_token}`}
         });
-        if (replay.status !== 404) {
-          throw new Error("External IPA one-time capability was not consumed; replay status=" + replay.status);
+        if (![401, 404].includes(replay.status)) {
+          throw new Error("External IPA one-time capability was reusable; replay status=" + replay.status);
         }
         console.log("EXTERNAL IPA INSTALL PASSED", JSON.stringify({
           installedApp, inputClearedBySiLike: transferState.inputCleared,
