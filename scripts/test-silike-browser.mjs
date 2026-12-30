@@ -132,14 +132,19 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeIpaInputEvents = [];
-    self.__silikeTouchQueue = {enqueued: [], consumed: []};
+    self.__silikeTouchQueue = {dispatches: [], pushCalls: [], enqueued: [], consumed: []};
     const silikeTouchQueues = new WeakSet();
     const nativeArrayPush = Array.prototype.push;
     const nativeArrayShift = Array.prototype.shift;
     self.__runeverythingPointerDispatchType = null;
+    self.__runeverythingInputProbeWindow = false;
     for (const [eventName, type] of [["pointerdown", 1], ["pointermove", 2], ["pointerup", 3], ["pointercancel", 4]]) {
-      document.addEventListener(eventName, () => {
+      document.addEventListener(eventName, event => {
         self.__runeverythingPointerDispatchType = type;
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.dispatches, [{
+          type, pointerType: event.pointerType || "", target: event.target?.id || "",
+          button: Number.isInteger(event.button) ? event.button : null
+        }]);
         queueMicrotask(() => {
           if (self.__runeverythingPointerDispatchType === type) {
             self.__runeverythingPointerDispatchType = null;
@@ -149,14 +154,23 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     }
     Array.prototype.push = function(...items) {
       const dispatchType = self.__runeverythingPointerDispatchType;
-      if (dispatchType !== null) {
+      const probeWindow = self.__runeverythingInputProbeWindow === true;
+      if (probeWindow) {
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.pushCalls, [{
+          dispatchType,
+          items: items.map(item => Array.isArray(item)
+            ? {kind: "array", values: item.slice(0, 4)}
+            : {kind: typeof item})
+        }]);
+      }
+      if (probeWindow) {
         for (const item of items) {
-          if (Array.isArray(item) && item.length === 4 && item[0] === dispatchType
+          if (Array.isArray(item) && item.length === 4 && [1, 2, 3, 4].includes(item[0])
               && Number.isInteger(item[1]) && Number.isFinite(item[2]) && Number.isFinite(item[3])) {
             silikeTouchQueues.add(this);
-            self.__silikeTouchQueue.enqueued.push({
-              type: item[0], finger: item[1], x: item[2], y: item[3]
-            });
+            Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.enqueued, [{
+              type: item[0], finger: item[1], x: item[2], y: item[3], dispatchType
+            }]);
           }
         }
       }
@@ -166,12 +180,9 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       const tracked = silikeTouchQueues.has(this);
       const item = Reflect.apply(nativeArrayShift, this, args);
       if (tracked && Array.isArray(item) && item.length === 4) {
-        self.__silikeTouchQueue.consumed.push({
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.consumed, [{
           type: item[0], finger: item[1], x: item[2], y: item[3]
-        });
-        if (self.__silikeTouchQueue.consumed.length > 100) {
-          self.__silikeTouchQueue.consumed.shift();
-        }
+        }]);
       }
       return item;
     };
@@ -718,6 +729,7 @@ try {
           const canvas = [document.querySelector("#screen"), document.querySelector("#gpu-screen")]
             .find(node => node && !node.hidden);
           if (!canvas) return {ok: false, reason: "no-visible-app-canvas"};
+          self.__runeverythingInputProbeWindow = true;
           self.__runeverythingPointerEvents = [];
           const record = event => self.__runeverythingPointerEvents.push({
             type: event.type, pointerType: event.pointerType
@@ -768,7 +780,16 @@ try {
         if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
-        const touchQueueRaw = await evaluate("JSON.stringify(self.__silikeTouchQueue || {})");
+        const touchQueueRaw = await evaluate(`JSON.stringify((() => {
+          self.__runeverythingInputProbeWindow = false;
+          const leave = document.querySelector("#leave");
+          return {
+            ...(self.__silikeTouchQueue || {}),
+            pointerDispatchType: self.__runeverythingPointerDispatchType,
+            leaveDisabled: !!leave?.disabled,
+            leaveHidden: !!leave?.hidden
+          };
+        })())`);
         const touchQueue = touchQueueRaw ? JSON.parse(touchQueueRaw) : {};
         const consumedDown = (touchQueue.consumed || []).some(item => item.type === 1);
         const consumedUp = (touchQueue.consumed || []).some(item => item.type === 3);
