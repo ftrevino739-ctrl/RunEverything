@@ -509,7 +509,6 @@ try {
             || !(transferState.bridgeResources || []).includes(expectedDownloadUrl)
             || transferResponse !== 200 || !inputEvent || !transferState.inputCleared
             || transferState.sessionId !== upload.id
-            || transferState.sessionId !== upload.id
             || !/App installed\.?/i.test(transferState.status || "")) {
           throw new Error("External IPA did not demonstrably reach SiLike's installer input: " + JSON.stringify({
             transferState, expectedDownloadUrl, transferResponse,
