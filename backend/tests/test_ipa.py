@@ -394,6 +394,53 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
     assert replay.status_code == 404
 
 
+def test_ipa_cleanup_removes_expired_upload_but_keeps_fresh_upload(tmp_path, monkeypatch):
+    import os
+    import time
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "60")
+    monkeypatch.setattr(main, "authenticate_internal", lambda authorization: None)
+
+    async def fake_call_runner(method, path, json_data=None):
+        assert method == "POST"
+        assert path == "/internal/maintenance/cleanup"
+
+        class RunnerResponse:
+            @staticmethod
+            def json():
+                return {"removed": []}
+
+        return RunnerResponse()
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
+
+    expired_id = "a" * 32
+    fresh_id = "b" * 32
+    expired_ipa = tmp_path / f"{expired_id}.ipa"
+    expired_token = tmp_path / f"{expired_id}.upload-token"
+    fresh_ipa = tmp_path / f"{fresh_id}.ipa"
+    fresh_token = tmp_path / f"{fresh_id}.upload-token"
+    expired_ipa.write_bytes(b"expired-ipa")
+    expired_token.write_text("expired-capability-digest", encoding="ascii")
+    fresh_ipa.write_bytes(b"fresh-ipa")
+    fresh_token.write_text("fresh-capability-digest", encoding="ascii")
+    old_time = time.time() - 120
+    os.utime(expired_token, (old_time, old_time))
+
+    response = TestClient(main.app).post(
+        "/internal/maintenance/cleanup",
+        headers={"Authorization": "Bearer test-internal-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["expired_uploads"] == 1
+    assert not expired_ipa.exists()
+    assert not expired_token.exists()
+    assert fresh_ipa.is_file()
+    assert fresh_token.is_file()
+
+
 def make_macho_arm64(*, cryptid=0, signed=False, linked_libraries=()):
     commands = [
         struct.pack("<IIIIII", 0x2C, 24, 4096, 1024, cryptid, 0),
