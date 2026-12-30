@@ -178,6 +178,22 @@ function bumpStateRev() {
 }""",
             ),
         )
+    elif asset_name == "preparation.js":
+        replacements = ((
+            "    const bundleWorkerURL = URL.createObjectURL(bundleReader);",
+            """    let bundleWorkerBlob = bundleReader;
+    const session = globalThis.__runeverythingSession;
+    if (typeof session === 'string' && /^[a-f0-9]{32}$/.test(session)) {
+        const workerSource = await bundleReader.text();
+        const sharedDirectory = "const silike = await root.getDirectoryHandle('silike', {create: true});";
+        const scopedDirectory = `const silike = await root.getDirectoryHandle('runeverything-silike-${session}', {create: true});`;
+        if (workerSource.split(sharedDirectory).length !== 2) {
+            throw new Error('Pinned SiLike bundle worker does not match the expected session-scoping anchor.');
+        }
+        bundleWorkerBlob = new Blob([workerSource.replace(sharedDirectory, scopedDirectory)], {type: 'text/javascript'});
+    }
+    const bundleWorkerURL = URL.createObjectURL(bundleWorkerBlob);""",
+        ),)
     elif asset_name == "home.js":
         replacements = ((
             "const ORDER_KEY = 'silike-home-order';",
@@ -224,7 +240,7 @@ def silike_asset_response(asset_path: str, *, document: bool = False) -> Respons
         # isolation policy as the document when COEP=require-corp is active.
         headers["Cross-Origin-Embedder-Policy"] = "require-corp"
 
-    if path.name in {"storage.js", "home.js", "silike.js"}:
+    if path.name in {"storage.js", "preparation.js", "home.js", "silike.js"}:
         try:
             source = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
