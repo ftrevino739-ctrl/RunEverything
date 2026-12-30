@@ -51,6 +51,14 @@ socket.addEventListener("message", event => {
     else request.resolve(message.result);
     return;
   }
+  if (message.method === "Page.javascriptDialogOpening") {
+    const dialog = message.params;
+    if (dialog.type === "confirm" && /^Clear this IPA session\\?/.test(dialog.message || "")) {
+      void send("Page.handleJavaScriptDialog", {accept: true}).catch(error => {
+        console.log("[dialog:error] " + error.message);
+      });
+    }
+  }
   if (message.method === "Fetch.requestPaused") {
     const paused = message.params;
     const requestId = paused.requestId;
@@ -887,6 +895,85 @@ try {
           sample: renderedSample,
           launchState: renderedState,
           attempts,
+        }));
+
+        const cleanupSessionIdRaw = await evaluate("JSON.stringify(new URL(location.href).searchParams.get('session') || '')");
+        const cleanupSessionId = cleanupSessionIdRaw ? JSON.parse(cleanupSessionIdRaw) : "";
+        if (!/^[a-f0-9]{32}$/.test(cleanupSessionId)) {
+          throw new Error("The restored IPA runtime does not expose its session id for cleanup verification.");
+        }
+        const clearButtonClicked = await evaluate(`(() => {
+          const button = document.querySelector('#device [aria-label="Clear this IPA session"]');
+          if (!button || button.disabled) return false;
+          button.click();
+          return true;
+        })()`);
+        if (!clearButtonClicked) throw new Error("The active IPA session did not expose its clear-session control.");
+
+        let cleanupState = null;
+        const cleanupDeadline = Date.now() + 90000;
+        while (Date.now() < cleanupDeadline) {
+          await delay(500);
+          const raw = await evaluate(`JSON.stringify((() => ({
+            sessionId: globalThis.__runeverythingSession || "",
+            launcherVisible: !!document.querySelector("#launcher") && !document.querySelector("#launcher").hidden,
+            apps: [...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
+              bundle: node.getAttribute("data-bundle"),
+              name: node.querySelector(".app-name")?.textContent || ""
+            })),
+            imageStorageProbe: self.__silikeImageStorageProbe || null,
+            wasmProbe: self.__silikeWasmProbe || null,
+            retryVisible: !!document.querySelector("#prepare-retry") && !document.querySelector("#prepare-retry").hidden
+          }))())`);
+          try { cleanupState = raw ? JSON.parse(raw) : null; } catch { cleanupState = null; }
+          if (cleanupState?.retryVisible) throw new Error("SiLike could not restart after clearing its IPA session: "
+            + JSON.stringify(cleanupState));
+          if (cleanupState?.sessionId === cleanupSessionId && cleanupState.launcherVisible
+              && cleanupState.imageStorageProbe?.ok && cleanupState.wasmProbe?.ok
+              && cleanupState.apps.length === 0) break;
+        }
+        if (!cleanupState || cleanupState.sessionId !== cleanupSessionId || !cleanupState.launcherVisible
+            || !cleanupState.imageStorageProbe?.ok || !cleanupState.wasmProbe?.ok
+            || cleanupState.apps.length !== 0) {
+          throw new Error("The IPA session did not return as a clean Home after data removal: "
+            + JSON.stringify(cleanupState));
+        }
+
+        const cleanupStorageExpression = `(async () => {
+          const session = ${JSON.stringify(cleanupSessionId)};
+          const root = await navigator.storage.getDirectory();
+          const directoryName = "runeverything-silike-" + session;
+          let directory = null;
+          try { directory = await root.getDirectoryHandle(directoryName, {create: false}); }
+          catch (error) { if (error.name !== "NotFoundError") throw error; }
+          let stateBytes = 0;
+          const bundleNames = [];
+          if (directory) {
+            try {
+              stateBytes = (await (await directory.getFileHandle("state-v1", {create: false})).getFile()).size;
+            } catch (error) { if (error.name !== "NotFoundError") throw error; }
+            try {
+              const bundles = await directory.getDirectoryHandle("bundles", {create: false});
+              for await (const name of bundles.keys()) if (name.endsWith(".pack")) bundleNames.push(name);
+            } catch (error) { if (error.name !== "NotFoundError") throw error; }
+          }
+          const keys = [
+            `runeverything.silike.${session}.stateRev`,
+            `silike-home-order-${session}`,
+            `silike.samples.${session}`
+          ];
+          const remainingKeys = keys.filter(key => localStorage.getItem(key) !== null);
+          return JSON.stringify({directoryPresent: !!directory, stateBytes, bundleNames, remainingKeys});
+        })()`;
+        const cleanupStorageRaw = await evaluate(cleanupStorageExpression, true);
+        const cleanedStorage = cleanupStorageRaw ? JSON.parse(cleanupStorageRaw) : null;
+        if (!cleanedStorage || cleanedStorage.stateBytes !== 0 || cleanedStorage.bundleNames.length !== 0
+            || cleanedStorage.remainingKeys.length !== 0) {
+          throw new Error("IPA session cleanup left guest files or localStorage keys behind: "
+            + JSON.stringify(cleanedStorage));
+        }
+        console.log("IPA SESSION CLEANUP PASSED", JSON.stringify({
+          sessionId: cleanupSessionId, cleanedStorage, sharedImageStillAvailable: cleanupState.imageStorageProbe.ok
         }));
       }
       break;
