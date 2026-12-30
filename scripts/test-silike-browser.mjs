@@ -866,14 +866,14 @@ try {
           }));
         }
 
-        const relaunched = await evaluate(`() => {
+        const relaunched = await evaluate(`(() => {
           const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
             node => node.getAttribute("data-bundle") === ${JSON.stringify(renderedSample.bundle)}
           );
           if (!app || app.disabled) return false;
           app.click();
           return true;
-        }`);
+        })()`);
         if (!relaunched) {
           throw new Error("The IPA remained listed after reload but could not be launched again: "
             + JSON.stringify({bundle: renderedSample.bundle, apps: reloadHome.apps}));
