@@ -76,11 +76,6 @@ function createBrowser({
     Storage: FakeStorage,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
     localStorage,
-    localStorage: {
-      getItem(key) { return storage.has(key) ? storage.get(key) : null; },
-      setItem(key, value) { storage.set(String(key), String(value)); },
-      removeItem(key) { storage.delete(key); },
-    },
     addEventListener(type, listener) {
       const listeners = pageListeners.get(type) || [];
       listeners.push(listener);
