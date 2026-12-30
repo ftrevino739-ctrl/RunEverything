@@ -95,10 +95,10 @@ socket.addEventListener("message", event => {
   }
   if (message.method === "Network.responseReceived") {
     const response = message.params.response;
-    if (/api\\/files\\/[a-f0-9]{32}\\/ipa$/.test(response.url)) {
+    if (/api\/files\/[a-f0-9]{32}\/ipa$/.test(response.url)) {
       responseStatuses.set(response.url, response.status);
     }
-    if (/root-image|parts\\.json|part\\.gz|resume_image|api\\/files\\//.test(response.url)) {
+    if (/root-image|parts\.json|part\.gz|resume_image|api\/files\//.test(response.url)) {
       console.log(`[network:response] ${response.status} ${response.url}`);
     }
   }
@@ -454,7 +454,7 @@ try {
           const expectedDownloadUrl = new URL(`/api/files/${upload.id}/ipa`, apiBase).toString();
           const transferRequested = (transferState?.bridgeResources || []).includes(expectedDownloadUrl);
           const transferResponse = responseStatuses.get(expectedDownloadUrl);
-          const installStatus = /App installed\\.?/i.test(transferState?.status || "");
+          const installStatus = /App installed\.?/i.test(transferState?.status || "");
           if (transferRequested && transferResponse === 200 && installStatus
               && transferState?.installedApps?.some(app => app.bundle === expectedBundle)) break;
         }
@@ -463,7 +463,7 @@ try {
         const transferResponse = responseStatuses.get(expectedDownloadUrl);
         if (!transferState?.bridgeScript || !installedApp
             || !(transferState.bridgeResources || []).includes(expectedDownloadUrl)
-            || transferResponse !== 200 || !/App installed\\.?/i.test(transferState.status || "")) {
+            || transferResponse !== 200 || !/App installed\.?/i.test(transferState.status || "")) {
           throw new Error("External IPA transfer was not independently proven by the SiLike bridge/API response: " + JSON.stringify({
             transferState, expectedDownloadUrl, transferResponse
           }));
