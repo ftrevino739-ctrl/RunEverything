@@ -201,6 +201,18 @@ try {
     }
     Write-Host "Puente Metal AIR instalado y verificado: $($BridgeRelease.tag_name)" -ForegroundColor Green
 
+    $GpuPatcherPath = Join-Path $RepositoryRoot "scripts\patch-silike-gpu.py"
+    $GpuModulePath = Join-Path $StagingPath "gpu.js"
+    Write-Host "Integrando el compilador Metal AIR en gpu.js..." -ForegroundColor Cyan
+    & python $GpuPatcherPath $GpuModulePath
+    if ($LASTEXITCODE -ne 0) {
+        throw "No se pudo aplicar el puente Metal AIR al módulo gpu.js."
+    }
+    $GpuModule = Get-Content -LiteralPath $GpuModulePath -Raw
+    if (-not $GpuModule.Contains("// RunEverything AIR-to-WGSL bridge integration")) {
+        throw "gpu.js no contiene la integración Metal AIR esperada."
+    }
+
     $Prepared = Get-Content -LiteralPath (Join-Path $StagingPath "prepared.json") -Raw | ConvertFrom-Json
     $RuntimeId = [string]$Prepared.runtime.id
     if ($RuntimeId -notmatch "^[a-f0-9]{64}$" -or $Prepared.runtime.base -cne "./runtime/$RuntimeId/") {
