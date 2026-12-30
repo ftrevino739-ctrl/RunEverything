@@ -609,6 +609,22 @@ def test_ipa_download_rejects_wrong_token_without_consuming_valid_capability(tmp
     data = upload.json()
     package = tmp_path / f'{data["id"]}.ipa'
     token = tmp_path / f'{data["id"]}.upload-token'
+    second_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("another.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert second_upload.status_code == 200
+    other = second_upload.json()
+    other_package = tmp_path / f'{other["id"]}.ipa'
+    other_token = tmp_path / f'{other["id"]}.upload-token'
+
+    cross_upload = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": f'Bearer {other["upload_token"]}'},
+    )
+    assert cross_upload.status_code == 401
+    assert package.is_file() and token.is_file()
+    assert other_package.is_file() and other_token.is_file()
 
     rejected = client.get(
         f'/api/files/{data["id"]}/ipa',
