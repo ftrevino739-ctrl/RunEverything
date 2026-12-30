@@ -87,4 +87,7 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.ok(app.includes("packageStatus.textContent = message"));
   assert.ok(app.includes("SiLike está preparando su sistema"));
   assert.ok(app.includes("scripts/install-silike-runtime.py"));
+  assert.ok(app.includes("equipo que ejecuta la API"));
+  assert.ok(app.includes("imagen de compatibilidad"));
+  assert.ok(app.includes("no se necesita un IPSW de Apple"));
 });
