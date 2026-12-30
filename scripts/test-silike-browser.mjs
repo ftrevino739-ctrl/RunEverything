@@ -40,6 +40,7 @@ const pending = new Map();
 const requestURLs = new Map();
 const responseStatuses = new Map();
 const graphicsFailures = [];
+let touchInstrumentation = {status: "waiting-for-silike-module"};
 socket.addEventListener("message", event => {
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
@@ -49,6 +50,62 @@ socket.addEventListener("message", event => {
     if (message.error) request.reject(new Error(message.error.message));
     else request.resolve(message.result);
     return;
+  }
+  if (message.method === "Fetch.requestPaused") {
+    const paused = message.params;
+    const requestId = paused.requestId;
+    const requestUrl = paused.request?.url || "";
+    if (!/\/ios-runtime\/silike\.js(?:[?#]|$)/.test(requestUrl) || !paused.responseStatusCode) {
+      void send("Fetch.continueResponse", {requestId}).catch(error => {
+        touchInstrumentation = {status: "error", reason: "Could not continue intercepted response: " + error.message};
+      });
+    } else {
+      void (async () => {
+        try {
+          const response = await send("Fetch.getResponseBody", {requestId});
+          const original = response.base64Encoded
+            ? Buffer.from(response.body, "base64").toString("utf8")
+            : response.body;
+          const needle = "    const mod = run.module;\\n    while (pending.length && mod._silike_touch(...pending[0])) pending.shift();";
+          const replacement = [
+            "    const mod = run.module;",
+            "    if (self.__runeverythingTouchProbeEnabled && !run.runeverythingTouchProbeInstalled) {",
+            "        const probe = self.__runeverythingTouchProbe = {initialPending: pending.length, pending: pending.length, calls: [], installed: true};",
+            "        const originalTouch = mod._silike_touch;",
+            "        mod._silike_touch = function (...args) {",
+            "            const accepted = originalTouch.apply(this, args);",
+            "            probe.calls.push({type: Number(args[0]), accepted: Boolean(accepted)});",
+            "            if (probe.calls.length > 100) probe.calls.shift();",
+            "            return accepted;",
+            "        };",
+            "        run.runeverythingTouchProbeInstalled = true;",
+            "    }",
+            "    while (pending.length && mod._silike_touch(...pending[0])) pending.shift();",
+            "    if (self.__runeverythingTouchProbeEnabled && self.__runeverythingTouchProbe) self.__runeverythingTouchProbe.pending = pending.length;"
+          ].join("\\n");
+          if (original.split(needle).length - 1 !== 1) {
+            throw new Error("Pinned SiLike paint/touch instrumentation anchor was not unique.");
+          }
+          const modified = original.replace(needle, replacement);
+          const headers = (paused.responseHeaders || []).filter(header =>
+            !/^(content-length|content-encoding|content-md5|etag)$/i.test(header.name)
+          );
+          await send("Fetch.fulfillRequest", {
+            requestId,
+            responseCode: paused.responseStatusCode,
+            responsePhrase: paused.responseStatusText,
+            responseHeaders: headers,
+            body: Buffer.from(modified, "utf8").toString("base64")
+          });
+          touchInstrumentation = {status: "patched", url: requestUrl, originalBytes: Buffer.byteLength(original), patchedBytes: Buffer.byteLength(modified)};
+          console.log("[instrumentation] Patched pinned SiLike module to observe guest _silike_touch consumption.");
+        } catch (error) {
+          touchInstrumentation = {status: "error", reason: String(error?.stack || error)};
+          console.log("[instrumentation:error] " + touchInstrumentation.reason.slice(0, 1000));
+          try { await send("Fetch.continueResponse", {requestId}); } catch {}
+        }
+      })();
+    }
   }
   if (message.method === "Runtime.consoleAPICalled") {
     const args = message.params.args || [];
@@ -126,6 +183,9 @@ await send("Runtime.enable");
 await send("Page.enable");
 await send("Log.enable");
 await send("Network.enable");
+await send("Fetch.enable", {
+  patterns: [{urlPattern: "*://*/ios-runtime/silike.js*", requestStage: "Response"}]
+});
 await send("Page.addScriptToEvaluateOnNewDocument", {
   source: `(() => {
     const NativeWorker = self.Worker;
@@ -637,30 +697,28 @@ try {
           writeFileSync(sampleScreenshotPath, Buffer.from(sampleShot.data, "base64"));
         }
 
-        // Instrument SiLike's real WebAssembly touch export before dispatching input.
-        // A DOM pointer listener alone is not enough: the guest must accept and drain
-        // both the down and up records from the page's pending queue.
-        const touchHookRaw = await evaluate(`JSON.stringify((() => {
-          const module = active?.module;
-          if (!module || typeof module._silike_touch !== "function") {
-            return {ok: false, reason: "active guest _silike_touch export is unavailable"};
-          }
-          if (!self.__runeverythingTouchProbe) {
-            const original = module._silike_touch;
-            const probe = {initialPending: pending.length, calls: []};
-            module._silike_touch = (...args) => {
-              const accepted = original(...args);
-              probe.calls.push({type: Number(args[0]), accepted: Boolean(accepted)});
-              if (probe.calls.length > 100) probe.calls.shift();
-              return accepted;
-            };
-            self.__runeverythingTouchProbe = probe;
-          }
-          return {ok: true, initialPending: pending.length};
-        })())`);
+        // Arm the probe inserted into SiLike's own ES module scope. Runtime.evaluate
+        // cannot see module-private lexical bindings such as active/pending.
+        const touchHookRaw = await evaluate(`JSON.stringify({
+          enabled: (self.__runeverythingTouchProbeEnabled = true),
+          instrumentation: self.__runeverythingTouchProbe || null
+        })`);
         const touchHook = touchHookRaw ? JSON.parse(touchHookRaw) : null;
-        if (!touchHook?.ok) {
-          throw new Error("Could not instrument SiLike's guest touch export: " + JSON.stringify(touchHook));
+        if (!touchHook?.enabled || touchInstrumentation.status !== "patched") {
+          throw new Error("SiLike guest touch instrumentation was not installed: " + JSON.stringify({
+            touchHook, touchInstrumentation
+          }));
+        }
+        let installedProbe = null;
+        const hookDeadline = Date.now() + 5000;
+        while (Date.now() < hookDeadline) {
+          const rawProbe = await evaluate("JSON.stringify(self.__runeverythingTouchProbe || null)");
+          installedProbe = rawProbe ? JSON.parse(rawProbe) : null;
+          if (installedProbe?.installed) break;
+          await delay(100);
+        }
+        if (!installedProbe?.installed) {
+          throw new Error("SiLike paint loop did not install the guest touch probe: " + JSON.stringify(touchInstrumentation));
         }
 
         // Exercise SiLike's actual canvas pointer listeners with Chrome input events.
@@ -707,11 +765,7 @@ try {
         let touchState = null;
         const touchDeadline = Date.now() + 5000;
         while (Date.now() < touchDeadline) {
-          const touchStateRaw = await evaluate(`JSON.stringify({
-            initialPending: self.__runeverythingTouchProbe?.initialPending ?? null,
-            pending: pending.length,
-            calls: self.__runeverythingTouchProbe?.calls || []
-          })`);
+          const touchStateRaw = await evaluate("JSON.stringify(self.__runeverythingTouchProbe || null)");
           touchState = touchStateRaw ? JSON.parse(touchStateRaw) : null;
           const acceptedTypes = new Set((touchState?.calls || [])
             .filter(call => call.accepted).map(call => call.type));
