@@ -177,7 +177,7 @@ jobs:
           name: silike-browser-boot-evidence
           path: |
             ${{ runner.temp }}/silike-home.png
-            ${{ runner.temp }}/silike-sample-app.png
+            ${{ runner.temp }}/silike-external-app.png
             ${{ runner.temp }}/silike-api.log
             ${{ runner.temp }}/silike-chrome.log
           if-no-files-found: ignore
