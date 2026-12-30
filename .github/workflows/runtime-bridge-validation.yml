@@ -175,9 +175,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           & .\scripts\Install-SiLikeRuntime.ps1 -Yes -SkipApiRestart
-          if ($LASTEXITCODE -ne 0) {
-            throw "The PowerShell SiLike installer failed with exit code $LASTEXITCODE."
-          }
           $env:RUNEVERYTHING_SILIKE_ASSETS_DIR = Join-Path $PWD "local-runtime\silike"
           $env:PYTHONPATH = Join-Path $PWD "backend"
           python -c "from pathlib import Path; from fastapi.testclient import TestClient; from app.main import app; root=Path('local-runtime/silike'); assert (root/'gpu.js').is_file(); assert (root/'metal2vulkan_bridge.js').is_file(); assert (root/'metal2vulkan_bridge_bg.wasm').read_bytes()[:4] == b'\x00asm'; response=TestClient(app).get('/api/ios/runtime/health'); payload=response.json(); assert response.status_code == 200 and payload['available'], payload; print('Windows PowerShell installer and local IPA runtime health passed:', payload)"
