@@ -965,13 +965,27 @@ try {
               for await (const name of bundles.keys()) if (name.endsWith(".pack")) bundleNames.push(name);
             } catch (error) { if (error.name !== "NotFoundError") throw error; }
           }
+          const homeOrderKey = "silike-home-order-" + session;
+          const orderValue = localStorage.getItem(homeOrderKey);
+          let homeOrderIsDefault = orderValue === null;
+          if (orderValue !== null) {
+            try {
+              const order = JSON.parse(orderValue);
+              homeOrderIsDefault = Array.isArray(order.grid) && order.grid.length === 0
+                && Array.isArray(order.dock) && order.dock.length === 1
+                && order.dock[0] === "app.twoyi.silike.install";
+            } catch {}
+          }
           const keys = [
             "runeverything.silike." + session + ".stateRev",
-            "silike-home-order-" + session,
             "silike.samples." + session
           ];
           const remainingKeys = keys.filter(key => localStorage.getItem(key) !== null);
-          return JSON.stringify({directoryPresent: !!directory, stateBytes, bundleNames, remainingKeys});
+          if (!homeOrderIsDefault) remainingKeys.push(homeOrderKey);
+          return JSON.stringify({
+            directoryPresent: !!directory, stateBytes, bundleNames, remainingKeys,
+            homeOrderIsDefault
+          });
         })()`;
         const cleanupStorageRaw = await evaluate(cleanupStorageExpression, true);
         const cleanedStorage = cleanupStorageRaw ? JSON.parse(cleanupStorageRaw) : null;
