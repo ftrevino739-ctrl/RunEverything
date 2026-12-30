@@ -196,6 +196,33 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         self.__silikeOpfsProbe = {ok: false, name: error.name, message: error.message};
       }
     })();
+    self.__silikeImageStorageProbe = {state: "pending"};
+    (async () => {
+      try {
+        const response = await fetch("/ios-runtime/prepared.json", {cache: "no-store"});
+        if (!response.ok) throw new Error("prepared.json HTTP " + response.status);
+        const manifest = await response.json();
+        const expectedBytes = manifest?.root?.bytes;
+        const imageId = manifest?.root?.id;
+        if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0
+            || typeof imageId !== "string" || !/^[a-f0-9]{64}$/.test(imageId)) {
+          throw new Error("Invalid prepared root-image metadata");
+        }
+        const root = await navigator.storage.getDirectory();
+        const directory = await root.getDirectoryHandle("silike-images");
+        const imageName = "image-" + imageId;
+        const image = await (await directory.getFileHandle(imageName)).getFile();
+        const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
+        const markerBytes = Number(await marker.text());
+        const persisted = await navigator.storage.persisted?.().catch(() => false) ?? false;
+        self.__silikeImageStorageProbe = {
+          ok: image.size === expectedBytes && markerBytes === expectedBytes,
+          imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+        };
+      } catch (error) {
+        self.__silikeImageStorageProbe = {ok: false, name: error.name, message: error.message};
+      }
+    })();
     self.__silikeWasmProbe = {state: "pending"};
     (async () => {
       try {
@@ -254,6 +281,7 @@ const expression = `JSON.stringify((() => {
     workerErrors: self.__silikeWorkerErrors || [],
     pageErrors: self.__silikePageErrors || [],
     opfsProbe: self.__silikeOpfsProbe || {state: "not-run"},
+    imageStorageProbe: self.__silikeImageStorageProbe || {state: "not-run"},
     wasmProbe: self.__silikeWasmProbe || {state: "not-run"},
       resumeFetchProbe: self.__silikeResumeFetchProbe || {state: "not-run"},
     };
@@ -286,6 +314,7 @@ try {
       status: state.status,
       retryVisible: state.retryVisible,
       opfsProbe: state.opfsProbe,
+      imageStorageProbe: state.imageStorageProbe,
       wasmProbe: state.wasmProbe,
       resumeFetchProbe: state.resumeFetchProbe,
     });
@@ -306,6 +335,9 @@ try {
       }
       if (!state.gpuProbe?.available || !state.gpuProbe?.device) throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
       if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
+      if (!state.imageStorageProbe?.ok) {
+        throw new Error("SiLike's prepared system image was not fully persisted and verified in OPFS: " + JSON.stringify(state.imageStorageProbe));
+      }
       if (!state.wasmProbe?.ok || state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
       if (screenshotPath) {
         const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
