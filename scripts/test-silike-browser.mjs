@@ -530,14 +530,16 @@ try {
         }));
 
         const inspectSessionStorage = async sessionId => {
-          const expression = `JSON.stringify((async () => {
+          const expression = `(async () => {
             const session = ${JSON.stringify(sessionId)};
             const root = await navigator.storage.getDirectory();
             const directoryName = "runeverything-silike-" + session;
             let directory = null;
             try { directory = await root.getDirectoryHandle(directoryName, {create: false}); }
             catch (error) { if (error.name !== "NotFoundError") throw error; }
-            if (!directory) return {sessionId: session, directoryName, directoryPresent: false, stateBytes: 0, bundleNames: []};
+            if (!directory) return JSON.stringify({
+              sessionId: session, directoryName, directoryPresent: false, stateBytes: 0, bundleNames: []
+            });
             let stateBytes = 0;
             try {
               stateBytes = (await (await directory.getFileHandle("state-v1", {create: false})).getFile()).size;
@@ -547,8 +549,8 @@ try {
               const bundles = await directory.getDirectoryHandle("bundles", {create: false});
               for await (const name of bundles.keys()) if (name.endsWith(".pack")) bundleNames.push(name);
             } catch (error) { if (error.name !== "NotFoundError") throw error; }
-            return {sessionId: session, directoryName, directoryPresent: true, stateBytes, bundleNames};
-          })())`;
+            return JSON.stringify({sessionId: session, directoryName, directoryPresent: true, stateBytes, bundleNames});
+          })()`;
           const raw = await evaluate(expression, true);
           return raw ? JSON.parse(raw) : null;
         };
