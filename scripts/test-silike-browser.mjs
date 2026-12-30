@@ -958,9 +958,9 @@ try {
             } catch (error) { if (error.name !== "NotFoundError") throw error; }
           }
           const keys = [
-            `runeverything.silike.${session}.stateRev`,
-            `silike-home-order-${session}`,
-            `silike.samples.${session}`
+            "runeverything.silike." + session + ".stateRev",
+            "silike-home-order-" + session,
+            "silike.samples." + session
           ];
           const remainingKeys = keys.filter(key => localStorage.getItem(key) !== null);
           return JSON.stringify({directoryPresent: !!directory, stateBytes, bundleNames, remainingKeys});
