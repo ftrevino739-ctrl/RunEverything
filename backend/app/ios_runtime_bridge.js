@@ -113,14 +113,24 @@
         }
       }
 
+      // SiLike may begin installing its bundled sample apps after Home first appears.
+      // Re-check readiness after the network transfer, immediately before dispatching,
+      // so the one-time handoff cannot race an in-progress guest install.
+      const installInput = await waitForInstallerReady();
       const safeName = requestedName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "application.ipa";
       const ipaFile = new File([bytes], safeName.toLowerCase().endsWith(".ipa") ? safeName : `${safeName}.ipa`, {
         type: "application/octet-stream",
       });
       const transfer = new DataTransfer();
       transfer.items.add(ipaFile);
-      input.files = transfer.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      installInput.files = transfer.files;
+      installInput.dispatchEvent(new Event("change", { bubbles: true }));
+      // SiLike's change handler clears the file and synchronously disables the input
+      // when operation('install') accepts the IPA. If it remains enabled, the event
+      // was ignored (for example, because another install was already busy).
+      if (!installInput.disabled) {
+        throw new Error("SiLike did not accept the IPA install event. Keep the runtime open and retry the upload.");
+      }
       setStatus("RunEverything: IPA transferred. SiLike is processing the installation.");
     } catch (error) {
       setStatus(`RunEverything: ${error.message || "IPA transfer failed."}`);
