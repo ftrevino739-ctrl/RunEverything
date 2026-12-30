@@ -93,7 +93,7 @@ jobs:
               original_bundle = info.get("CFBundleIdentifier", "")
               executable = info.get("CFBundleExecutable", "")
               if not isinstance(original_bundle, str) or not re.fullmatch(
-                  r"[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", original_bundle
+                  r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", original_bundle
               ):
                   raise SystemExit("Triangle IPA has an invalid original bundle identifier")
               if not isinstance(executable, str) or not executable:
@@ -124,10 +124,10 @@ jobs:
               executable_hash = hashlib.sha256(packaged.read(executable_path)).hexdigest()
 
           with open(output_path, "a", encoding="utf-8") as output:
-              output.write(f"path={target_path}\\n")
-              output.write(f"bundle={expected_bundle}\\n")
-              output.write(f"original_bundle={original_bundle}\\n")
-              output.write(f"display_name={expected_name}\\n")
+              output.write(f"path={target_path}\n")
+              output.write(f"bundle={expected_bundle}\n")
+              output.write(f"original_bundle={original_bundle}\n")
+              output.write(f"display_name={expected_name}\n")
 
           print(
               "Prepared a distinct IPA package from the known unencrypted SiLike sample: "
