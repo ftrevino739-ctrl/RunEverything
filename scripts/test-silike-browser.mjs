@@ -132,6 +132,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeIpaInputEvents = [];
+    self.__runeverythingSamplesMarkerBeforeBridge = localStorage.getItem("silike.samples");
     self.__silikeTouchQueue = {dispatches: [], pushCalls: [], enqueued: [], consumed: []};
     const silikeTouchQueues = new WeakSet();
     const nativeArrayPush = Array.prototype.push;
@@ -467,11 +468,11 @@ try {
           expectedBundle, originalBundle, expectedDisplayName, appsBeforeInstall
         }));
 
-        // Keep the original SiLike launch flags across the readback navigation.
-        // In particular, timing=1 disables the first-visit sample installer, which
-        // would otherwise race this external IPA install and occupy SiLike's busy lock.
+        // Exercise the real first-visit path: the bridge must serialize the external
+        // IPA install against SiLike's optional sample installer, even without timing=1.
         const transferUrl = new URL(options.url || url);
         transferUrl.pathname = "/ios-runtime/";
+        transferUrl.searchParams.delete("timing");
         transferUrl.searchParams.set("present", "readback");
         transferUrl.hash = new URLSearchParams({
           ipa: upload.id, token: upload.upload_token, name: upload.filename
@@ -489,6 +490,10 @@ try {
               inputDisabled: input?.disabled ?? true,
               inputCleared: !input?.files?.length,
               inputEvents: self.__silikeIpaInputEvents || [],
+              samplesMarkerBefore: self.__runeverythingSamplesMarkerBeforeBridge ?? null,
+              samplesMarkerAfter: localStorage.getItem("silike.samples"),
+              samplesManifestRequested: performance.getEntriesByType("resource")
+                .some(entry => entry.name.includes("/samples.json")),
               launcherReady: !!launcher && !launcher.hidden,
               installedApps: [...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
                 bundle: node.getAttribute("data-bundle"),
@@ -540,6 +545,15 @@ try {
           throw new Error("SiLike installed the external bundle with an unexpected display name: " + JSON.stringify({
             expectedDisplayName, installedApp
           }));
+        }
+        if (transferState.samplesManifestRequested
+            || transferState.samplesMarkerAfter !== transferState.samplesMarkerBefore) {
+          throw new Error("SiLike's bundled sample installer was not safely deferred during external IPA install: "
+            + JSON.stringify({
+              samplesMarkerBefore: transferState.samplesMarkerBefore,
+              samplesMarkerAfter: transferState.samplesMarkerAfter,
+              samplesManifestRequested: transferState.samplesManifestRequested
+            }));
         }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
         const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
