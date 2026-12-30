@@ -165,6 +165,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install API readiness dependencies
         run: |
           python -m pip install --upgrade pip
@@ -181,3 +184,108 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "The Windows local IPA runtime health check failed with exit code $LASTEXITCODE."
           }
+      - name: Run the full Triangle IPA lifecycle in headless Edge on Windows
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD "backend"
+          $env:RUNEVERYTHING_SILIKE_ASSETS_DIR = Join-Path $PWD "local-runtime\silike"
+          $ApiLog = Join-Path $env:RUNNER_TEMP "silike-api-windows.log"
+          $ApiErrorLog = Join-Path $env:RUNNER_TEMP "silike-api-windows-error.log"
+          $Api = Start-Process -FilePath "python" -ArgumentList @(
+            "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"
+          ) -WorkingDirectory $PWD -PassThru -RedirectStandardOutput $ApiLog -RedirectStandardError $ApiErrorLog
+
+          $BrowserCandidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"),
+            (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+          )
+          $BrowserPath = $BrowserCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $BrowserPath) {
+            Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
+            throw "Microsoft Edge was not found on the Windows runner."
+          }
+
+          $IpaPath = Join-Path $PWD "local-runtime\silike\samples\Triangle.ipa"
+          if (-not (Test-Path -LiteralPath $IpaPath)) {
+            Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
+            throw "The pinned SiLike snapshot does not contain samples\Triangle.ipa."
+          }
+          $BundleId = & python -c 'import sys,zipfile,plistlib; z=zipfile.ZipFile(sys.argv[1]); n=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")); print(plistlib.loads(z.read(n))["CFBundleIdentifier"])' $IpaPath
+          if ($LASTEXITCODE -ne 0 -or -not $BundleId) {
+            Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
+            throw "Could not read the Triangle IPA bundle identifier."
+          }
+
+          $BrowserLog = Join-Path $env:RUNNER_TEMP "silike-edge-windows.log"
+          $Profile = Join-Path $env:RUNNER_TEMP "silike-edge-windows-profile"
+          $BrowserArguments = @(
+            "--headless=new", "--disable-gpu-sandbox", "--enable-unsafe-webgpu",
+            "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader",
+            "--use-vulkan=swiftshader", "--remote-debugging-port=9333", "--remote-allow-origins=*",
+            "--user-data-dir=$Profile", "--window-size=1280,900", "about:blank"
+          )
+          $Browser = $null
+          try {
+            $Health = $null
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              try {
+                $Health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/ios/runtime/health" -TimeoutSec 3
+                if ($Health.available) { break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (-not $Health -or -not $Health.available) {
+              throw "Windows RunEverything API did not become ready: $(Get-Content -LiteralPath $ApiErrorLog -Raw -ErrorAction SilentlyContinue)"
+            }
+
+            $Browser = Start-Process -FilePath $BrowserPath -ArgumentList $BrowserArguments -PassThru -RedirectStandardOutput $BrowserLog -RedirectStandardError $BrowserLog
+            $CdpReady = $false
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              try {
+                Invoke-RestMethod -Uri "http://127.0.0.1:9333/json/version" -TimeoutSec 2 | Out-Null
+                $CdpReady = $true
+                break
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (-not $CdpReady) {
+              throw "Headless Edge did not expose its DevTools endpoint: $(Get-Content -LiteralPath $BrowserLog -Raw -ErrorAction SilentlyContinue)"
+            }
+
+            node --check scripts/test-silike-browser.mjs
+            $NodeArguments = @(
+              "scripts/test-silike-browser.mjs",
+              "--url", "http://127.0.0.1:8000/ios-runtime/?gputrace=1&timing=1&present=readback",
+              "--cdp", "9333", "--timeout", "300",
+              "--shot", (Join-Path $env:RUNNER_TEMP "silike-home-windows.png"),
+              "--launch-sample", "true", "--sample-name", "Triangle",
+              "--sample-shot", (Join-Path $env:RUNNER_TEMP "silike-sample-app-windows.png"),
+              "--external-ipa", $IpaPath, "--external-ipa-name", "RunEverything-Triangle-Windows.ipa",
+              "--external-ipa-bundle", $BundleId
+            )
+            & node @NodeArguments
+            if ($LASTEXITCODE -ne 0) {
+              throw "The full Windows Edge IPA lifecycle smoke test failed with exit code $LASTEXITCODE."
+            }
+          }
+          finally {
+            if ($Browser) {
+              & taskkill.exe /PID $Browser.Id /T /F | Out-Null
+            }
+            if ($Api -and -not $Api.HasExited) {
+              Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+      - name: Upload Windows SiLike browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: silike-windows-browser-evidence
+          path: |
+            ${{ runner.temp }}\silike-api-windows.log
+            ${{ runner.temp }}\silike-api-windows-error.log
+            ${{ runner.temp }}\silike-edge-windows.log
+            ${{ runner.temp }}\silike-home-windows.png
+            ${{ runner.temp }}\silike-sample-app-windows.png
+          if-no-files-found: ignore
+          retention-days: 7
