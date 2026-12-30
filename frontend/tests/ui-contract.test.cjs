@@ -77,6 +77,7 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.ok(app.includes('window.open("about:blank", "_blank")'));
   assert.ok(app.includes("runtimeWindow.location.replace(runtimeUrl)"));
   assert.ok(app.includes("client.baseUrl}/ios-runtime/"));
+  assert.ok(app.includes("session=${encodeURIComponent(uploadInfo.id)}"));
   assert.ok(app.includes("if (!runtimeWindow)"));
   assert.ok(app.includes("token: client.uploadToken"));
   assert.ok(ipaBridge.includes("history.replaceState"));
