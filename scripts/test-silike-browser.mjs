@@ -168,8 +168,8 @@ function send(method, params = {}) {
     socket.send(JSON.stringify({id, method, params}));
   });
 }
-async function evaluate(expression) {
-  const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: false});
+async function evaluate(expression, awaitPromise = false) {
+  const response = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise});
   if (response.exceptionDetails) {
     const details = response.exceptionDetails;
     const description = details.exception?.description || details.exception?.value || "";
@@ -448,7 +448,10 @@ try {
           bundle: upload.metadata?.["Bundle Identifier"]
         }));
 
-        const transferUrl = new URL("/ios-runtime/?present=readback", apiBase);
+        // Bind guest storage to this one-time upload. Disable bundled sample auto-installs
+        // so this E2E can prove the externally uploaded IPA is the only installed app.
+        const transferUrl = new URL("/ios-runtime/?present=readback&timing=1", apiBase);
+        transferUrl.searchParams.set("session", upload.id);
         transferUrl.hash = new URLSearchParams({
           ipa: upload.id, token: upload.upload_token, name: upload.filename
         }).toString();
@@ -475,6 +478,7 @@ try {
               })),
               statusFound: !!document.querySelector("#status"),
               status: document.querySelector("#status")?.textContent || "",
+              sessionId: globalThis.__runeverythingSession || "",
               pageErrors: self.__silikePageErrors || [],
               isolated: self.crossOriginIsolated === true,
               href: location.href,
@@ -504,6 +508,8 @@ try {
         if (!transferState?.bridgeScript || !installedApp
             || !(transferState.bridgeResources || []).includes(expectedDownloadUrl)
             || transferResponse !== 200 || !inputEvent || !transferState.inputCleared
+            || transferState.sessionId !== upload.id
+            || transferState.sessionId !== upload.id
             || !/App installed\.?/i.test(transferState.status || "")) {
           throw new Error("External IPA did not demonstrably reach SiLike's installer input: " + JSON.stringify({
             transferState, expectedDownloadUrl, transferResponse,
@@ -521,7 +527,85 @@ try {
           installedApp, installerInputEvent: inputEvent,
           inputClearedBySiLike: transferState.inputCleared,
           status: transferState.status, isolated: transferState.isolated,
-          replayStatus: replay.status
+          sessionId: transferState.sessionId, replayStatus: replay.status
+        }));
+
+        const inspectSessionStorage = async sessionId => {
+          const expression = `JSON.stringify((async () => {
+            const session = ${JSON.stringify(sessionId)};
+            const root = await navigator.storage.getDirectory();
+            const directoryName = "runeverything-silike-" + session;
+            let directory = null;
+            try { directory = await root.getDirectoryHandle(directoryName, {create: false}); }
+            catch (error) { if (error.name !== "NotFoundError") throw error; }
+            if (!directory) return {sessionId: session, directoryName, directoryPresent: false, stateBytes: 0, bundleNames: []};
+            let stateBytes = 0;
+            try {
+              stateBytes = (await (await directory.getFileHandle("state-v1", {create: false})).getFile()).size;
+            } catch (error) { if (error.name !== "NotFoundError") throw error; }
+            const bundleNames = [];
+            try {
+              const bundles = await directory.getDirectoryHandle("bundles", {create: false});
+              for await (const name of bundles.keys()) if (name.endsWith(".pack")) bundleNames.push(name);
+            } catch (error) { if (error.name !== "NotFoundError") throw error; }
+            return {sessionId: session, directoryName, directoryPresent: true, stateBytes, bundleNames};
+          })())`;
+          const raw = await evaluate(expression, true);
+          return raw ? JSON.parse(raw) : null;
+        };
+
+        const firstSessionStorage = await inspectSessionStorage(upload.id);
+        if (!firstSessionStorage?.directoryPresent || firstSessionStorage.stateBytes <= 0
+            || firstSessionStorage.bundleNames.length === 0) {
+          throw new Error("Installed IPA was not persisted in its upload-specific OPFS directory: "
+            + JSON.stringify(firstSessionStorage));
+        }
+        console.log("IPA SESSION STORAGE PASSED", JSON.stringify(firstSessionStorage));
+
+        const otherSessionId = upload.id === "f".repeat(32) ? "e".repeat(32) : "f".repeat(32);
+        const otherSessionUrl = new URL("/ios-runtime/?present=readback&timing=1", apiBase);
+        otherSessionUrl.searchParams.set("session", otherSessionId);
+        await send("Page.navigate", {url: otherSessionUrl.toString()});
+        const waitForHome = async expectedSession => {
+          const deadline = Date.now() + 90000;
+          let latest = null;
+          while (Date.now() < deadline) {
+            await delay(500);
+            const raw = await evaluate(expression);
+            latest = raw ? JSON.parse(raw) : null;
+            if (latest?.retryVisible) throw new Error("SiLike session preparation failed: " + JSON.stringify(latest));
+            const sessionRaw = await evaluate("JSON.stringify(globalThis.__runeverythingSession || '')");
+            const activeSession = sessionRaw ? JSON.parse(sessionRaw) : "";
+            if (latest?.launcherVisible && latest.imageStorageProbe?.ok && latest.wasmProbe?.ok
+                && activeSession === expectedSession) return latest;
+          }
+          throw new Error("Timed out waiting for isolated SiLike session " + expectedSession + ": " + JSON.stringify(latest));
+        };
+        const secondSessionHome = await waitForHome(otherSessionId);
+        const secondSessionStorage = await inspectSessionStorage(otherSessionId);
+        const secondSessionApps = secondSessionHome.apps.filter(app => app.bundle);
+        if (secondSessionApps.length !== 0 || !secondSessionStorage?.directoryPresent
+            || secondSessionStorage.stateBytes !== 0 || secondSessionStorage.bundleNames.length !== 0) {
+          throw new Error("A new IPA session inherited guest state from another upload: " + JSON.stringify({
+            secondSessionApps, secondSessionStorage
+          }));
+        }
+        console.log("IPA SESSION ISOLATION PASSED", JSON.stringify({
+          firstSession: firstSessionStorage, secondSession: secondSessionStorage,
+          secondSessionApps
+        }));
+
+        const originalSessionUrl = new URL(transferUrl);
+        originalSessionUrl.hash = "";
+        await send("Page.navigate", {url: originalSessionUrl.toString()});
+        const restoredSessionHome = await waitForHome(upload.id);
+        const restoredSessionApps = restoredSessionHome.apps.filter(app => app.bundle);
+        if (!restoredSessionApps.some(app => app.bundle === expectedBundle)) {
+          throw new Error("Installed app did not persist when returning to its own IPA session: "
+            + JSON.stringify(restoredSessionHome.apps));
+        }
+        console.log("IPA SESSION RESTORE PASSED", JSON.stringify({
+          sessionId: upload.id, installedApps: restoredSessionApps
         }));
         process.exitCode = 0;
       }
