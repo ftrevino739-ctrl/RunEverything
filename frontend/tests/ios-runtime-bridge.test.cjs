@@ -283,7 +283,9 @@ test("expired inactive IPA sessions are pruned without touching the current or r
   const currentSession = "d".repeat(32);
   const expiredSession = "e".repeat(32);
   const recentSession = "f".repeat(32);
+  const unknownSession = "a".repeat(32);
   const now = Date.now();
+  const expiredAge = String(now - 31 * 24 * 60 * 60 * 1000);
   const state = createBrowser({
     hash: "",
     search: "?session=" + currentSession,
@@ -291,10 +293,14 @@ test("expired inactive IPA sessions are pruned without touching the current or r
       "runeverything-silike-" + currentSession,
       "runeverything-silike-" + expiredSession,
       "runeverything-silike-" + recentSession,
+      "runeverything-silike-" + unknownSession,
       "silike-images",
     ],
     localStorageSeed: {
-      ["runeverything.silike." + expiredSession + ".lastUsed"]: String(now - 31 * 24 * 60 * 60 * 1000),
+      ["runeverything.silike." + expiredSession + ".lastUsed"]: expiredAge,
+      ["runeverything.silike." + expiredSession + ".stateRev"]: "7",
+      ["silike-home-order-" + expiredSession]: "{}",
+      ["silike.samples." + expiredSession]: "1",
       ["runeverything.silike." + recentSession + ".lastUsed"]: String(now - 2 * 24 * 60 * 60 * 1000),
     },
   });
@@ -308,8 +314,12 @@ test("expired inactive IPA sessions are pruned without touching the current or r
   assert.ok(state.localStorageValues.has("runeverything.silike." + currentSession + ".lastUsed"));
   assert.ok(!state.localStorageValues.has("runeverything.silike." + expiredSession + ".lastUsed"));
   assert.ok(state.localStorageValues.has("runeverything.silike." + recentSession + ".lastUsed"));
+  assert.ok(!state.localStorageValues.has("runeverything.silike." + expiredSession + ".stateRev"));
+  assert.ok(!state.localStorageValues.has("silike-home-order-" + expiredSession));
+  assert.ok(!state.localStorageValues.has("silike.samples." + expiredSession));
   assert.ok(state.existingSessionDirectories.includes("runeverything-silike-" + currentSession));
   assert.ok(state.existingSessionDirectories.includes("runeverything-silike-" + recentSession));
+  assert.ok(state.existingSessionDirectories.includes("runeverything-silike-" + unknownSession));
   assert.ok(state.existingSessionDirectories.includes("silike-images"));
 });
 
