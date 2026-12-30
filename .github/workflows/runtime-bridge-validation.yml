@@ -276,7 +276,7 @@ jobs:
               if (-not (Test-Path -LiteralPath $SampleIpa)) {
                 throw "The pinned SiLike snapshot does not contain samples\$SampleName.ipa."
               }
-              $SampleBundle = & python -c 'import sys,zipfile,plistlib; z=zipfile.ZipFile(sys.argv[1]); n=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")); print(plistlib.loads(z.read(n)["CFBundleIdentifier"])' $SampleIpa
+              $SampleBundle = & python -c 'import sys,zipfile,plistlib; z=zipfile.ZipFile(sys.argv[1]); n=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")); print(plistlib.loads(z.read(n))["CFBundleIdentifier"])' $SampleIpa
               if ($LASTEXITCODE -ne 0 -or -not $SampleBundle) {
                 throw "Could not read the $SampleName IPA bundle identifier."
               }
