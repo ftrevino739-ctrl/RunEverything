@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipApiRestart
+    [switch]$SkipApiRestart,
+    [switch]$Yes
 )
 
 Set-StrictMode -Version Latest
@@ -16,6 +17,10 @@ $MaximumArchiveBytes = 200MB
 $MaximumExpandedBytes = 200MB
 $MaximumFiles = 256
 $ExpectedRootParts = 40
+$BridgeReleasesUrl = "https://api.github.com/repos/ftrevino739-ctrl/RunEverything/releases?per_page=30"
+$MaximumBridgeJsBytes = 5MB
+$MaximumBridgeWasmBytes = 50MB
+$BridgeAssetNames = @("metal2vulkan_bridge.js", "metal2vulkan_bridge_bg.wasm")
 
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Destination = Join-Path $RepositoryRoot "local-runtime\silike"
@@ -31,7 +36,12 @@ Write-Host "Destino local: $Destination"
 Write-Host ""
 Write-Warning "El repositorio upstream no declara una licencia para el runtime y la imagen del sistema. NOTICE.txt solo identifica como Apache-2.0 determinados archivos de la interfaz web. Esta descarga queda en tu equipo, fuera de Git. No redistribuyas estos recursos sin confirmar sus permisos."
 Write-Host "La descarga contiene aproximadamente 63 MB de recursos desplegados, además del ZIP temporal."
-$Confirmation = Read-Host "Para continuar con la descarga local escribe DESCARGAR"
+if ($Yes) {
+    $Confirmation = "DESCARGAR"
+}
+else {
+    $Confirmation = Read-Host "Para continuar con la descarga local escribe DESCARGAR"
+}
 if ($Confirmation -cne "DESCARGAR") {
     Write-Host "Operación cancelada; no se descargó ningún archivo." -ForegroundColor Yellow
     return
@@ -112,12 +122,84 @@ try {
     $Archive.Dispose()
     $Archive = $null
 
-    $RequiredFiles = @("index.html", "silike.js", "silike.css", "prepared.json", "NOTICE.txt")
+    $RequiredFiles = @("index.html", "silike.js", "silike.css", "gpu.js", "prepared.json", "NOTICE.txt")
     foreach ($Required in $RequiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $StagingPath $Required) -PathType Leaf)) {
             throw "Falta el archivo requerido: $Required"
         }
     }
+
+    # Match the cross-platform installer: fetch the separately built browser AIR bridge
+    # from a validated RunEverything release and verify its bounded size and format.
+    $BridgeHeaders = @{
+        "User-Agent" = "RunEverything-SiLike-installer/1.0"
+        "Accept" = "application/vnd.github+json"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+        $BridgeHeaders["Authorization"] = "Bearer $env:GITHUB_TOKEN"
+    }
+
+    Write-Host "Buscando la versión validada del puente gráfico Metal AIR..." -ForegroundColor Cyan
+    $BridgeReleases = Invoke-RestMethod -Uri $BridgeReleasesUrl -Headers $BridgeHeaders -TimeoutSec 30
+    $BridgeRelease = $BridgeReleases |
+        Where-Object {
+            $_.tag_name -is [string] -and $_.tag_name.StartsWith("metal-air-bridge-") -and -not $_.draft
+        } |
+        Select-Object -First 1
+    if ($null -eq $BridgeRelease) {
+        throw "No existe una release validada del puente Metal AIR. Ejecuta de nuevo el instalador cuando termine la compilación IPA."
+    }
+
+    $BridgeAssets = @{}
+    foreach ($Asset in @($BridgeRelease.assets)) {
+        if ($null -ne $Asset.name) {
+            $BridgeAssets[[string]$Asset.name] = $Asset
+        }
+    }
+    foreach ($Name in $BridgeAssetNames) {
+        $Asset = $BridgeAssets[$Name]
+        if ($null -eq $Asset) {
+            throw "La release Metal AIR no contiene el archivo requerido: $Name"
+        }
+        $DownloadUrl = [string]$Asset.browser_download_url
+        [long]$ExpectedAssetBytes = $Asset.size
+        $AssetLimit = if ($Name.EndsWith(".wasm")) { $MaximumBridgeWasmBytes } else { $MaximumBridgeJsBytes }
+        if (
+            -not $DownloadUrl.StartsWith("https://github.com/ftrevino739-ctrl/RunEverything/releases/download/") -or
+            $ExpectedAssetBytes -le 0 -or $ExpectedAssetBytes -gt $AssetLimit
+        ) {
+            throw "La metadata de la release Metal AIR no es válida para $Name"
+        }
+
+        $TargetAsset = Join-Path $StagingPath $Name
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $TargetAsset -UseBasicParsing -TimeoutSec 180 -Headers @{
+            "User-Agent" = "RunEverything-SiLike-installer/1.0"
+        }
+        $ActualAssetBytes = (Get-Item -LiteralPath $TargetAsset).Length
+        if ([long]$ActualAssetBytes -ne $ExpectedAssetBytes -or $ActualAssetBytes -gt $AssetLimit) {
+            throw "El tamaño descargado del recurso Metal AIR no coincide: $Name"
+        }
+    }
+
+    $BridgeJavaScript = Get-Content -LiteralPath (Join-Path $StagingPath "metal2vulkan_bridge.js") -Raw
+    foreach ($Export in @("inspect_metallib", "compile_metallib_function")) {
+        if (-not $BridgeJavaScript.Contains($Export)) {
+            throw "El puente Metal AIR no incluye la exportación requerida: $Export"
+        }
+    }
+    $BridgeWasmPath = Join-Path $StagingPath "metal2vulkan_bridge_bg.wasm"
+    $BridgeStream = [System.IO.File]::OpenRead($BridgeWasmPath)
+    try {
+        [byte[]]$BridgeMagic = New-Object byte[] 4
+        $BridgeBytesRead = $BridgeStream.Read($BridgeMagic, 0, 4)
+    }
+    finally {
+        $BridgeStream.Dispose()
+    }
+    if ($BridgeBytesRead -ne 4 -or [System.BitConverter]::ToString($BridgeMagic) -cne "00-61-73-6D") {
+        throw "El puente Metal AIR no tiene una cabecera WebAssembly válida."
+    }
+    Write-Host "Puente Metal AIR instalado y verificado: $($BridgeRelease.tag_name)" -ForegroundColor Green
 
     $Prepared = Get-Content -LiteralPath (Join-Path $StagingPath "prepared.json") -Raw | ConvertFrom-Json
     $RuntimeId = [string]$Prepared.runtime.id
@@ -249,6 +331,7 @@ try {
     Write-Host ""
     Write-Host "Recursos SiLike instalados y verificados localmente." -ForegroundColor Green
     Write-Host "Módulos WASM: silike-runtime.wasm, silike-shaders.wasm, neo_wgsl.wasm"
+    Write-Host "Puente Metal AIR: metal2vulkan_bridge.js y metal2vulkan_bridge_bg.wasm"
     Write-Host "Fragmentos de la imagen del sistema: $($Parts.Count)"
     Write-Host "Estos archivos permanecen en local-runtime/silike y no se agregan a Git."
 }
