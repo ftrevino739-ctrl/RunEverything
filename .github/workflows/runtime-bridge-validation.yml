@@ -266,7 +266,36 @@ jobs:
             )
             & node @NodeArguments
             if ($LASTEXITCODE -ne 0) {
-              throw "The full Windows Edge IPA lifecycle smoke test failed with exit code $LASTEXITCODE."
+              throw "The full Windows Edge Triangle IPA lifecycle smoke test failed with exit code $LASTEXITCODE."
+            }
+
+            # Exercise every other real IPA bundled with the pinned SiLike snapshot
+            # through the same external upload/install/launch/render/input/session flow.
+            foreach ($SampleName in @("Counter", "Palette", "Stopwatch")) {
+              $SampleIpa = Join-Path $PWD ("local-runtime\silike\samples\" + $SampleName + ".ipa")
+              if (-not (Test-Path -LiteralPath $SampleIpa)) {
+                throw "The pinned SiLike snapshot does not contain samples\$SampleName.ipa."
+              }
+              $SampleBundle = & python -c 'import sys,zipfile,plistlib; z=zipfile.ZipFile(sys.argv[1]); n=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")); print(plistlib.loads(z.read(n)["CFBundleIdentifier"])' $SampleIpa
+              if ($LASTEXITCODE -ne 0 -or -not $SampleBundle) {
+                throw "Could not read the $SampleName IPA bundle identifier."
+              }
+              $SampleKey = $SampleName.ToLowerInvariant()
+              $SampleArguments = @(
+                "scripts/test-silike-browser.mjs",
+                "--url", "http://127.0.0.1:8000/ios-runtime/?gputrace=1&timing=1&present=readback",
+                "--cdp", "9333", "--timeout", "300",
+                "--shot", (Join-Path $env:RUNNER_TEMP "silike-$SampleKey-home.png"),
+                "--launch-sample", "true", "--sample-name", $SampleName,
+                "--sample-shot", (Join-Path $env:RUNNER_TEMP "silike-$SampleKey-app.png"),
+                "--external-ipa", $SampleIpa, "--external-ipa-name", ("RunEverything-" + $SampleName + "-Windows.ipa"),
+                "--external-ipa-bundle", $SampleBundle
+              )
+              Write-Host "Running full external IPA lifecycle for $SampleName ($SampleBundle)..."
+              & node @SampleArguments
+              if ($LASTEXITCODE -ne 0) {
+                throw "The full Windows Edge $SampleName IPA lifecycle smoke test failed with exit code $LASTEXITCODE."
+              }
             }
           }
           finally {
@@ -289,5 +318,7 @@ jobs:
             ${{ runner.temp }}\silike-edge-windows-error.log
             ${{ runner.temp }}\silike-home-windows.png
             ${{ runner.temp }}\silike-sample-app-windows.png
+            ${{ runner.temp }}\silike-*-home.png
+            ${{ runner.temp }}\silike-*-app.png
           if-no-files-found: ignore
           retention-days: 7
