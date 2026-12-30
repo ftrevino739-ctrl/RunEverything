@@ -209,26 +209,37 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         const directory = await root.getDirectoryHandle("silike-images", {create: true});
         const imageName = "image-" + imageId;
         const deadline = Date.now() + 20 * 60 * 1000;
+        let lastObservation = {state: "waiting-for-image-and-marker"};
         while (Date.now() < deadline) {
+          if (document.querySelector("#prepare-retry")?.hidden === false) {
+            throw new Error("SiLike displayed its system-preparation retry control before the image was verified.");
+          }
           try {
             const image = await (await directory.getFileHandle(imageName)).getFile();
             const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
             const markerBytes = Number(await marker.text());
-            if (image.size !== expectedBytes || markerBytes !== expectedBytes) {
-              throw new Error("Stored system image size/marker does not match prepared.json");
-            }
-            const persisted = typeof navigator.storage.persisted === "function"
-              ? await navigator.storage.persisted().catch(() => false) : false;
-            self.__silikeImageStorageProbe = {
-              ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+            lastObservation = {
+              actualBytes: image.size, markerBytes, expectedBytes,
+              matches: image.size === expectedBytes && markerBytes === expectedBytes
             };
-            return;
+            // The image worker writes the large OPFS file before its final .ok marker.
+            // Do not fail on a transient snapshot taken while the browser is committing it.
+            if (lastObservation.matches) {
+              const persisted = typeof navigator.storage.persisted === "function"
+                ? await navigator.storage.persisted().catch(() => false) : false;
+              self.__silikeImageStorageProbe = {
+                ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+              };
+              return;
+            }
           } catch (error) {
             if (error.name !== "NotFoundError") throw error;
+            lastObservation = {state: "waiting-for-image-and-marker", name: error.name};
           }
           await new Promise(resolve => setTimeout(resolve, 250));
         }
-        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS");
+        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS: "
+          + JSON.stringify(lastObservation));
       } catch (error) {
         self.__silikeImageStorageProbe = {ok: false, name: error.name, message: error.message};
       }
