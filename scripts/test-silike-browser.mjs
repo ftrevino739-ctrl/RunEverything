@@ -377,14 +377,32 @@ try {
           bundle: upload.metadata?.["Bundle Identifier"]
         }));
 
+        const expectedBundle = options["external-ipa-bundle"] || upload.metadata?.["Bundle Identifier"] || "";
+        const originalBundle = options["external-ipa-original-bundle"] || "";
+        const expectedDisplayName = options["external-ipa-display-name"] || "";
+        if (!expectedBundle) throw new Error("External IPA test requires a bundle identifier.");
+        if (originalBundle && expectedBundle === originalBundle) {
+          throw new Error("External IPA test bundle must differ from the bundled sample identifier.");
+        }
+        const beforeInstallRaw = await evaluate(`JSON.stringify([...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
+          bundle: node.getAttribute("data-bundle"),
+          name: node.querySelector(".app-name")?.textContent || ""
+        })))`);
+        const appsBeforeInstall = beforeInstallRaw ? JSON.parse(beforeInstallRaw) : [];
+        if (appsBeforeInstall.some(app => app.bundle === expectedBundle)) {
+          throw new Error("External IPA bundle already existed in SiLike before installation: " + JSON.stringify({
+            expectedBundle, appsBeforeInstall
+          }));
+        }
+        console.log("EXTERNAL IPA BUNDLE UNIQUENESS VERIFIED", JSON.stringify({
+          expectedBundle, originalBundle, expectedDisplayName, appsBeforeInstall
+        }));
+
         const transferUrl = new URL("/ios-runtime/?present=readback", apiBase);
         transferUrl.hash = new URLSearchParams({
           ipa: upload.id, token: upload.upload_token, name: upload.filename
         }).toString();
         await send("Page.navigate", {url: transferUrl.toString()});
-
-        const expectedBundle = options["external-ipa-bundle"] || upload.metadata?.["Bundle Identifier"] || "";
-        if (!expectedBundle) throw new Error("External IPA test requires a bundle identifier.");
         const transferDeadline = Date.now() + 180000;
         let transferState = null;
         while (Date.now() < transferDeadline) {
@@ -439,6 +457,16 @@ try {
             expectedInput: {fileName: upload.filename, fileSize: upload.size}
           }));
         }
+        if (appsBeforeInstall.some(app => app.bundle === installedApp.bundle)) {
+          throw new Error("SiLike did not add a new app bundle after the external IPA install: " + JSON.stringify({
+            installedApp, appsBeforeInstall
+          }));
+        }
+        if (expectedDisplayName && installedApp.name !== expectedDisplayName) {
+          throw new Error("SiLike installed the external bundle with an unexpected display name: " + JSON.stringify({
+            expectedDisplayName, installedApp
+          }));
+        }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
         const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
           headers: {Authorization: `Bearer ${upload.upload_token}`}
@@ -447,7 +475,7 @@ try {
           throw new Error("External IPA one-time capability was reusable; replay status=" + replay.status);
         }
         console.log("EXTERNAL IPA INSTALL PASSED", JSON.stringify({
-          installedApp, installerInputEvent: inputEvent,
+          installedApp, appsBeforeInstall, installerInputEvent: inputEvent,
           inputClearedBySiLike: transferState.inputCleared,
           status: transferState.status, isolated: transferState.isolated,
           replayStatus: replay.status
@@ -685,7 +713,7 @@ try {
         console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
           pointerProbe, pointerEvents, postInput
         }));
-        console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
+        console.log("SILIKE IPA APP RENDER PASSED", JSON.stringify({
           sample: renderedSample,
           launchState: renderedState,
           attempts,
