@@ -222,6 +222,8 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert incomplete.status_code == 200
     assert incomplete.json()["available"] is False
     assert "prepared.json (valid runtime manifest)" in incomplete.json()["missing"]
+    assert "gpu.js" in incomplete.json()["missing"]
+    (tmp_path / "gpu.js").write_text("gpu runtime entry", encoding="utf-8")
 
     runtime_id = "a" * 64
     root_id = "b" * 64
