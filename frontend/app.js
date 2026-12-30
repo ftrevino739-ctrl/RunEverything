@@ -330,7 +330,7 @@
       token: client.uploadToken,
       name: selectedFile.name,
     });
-    const runtimeUrl = `${client.baseUrl}/ios-runtime/?present=readback#${fragment.toString()}`;
+    const runtimeUrl = `${client.baseUrl}/ios-runtime/?present=readback&session=${encodeURIComponent(uploadInfo.id)}#${fragment.toString()}`;
     const runtimeWindow = window.open("about:blank", "_blank");
     if (!runtimeWindow) {
       setStatus("El navegador bloqueó la ventana de SiLike. Permite las ventanas emergentes para este sitio e inténtalo de nuevo; el archivo sigue autorizado.", "error");
