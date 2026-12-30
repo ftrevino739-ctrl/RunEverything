@@ -367,7 +367,7 @@
         const missing = [...(runtime.missing || []), ...browser.missing];
         const runtimeMessage = ipaRuntimeAvailable
           ? "IPA validado. SiLike está listo. En la primera ejecución descargará y preparará su sistema invitado en el navegador; después instalará el IPA. La compatibilidad de la app todavía debe comprobarse."
-          : `IPA validado y guardado. Faltan recursos de SiLike: ${missing.join(", ")}. Descárgalos en este equipo ejecutando "python scripts/install-silike-runtime.py" desde la carpeta de RunEverything y reinicia la API. La descarga del sistema invitado en el navegador ocurre después, al abrir SiLike.`;
+          : `IPA validado y guardado. Faltan recursos base de SiLike: ${missing.join(", ")}. Instálalos en el equipo que ejecuta la API con "python scripts/install-silike-runtime.py" desde la carpeta de RunEverything y reinicia la API. Después, SiLike descargará y preparará su imagen de compatibilidad en el almacenamiento del navegador durante el primer inicio; no se necesita un IPSW de Apple.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
