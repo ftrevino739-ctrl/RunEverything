@@ -16,13 +16,14 @@ async function waitForStatus(state, expected) {
   assert.fail("Timed out waiting for bridge status: " + state.status);
 }
 
-function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true } = {}) {
+function createBrowser({ hash, isolated = true, fetchImpl, beforeFetch, runtimeReady = true } = {}) {
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
     historyCalls: [],
     fetchCalls: [],
     status: "",
     dispatched: [],
+    dispatchDisabledStates: [],
     files: [],
   };
   const launcher = { hidden: !runtimeReady };
@@ -31,7 +32,12 @@ function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true }
     constructor() { this.disabled = !runtimeReady; }
     set files(value) { state.files = Array.from(value); }
     get files() { return state.files; }
-    dispatchEvent(event) { state.dispatched.push(event.type); }
+    dispatchEvent(event) {
+      state.dispatched.push(event.type);
+      state.dispatchDisabledStates.push(this.disabled);
+      // SiLike accepts the file synchronously by setting busy and disabling #ipa.
+      if (event.type === "change") this.disabled = true;
+    }
   }
   const input = new FakeHTMLInputElement();
   const document = {
@@ -66,11 +72,14 @@ function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true }
     },
     fetch: async (...args) => {
       state.fetchCalls.push(args);
+      if (beforeFetch) await beforeFetch(state, ...args);
       if (!fetchImpl) return new Response(new Blob(["ipa-binary"]));
       return fetchImpl(...args);
     },
   };
+  state.setRuntimeBusy = () => { input.disabled = true; launcher.hidden = false; };
   state.setRuntimeReady = () => { input.disabled = false; launcher.hidden = false; };
+  state.inputDisabled = () => input.disabled;
   vm.runInNewContext(BRIDGE_SOURCE, context, { filename: "ios_runtime_bridge.js" });
   return state;
 }
@@ -109,6 +118,24 @@ test("IPA bridge waits for SiLike system preparation before consuming the one-ti
   assert.equal(state.fetchCalls.length, 1);
   assert.equal(state.files.length, 1);
   assert.deepEqual(state.dispatched, ["change"]);
+});
+
+test("IPA bridge rechecks installer readiness after downloading the IPA", async () => {
+  const state = createBrowser({
+    beforeFetch: async current => {
+      // Model SiLike starting its bundled-sample install while the IPA bytes are in transit.
+      current.setRuntimeBusy();
+      setTimeout(current.setRuntimeReady, 60);
+    },
+  });
+  await waitForStatus(state, "transferred");
+
+  assert.equal(state.fetchCalls.length, 1);
+  assert.equal(state.dispatched.length, 1);
+  assert.deepEqual(state.dispatchDisabledStates, [false]);
+  assert.equal(state.inputDisabled(), true);
+  assert.equal(state.files.length, 1);
+  assert.equal(state.files[0].name, "demo.ipa");
 });
 
 test("IPA bridge refuses to transfer when cross-origin isolation is unavailable", async () => {
