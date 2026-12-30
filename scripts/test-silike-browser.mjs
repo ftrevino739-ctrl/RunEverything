@@ -467,7 +467,12 @@ try {
           expectedBundle, originalBundle, expectedDisplayName, appsBeforeInstall
         }));
 
-        const transferUrl = new URL("/ios-runtime/?present=readback", apiBase);
+        // Keep the original SiLike launch flags across the readback navigation.
+        // In particular, timing=1 disables the first-visit sample installer, which
+        // would otherwise race this external IPA install and occupy SiLike's busy lock.
+        const transferUrl = new URL(options.url || url);
+        transferUrl.pathname = "/ios-runtime/";
+        transferUrl.searchParams.set("present", "readback");
         transferUrl.hash = new URLSearchParams({
           ipa: upload.id, token: upload.upload_token, name: upload.filename
         }).toString();
