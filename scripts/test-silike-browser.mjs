@@ -252,26 +252,36 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         const directory = await root.getDirectoryHandle("silike-images", {create: true});
         const imageName = "image-" + imageId;
         const deadline = Date.now() + 20 * 60 * 1000;
+        let lastObservation = null;
         while (Date.now() < deadline) {
           try {
             const image = await (await directory.getFileHandle(imageName)).getFile();
             const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
-            const markerBytes = Number(await marker.text());
-            if (image.size !== expectedBytes || markerBytes !== expectedBytes) {
-              throw new Error("Stored system image size/marker does not match prepared.json");
+            const markerText = (await marker.text()).trim();
+            const markerBytes = /^\\d+$/.test(markerText) ? Number(markerText) : null;
+            if (image.size === expectedBytes && markerBytes === expectedBytes) {
+              const persisted = typeof navigator.storage.persisted === "function"
+                ? await navigator.storage.persisted().catch(() => false) : false;
+              self.__silikeImageStorageProbe = {
+                ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+              };
+              return;
             }
-            const persisted = typeof navigator.storage.persisted === "function"
-              ? await navigator.storage.persisted().catch(() => false) : false;
-            self.__silikeImageStorageProbe = {
-              ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+            // SiLike removes the previous marker before replacing the image. A read
+            // taken during that transition can observe a stale marker or partial file;
+            // keep polling instead of treating an intermediate snapshot as corruption.
+            lastObservation = {
+              actualBytes: image.size, markerText: markerText.slice(0, 80),
+              markerBytes, expectedBytes
             };
-            return;
           } catch (error) {
             if (error.name !== "NotFoundError") throw error;
+            lastObservation = {missingEntry: error.message, expectedBytes};
           }
           await new Promise(resolve => setTimeout(resolve, 250));
         }
-        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS");
+        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS: "
+          + JSON.stringify(lastObservation));
       } catch (error) {
         self.__silikeImageStorageProbe = {ok: false, name: error.name, message: error.message};
       }
