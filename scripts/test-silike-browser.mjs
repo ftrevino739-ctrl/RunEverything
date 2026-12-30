@@ -146,6 +146,34 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     const NativeWorker = self.Worker;
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
+    self.__silikeTouchInstrumentation = {instances: 0, instrumented: 0, calls: [], error: null};
+    const NativeWasmInstance = WebAssembly.Instance;
+    WebAssembly.Instance = new Proxy(NativeWasmInstance, {
+      construct(target, args, newTarget) {
+        const instance = Reflect.construct(target, args, newTarget);
+        self.__silikeTouchInstrumentation.instances++;
+        try {
+          const originalTouch = instance.exports?._silike_touch;
+          if (typeof originalTouch === "function") {
+            const wrappedTouch = (...touchArgs) => {
+              const result = originalTouch(...touchArgs);
+              self.__silikeTouchInstrumentation.calls.push({args: touchArgs, result: !!result});
+              if (self.__silikeTouchInstrumentation.calls.length > 100) {
+                self.__silikeTouchInstrumentation.calls.shift();
+              }
+              return result;
+            };
+            instance.exports._silike_touch = wrappedTouch;
+            if (instance.exports._silike_touch === wrappedTouch) {
+              self.__silikeTouchInstrumentation.instrumented++;
+            }
+          }
+        } catch (error) {
+          self.__silikeTouchInstrumentation.error = error.name + ": " + error.message;
+        }
+        return instance;
+      }
+    });
     addEventListener("error", event => self.__silikePageErrors.push({
       message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno
     }));
@@ -651,6 +679,17 @@ try {
             pointerProbe, pointerEvents
           }));
         }
+        const touchRaw = await evaluate("JSON.stringify(self.__silikeTouchInstrumentation || {})");
+        const touchInstrumentation = touchRaw ? JSON.parse(touchRaw) : {};
+        const consumedDown = (touchInstrumentation.calls || []).some(call =>
+          call.args?.[0] === 1 && call.result === true);
+        const consumedUp = (touchInstrumentation.calls || []).some(call =>
+          call.args?.[0] === 3 && call.result === true);
+        if (!touchInstrumentation.instrumented || !consumedDown || !consumedUp) {
+          throw new Error("SiLike's guest _silike_touch export did not consume both pointer events: " + JSON.stringify({
+            pointerProbe, pointerEvents, touchInstrumentation
+          }));
+        }
         const postInputRaw = await evaluate(`JSON.stringify((() => {
           const screen = document.querySelector("#screen");
           const gpu = document.querySelector("#gpu-screen");
@@ -665,7 +704,9 @@ try {
         if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
-        console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({pointerProbe, pointerEvents, postInput}));
+        console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
+          pointerProbe, pointerEvents, touchInstrumentation, postInput
+        }));
         console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
           sample: renderedSample,
           launchState: renderedState,
