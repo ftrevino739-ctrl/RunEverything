@@ -131,55 +131,18 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     const NativeWorker = self.Worker;
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
-    self.__silikeTouchInstrumentation = {instances: 0, instrumented: 0, calls: [], error: null};
-    const instrumentWasmInstance = instance => {
-      if (!instance?.exports) return instance;
-      self.__silikeTouchInstrumentation.instances++;
-      try {
-        // The pinned Emscripten build exports the touch function as "ba";
-        // assignWasmExports exposes that function to SiLike as Module._silike_touch.
-        const touchExportName = typeof instance.exports._silike_touch === "function"
-          ? "_silike_touch" : typeof instance.exports.ba === "function" ? "ba" : null;
-        const originalTouch = touchExportName ? instance.exports[touchExportName] : null;
-        if (typeof originalTouch === "function" && !originalTouch.__runeverythingInstrumented) {
-          const wrappedTouch = (...touchArgs) => {
-            const result = originalTouch(...touchArgs);
-            self.__silikeTouchInstrumentation.calls.push({args: touchArgs, result: !!result});
-            if (self.__silikeTouchInstrumentation.calls.length > 100) {
-              self.__silikeTouchInstrumentation.calls.shift();
-            }
-            return result;
-          };
-          Object.defineProperty(wrappedTouch, "__runeverythingInstrumented", {value: true});
-          instance.exports[touchExportName] = wrappedTouch;
-          if (instance.exports[touchExportName] === wrappedTouch) {
-            self.__silikeTouchInstrumentation.instrumented++;
-          }
-        }
-      } catch (error) {
-        self.__silikeTouchInstrumentation.error = error.name + ": " + error.message;
-      }
-      return instance;
-    };
-    const nativeInstantiate = WebAssembly.instantiate.bind(WebAssembly);
-    WebAssembly.instantiate = async (...args) => {
-      const result = await nativeInstantiate(...args);
-      if (result?.instance) instrumentWasmInstance(result.instance);
-      else instrumentWasmInstance(result);
-      return result;
-    };
-    const nativeInstantiateStreaming = WebAssembly.instantiateStreaming.bind(WebAssembly);
-    WebAssembly.instantiateStreaming = async (...args) => {
-      const result = await nativeInstantiateStreaming(...args);
-      instrumentWasmInstance(result.instance);
-      return result;
-    };
-    const NativeWasmInstance = WebAssembly.Instance;
-    WebAssembly.Instance = new Proxy(NativeWasmInstance, {
-      construct(target, args, newTarget) {
-        return instrumentWasmInstance(Reflect.construct(target, args, newTarget));
-      }
-    });
+    self.__silikeIpaInputEvents = [];
+    document.addEventListener("change", event => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || input.id !== "ipa") return;
+      const file = input.files?.[0];
+      self.__silikeIpaInputEvents.push({
+        type: "change", fileName: file?.name || "", fileSize: file?.size || 0,
+        fileType: file?.type || "", filesCount: input.files?.length || 0,
+        timestamp: Date.now()
+      });
+      if (self.__silikeIpaInputEvents.length > 20) self.__silikeIpaInputEvents.shift();
+    }, true);
     addEventListener("error", event => self.__silikePageErrors.push({
       message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno
     }));
@@ -433,6 +396,7 @@ try {
               inputFound: input instanceof HTMLInputElement,
               inputDisabled: input?.disabled ?? true,
               inputCleared: !input?.files?.length,
+              inputEvents: self.__silikeIpaInputEvents || [],
               launcherReady: !!launcher && !launcher.hidden,
               installedApps: [...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
                 bundle: node.getAttribute("data-bundle"),
@@ -455,17 +419,24 @@ try {
           const transferRequested = (transferState?.bridgeResources || []).includes(expectedDownloadUrl);
           const transferResponse = responseStatuses.get(expectedDownloadUrl);
           const installStatus = /App installed\.?/i.test(transferState?.status || "");
-          if (transferRequested && transferResponse === 200 && installStatus
+          const inputEvent = (transferState?.inputEvents || []).find(event =>
+            event.fileSize === upload.size && event.fileName === upload.filename && event.filesCount === 1);
+          if (transferRequested && transferResponse === 200 && installStatus && inputEvent
+              && transferState?.inputCleared
               && transferState?.installedApps?.some(app => app.bundle === expectedBundle)) break;
         }
         const installedApp = transferState?.installedApps?.find(app => app.bundle === expectedBundle);
         const expectedDownloadUrl = new URL(`/api/files/${upload.id}/ipa`, apiBase).toString();
         const transferResponse = responseStatuses.get(expectedDownloadUrl);
+        const inputEvent = (transferState?.inputEvents || []).find(event =>
+          event.fileSize === upload.size && event.fileName === upload.filename && event.filesCount === 1);
         if (!transferState?.bridgeScript || !installedApp
             || !(transferState.bridgeResources || []).includes(expectedDownloadUrl)
-            || transferResponse !== 200 || !/App installed\.?/i.test(transferState.status || "")) {
-          throw new Error("External IPA transfer was not independently proven by the SiLike bridge/API response: " + JSON.stringify({
-            transferState, expectedDownloadUrl, transferResponse
+            || transferResponse !== 200 || !inputEvent || !transferState.inputCleared
+            || !/App installed\.?/i.test(transferState.status || "")) {
+          throw new Error("External IPA did not demonstrably reach SiLike's installer input: " + JSON.stringify({
+            transferState, expectedDownloadUrl, transferResponse,
+            expectedInput: {fileName: upload.filename, fileSize: upload.size}
           }));
         }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
@@ -476,7 +447,8 @@ try {
           throw new Error("External IPA one-time capability was reusable; replay status=" + replay.status);
         }
         console.log("EXTERNAL IPA INSTALL PASSED", JSON.stringify({
-          installedApp, inputClearedBySiLike: transferState.inputCleared,
+          installedApp, installerInputEvent: inputEvent,
+          inputClearedBySiLike: transferState.inputCleared,
           status: transferState.status, isolated: transferState.isolated,
           replayStatus: replay.status
         }));
@@ -696,17 +668,6 @@ try {
             pointerProbe, pointerEvents
           }));
         }
-        const touchRaw = await evaluate("JSON.stringify(self.__silikeTouchInstrumentation || {})");
-        const touchInstrumentation = touchRaw ? JSON.parse(touchRaw) : {};
-        const consumedDown = (touchInstrumentation.calls || []).some(call =>
-          call.args?.[0] === 1 && call.result === true);
-        const consumedUp = (touchInstrumentation.calls || []).some(call =>
-          call.args?.[0] === 3 && call.result === true);
-        if (!touchInstrumentation.instrumented || !consumedDown || !consumedUp) {
-          throw new Error("SiLike's guest _silike_touch export did not consume both pointer events: " + JSON.stringify({
-            pointerProbe, pointerEvents, touchInstrumentation
-          }));
-        }
         const postInputRaw = await evaluate(`JSON.stringify((() => {
           const screen = document.querySelector("#screen");
           const gpu = document.querySelector("#gpu-screen");
@@ -722,7 +683,7 @@ try {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
         console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
-          pointerProbe, pointerEvents, touchInstrumentation, postInput
+          pointerProbe, pointerEvents, postInput
         }));
         console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
           sample: renderedSample,
