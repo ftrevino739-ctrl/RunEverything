@@ -16,17 +16,44 @@ async function waitForStatus(state, expected) {
   assert.fail("Timed out waiting for bridge status: " + state.status);
 }
 
-function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true } = {}) {
+function createBrowser({
+  hash, search = "", isolated = true, fetchImpl, runtimeReady = true, activeApp = false,
+  confirmClear = true,
+} = {}) {
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
+    search,
     historyCalls: [],
     fetchCalls: [],
     status: "",
     dispatched: [],
     files: [],
+    removedEntries: [],
+    removedLocalStorage: [],
+    reloads: 0,
+    confirmations: [],
+    clearButton: null,
+    clearHandler: null,
+    leaveClicks: 0,
   };
   const launcher = { hidden: !runtimeReady };
   const retry = { hidden: true };
+  const leave = {
+    hidden: !activeApp,
+    disabled: false,
+    click() {
+      state.leaveClicks += 1;
+      this.disabled = true;
+      setTimeout(() => {
+        this.hidden = true;
+        input.disabled = false;
+        launcher.hidden = false;
+      }, 10);
+    },
+  };
+  const device = {
+    append(button) { state.clearButton = button; },
+  };
   class FakeHTMLInputElement {
     constructor() { this.disabled = !runtimeReady; }
     set files(value) { state.files = Array.from(value); }
@@ -42,13 +69,46 @@ function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true }
       if (selector === "#ipa") return input;
       if (selector === "#launcher") return launcher;
       if (selector === "#prepare-retry") return retry;
+      if (selector === "#leave") return leave;
+      if (selector === "#device") return device;
       return null;
+    },
+    createElement(tag) {
+      assert.equal(tag, "button");
+      return {
+        style: {},
+        disabled: false,
+        attributes: {},
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(event, handler) {
+          if (event === "click") state.clearHandler = handler;
+        },
+      };
     },
   };
   const context = {
-    location: { hash: state.hash, pathname: "/ios-runtime/", search: "" },
+    location: { hash: state.hash, pathname: "/ios-runtime/", search: state.search },
     history: { replaceState(...args) { state.historyCalls.push(args); } },
     document,
+    window: {
+      confirm(message) {
+        state.confirmations.push(message);
+        return confirmClear;
+      },
+      location: { reload() { state.reloads += 1; } },
+    },
+    navigator: {
+      storage: {
+        async getDirectory() {
+          return {
+            async removeEntry(...args) { state.removedEntries.push(args); },
+          };
+        },
+      },
+    },
+    localStorage: {
+      removeItem(key) { state.removedLocalStorage.push(key); },
+    },
     HTMLInputElement: FakeHTMLInputElement,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
     URLSearchParams,
@@ -71,6 +131,7 @@ function createBrowser({ hash, isolated = true, fetchImpl, runtimeReady = true }
     },
   };
   state.setRuntimeReady = () => { input.disabled = false; launcher.hidden = false; };
+  state.clearSession = () => state.clearHandler?.();
   vm.runInNewContext(BRIDGE_SOURCE, context, { filename: "ios_runtime_bridge.js" });
   return state;
 }
@@ -166,4 +227,44 @@ test("IPA bridge rejects an oversized response before reading its body", async (
   assert.equal(bodyRead, false);
   assert.equal(state.files.length, 0);
   assert.match(state.status, /512 MB local transfer limit/);
+});
+
+test("session clear removes only upload-scoped guest data and retains shared SiLike assets", async () => {
+  const sessionId = "b".repeat(32);
+  const state = createBrowser({hash: "", search: "?session=" + sessionId});
+
+  assert.ok(state.clearButton);
+  assert.equal(state.clearButton.title, "Clear this IPA session");
+  await state.clearSession();
+
+  assert.equal(state.reloads, 1);
+  assert.deepEqual(state.removedEntries, [[
+    "runeverything-silike-" + sessionId, {recursive: true},
+  ]]);
+  assert.deepEqual(state.removedLocalStorage.sort(), [
+    "runeverything.silike." + sessionId + ".stateRev",
+    "silike-home-order-" + sessionId,
+    "silike.samples." + sessionId,
+  ].sort());
+  assert.match(state.confirmations[0], /shared SiLike system image and runtime downloads will stay available/i);
+});
+
+test("session clear waits for a running guest app to leave before deleting its OPFS directory", async () => {
+  const sessionId = "c".repeat(32);
+  const state = createBrowser({
+    hash: "",
+    search: "?session=" + sessionId,
+    activeApp: true,
+  });
+
+  await state.clearSession();
+
+  assert.equal(state.leaveClicks, 1);
+  assert.equal(state.reloads, 1);
+  assert.equal(state.removedEntries[0][0], "runeverything-silike-" + sessionId);
+});
+
+test("session clear is not shown without a valid upload session", () => {
+  const state = createBrowser({hash: "", search: ""});
+  assert.equal(state.clearButton, null);
 });
