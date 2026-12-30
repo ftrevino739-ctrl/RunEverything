@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import plistlib
 import stat
 import struct
@@ -346,6 +347,9 @@ def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monke
     assert "history.replaceState" in bridge.text
     assert "crossOriginIsolated" in bridge.text
     assert "SharedArrayBuffer" in bridge.text
+    assert "silike.samples" in bridge.text
+    assert "waitForInstallerCompletion" in bridge.text
+    assert "restoreSampleInstallGuard" in bridge.text
 
 
 def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
@@ -358,6 +362,55 @@ def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypat
 
     with pytest.raises(HTTPException, match="not found"):
         main.resolve_silike_asset("leak.txt")
+
+
+def test_cleanup_removes_expired_ipa_upload_but_keeps_fresh_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    monkeypatch.setenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "60")
+    client = TestClient(main.app)
+
+    expired_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("expired.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    fresh_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("fresh.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert expired_upload.status_code == fresh_upload.status_code == 200
+    expired = expired_upload.json()
+    fresh = fresh_upload.json()
+    expired_package = tmp_path / f'{expired["id"]}.ipa'
+    expired_token = tmp_path / f'{expired["id"]}.upload-token'
+    fresh_package = tmp_path / f'{fresh["id"]}.ipa'
+    fresh_token = tmp_path / f'{fresh["id"]}.upload-token'
+
+    fixed_now = max(expired_token.stat().st_mtime, fresh_token.stat().st_mtime) + 120
+    os.utime(expired_token, (fixed_now - 120, fixed_now - 120))
+    os.utime(fresh_token, (fixed_now, fixed_now))
+    monkeypatch.setattr(main.time, "time", lambda: fixed_now)
+    monkeypatch.setattr(main, "authenticate_internal", lambda authorization: None)
+
+    async def fake_call_runner(method, path):
+        class RunnerResponse:
+            @staticmethod
+            def json():
+                return {"removed": []}
+        return RunnerResponse()
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
+    response = client.post(
+        "/internal/maintenance/cleanup",
+        headers={"Authorization": "Bearer test-internal"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["expired_uploads"] == 1
+    assert not expired_package.exists()
+    assert not expired_token.exists()
+    assert fresh_package.is_file()
+    assert fresh_token.is_file()
 
 
 def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monkeypatch):
@@ -389,6 +442,53 @@ def test_ipa_download_consumes_capability_and_removes_staged_file(tmp_path, monk
         headers={"Authorization": f'Bearer {data["upload_token"]}'},
     )
     assert replay.status_code == 404
+
+
+def test_ipa_cleanup_removes_expired_upload_but_keeps_fresh_upload(tmp_path, monkeypatch):
+    import os
+    import time
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setenv("RUNEVERYTHING_UPLOAD_TTL_SECONDS", "60")
+    monkeypatch.setattr(main, "authenticate_internal", lambda authorization: None)
+
+    async def fake_call_runner(method, path, json_data=None):
+        assert method == "POST"
+        assert path == "/internal/maintenance/cleanup"
+
+        class RunnerResponse:
+            @staticmethod
+            def json():
+                return {"removed": []}
+
+        return RunnerResponse()
+
+    monkeypatch.setattr(main, "call_runner", fake_call_runner)
+
+    expired_id = "a" * 32
+    fresh_id = "b" * 32
+    expired_ipa = tmp_path / f"{expired_id}.ipa"
+    expired_token = tmp_path / f"{expired_id}.upload-token"
+    fresh_ipa = tmp_path / f"{fresh_id}.ipa"
+    fresh_token = tmp_path / f"{fresh_id}.upload-token"
+    expired_ipa.write_bytes(b"expired-ipa")
+    expired_token.write_text("expired-capability-digest", encoding="ascii")
+    fresh_ipa.write_bytes(b"fresh-ipa")
+    fresh_token.write_text("fresh-capability-digest", encoding="ascii")
+    old_time = time.time() - 120
+    os.utime(expired_token, (old_time, old_time))
+
+    response = TestClient(main.app).post(
+        "/internal/maintenance/cleanup",
+        headers={"Authorization": "Bearer test-internal-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["expired_uploads"] == 1
+    assert not expired_ipa.exists()
+    assert not expired_token.exists()
+    assert fresh_ipa.is_file()
+    assert fresh_token.is_file()
 
 
 def make_macho_arm64(*, cryptid=0, signed=False, linked_libraries=()):
@@ -509,6 +609,22 @@ def test_ipa_download_rejects_wrong_token_without_consuming_valid_capability(tmp
     data = upload.json()
     package = tmp_path / f'{data["id"]}.ipa'
     token = tmp_path / f'{data["id"]}.upload-token'
+    second_upload = client.post(
+        "/api/files/ipa",
+        files={"file": ("another.ipa", make_ipa_bytes(), "application/octet-stream")},
+    )
+    assert second_upload.status_code == 200
+    other = second_upload.json()
+    other_package = tmp_path / f'{other["id"]}.ipa'
+    other_token = tmp_path / f'{other["id"]}.upload-token'
+
+    cross_upload = client.get(
+        f'/api/files/{data["id"]}/ipa',
+        headers={"Authorization": f'Bearer {other["upload_token"]}'},
+    )
+    assert cross_upload.status_code == 401
+    assert package.is_file() and token.is_file()
+    assert other_package.is_file() and other_token.is_file()
 
     rejected = client.get(
         f'/api/files/{data["id"]}/ipa',

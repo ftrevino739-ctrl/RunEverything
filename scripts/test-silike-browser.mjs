@@ -132,6 +132,66 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeIpaInputEvents = [];
+    // Keep an unwrapped read method so this test can inspect persisted state while
+    // the IPA bridge temporarily masks SiLike's sample-installer guard.
+    self.__runeverythingNativeStorageGetItem = Storage.prototype.getItem;
+    self.__runeverythingSamplesMarkerBeforeBridge = Reflect.apply(
+      self.__runeverythingNativeStorageGetItem, localStorage, ["silike.samples"]
+    );
+    self.__silikeTouchQueue = {dispatches: [], pushCalls: [], enqueued: [], consumed: []};
+    const silikeTouchQueues = new WeakSet();
+    const nativeArrayPush = Array.prototype.push;
+    const nativeArrayShift = Array.prototype.shift;
+    self.__runeverythingPointerDispatchType = null;
+    self.__runeverythingInputProbeWindow = false;
+    for (const [eventName, type] of [["pointerdown", 1], ["pointermove", 2], ["pointerup", 3], ["pointercancel", 4]]) {
+      document.addEventListener(eventName, event => {
+        self.__runeverythingPointerDispatchType = type;
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.dispatches, [{
+          type, pointerType: event.pointerType || "", target: event.target?.id || "",
+          button: Number.isInteger(event.button) ? event.button : null
+        }]);
+        queueMicrotask(() => {
+          if (self.__runeverythingPointerDispatchType === type) {
+            self.__runeverythingPointerDispatchType = null;
+          }
+        });
+      }, true);
+    }
+    Array.prototype.push = function(...items) {
+      const dispatchType = self.__runeverythingPointerDispatchType;
+      const probeWindow = self.__runeverythingInputProbeWindow === true;
+      if (probeWindow) {
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.pushCalls, [{
+          dispatchType,
+          items: items.map(item => Array.isArray(item)
+            ? {kind: "array", values: item.slice(0, 4)}
+            : {kind: typeof item})
+        }]);
+      }
+      if (probeWindow) {
+        for (const item of items) {
+          if (Array.isArray(item) && item.length === 4 && [1, 2, 3, 4].includes(item[0])
+              && Number.isInteger(item[1]) && Number.isFinite(item[2]) && Number.isFinite(item[3])) {
+            silikeTouchQueues.add(this);
+            Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.enqueued, [{
+              type: item[0], finger: item[1], x: item[2], y: item[3], dispatchType
+            }]);
+          }
+        }
+      }
+      return Reflect.apply(nativeArrayPush, this, items);
+    };
+    Array.prototype.shift = function(...args) {
+      const tracked = silikeTouchQueues.has(this);
+      const item = Reflect.apply(nativeArrayShift, this, args);
+      if (tracked && Array.isArray(item) && item.length === 4) {
+        Reflect.apply(nativeArrayPush, self.__silikeTouchQueue.consumed, [{
+          type: item[0], finger: item[1], x: item[2], y: item[3]
+        }]);
+      }
+      return item;
+    };
     document.addEventListener("change", event => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement) || input.id !== "ipa") return;
@@ -209,26 +269,37 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         const directory = await root.getDirectoryHandle("silike-images", {create: true});
         const imageName = "image-" + imageId;
         const deadline = Date.now() + 20 * 60 * 1000;
+        let lastObservation = null;
         while (Date.now() < deadline) {
           try {
             const image = await (await directory.getFileHandle(imageName)).getFile();
             const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
-            const markerBytes = Number(await marker.text());
-            if (image.size !== expectedBytes || markerBytes !== expectedBytes) {
-              throw new Error("Stored system image size/marker does not match prepared.json");
+            const markerText = (await marker.text()).trim();
+            const markerBytes = /^\\d+$/.test(markerText) ? Number(markerText) : null;
+            if (image.size === expectedBytes && markerBytes === expectedBytes) {
+              const persisted = typeof navigator.storage.persisted === "function"
+                ? await navigator.storage.persisted().catch(() => false) : false;
+              self.__silikeImageStorageProbe = {
+                ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+              };
+              return;
             }
-            const persisted = typeof navigator.storage.persisted === "function"
-              ? await navigator.storage.persisted().catch(() => false) : false;
-            self.__silikeImageStorageProbe = {
-              ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+            // SiLike removes the previous marker before replacing the image. A read
+            // taken during that transition can observe a stale marker or partial file;
+            // keep polling instead of treating an intermediate snapshot as corruption.
+            lastObservation = {
+              actualBytes: image.size, markerText: markerText.slice(0, 80),
+              markerBytes, expectedBytes
             };
-            return;
+            self.__silikeImageStorageProbe = {state: "checking", imageName, ...lastObservation};
           } catch (error) {
             if (error.name !== "NotFoundError") throw error;
+            lastObservation = {missingEntry: error.message, expectedBytes};
           }
           await new Promise(resolve => setTimeout(resolve, 250));
         }
-        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS");
+        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS: "
+          + JSON.stringify(lastObservation));
       } catch (error) {
         self.__silikeImageStorageProbe = {ok: false, name: error.name, message: error.message};
       }
@@ -345,7 +416,11 @@ try {
       }
       if (!state.gpuProbe?.available || !state.gpuProbe?.device) throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
       if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
+      if (state.imageStorageProbe?.state === "pending") continue;
       if (!state.imageStorageProbe?.ok) {
+        if (state.imageStorageProbe?.state === "pending" || state.imageStorageProbe?.state === "checking") {
+          continue;
+        }
         throw new Error("SiLike's prepared system image was not fully persisted and verified in OPFS: " + JSON.stringify(state.imageStorageProbe));
       }
       if (!state.wasmProbe?.ok || state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
@@ -377,14 +452,37 @@ try {
           bundle: upload.metadata?.["Bundle Identifier"]
         }));
 
-        const transferUrl = new URL("/ios-runtime/?present=readback", apiBase);
+        const expectedBundle = options["external-ipa-bundle"] || upload.metadata?.["Bundle Identifier"] || "";
+        const originalBundle = options["external-ipa-original-bundle"] || "";
+        const expectedDisplayName = options["external-ipa-display-name"] || "";
+        if (!expectedBundle) throw new Error("External IPA test requires a bundle identifier.");
+        if (originalBundle && expectedBundle === originalBundle) {
+          throw new Error("External IPA test bundle must differ from the bundled sample identifier.");
+        }
+        const beforeInstallRaw = await evaluate(`JSON.stringify([...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
+          bundle: node.getAttribute("data-bundle"),
+          name: node.querySelector(".app-name")?.textContent || ""
+        })))`);
+        const appsBeforeInstall = beforeInstallRaw ? JSON.parse(beforeInstallRaw) : [];
+        if (appsBeforeInstall.some(app => app.bundle === expectedBundle)) {
+          throw new Error("External IPA bundle already existed in SiLike before installation: " + JSON.stringify({
+            expectedBundle, appsBeforeInstall
+          }));
+        }
+        console.log("EXTERNAL IPA BUNDLE UNIQUENESS VERIFIED", JSON.stringify({
+          expectedBundle, originalBundle, expectedDisplayName, appsBeforeInstall
+        }));
+
+        // Exercise the real first-visit path: the bridge must serialize the external
+        // IPA install against SiLike's optional sample installer, even without timing=1.
+        const transferUrl = new URL(options.url || url);
+        transferUrl.pathname = "/ios-runtime/";
+        transferUrl.searchParams.delete("timing");
+        transferUrl.searchParams.set("present", "readback");
         transferUrl.hash = new URLSearchParams({
           ipa: upload.id, token: upload.upload_token, name: upload.filename
         }).toString();
         await send("Page.navigate", {url: transferUrl.toString()});
-
-        const expectedBundle = options["external-ipa-bundle"] || upload.metadata?.["Bundle Identifier"] || "";
-        if (!expectedBundle) throw new Error("External IPA test requires a bundle identifier.");
         const transferDeadline = Date.now() + 180000;
         let transferState = null;
         while (Date.now() < transferDeadline) {
@@ -397,6 +495,12 @@ try {
               inputDisabled: input?.disabled ?? true,
               inputCleared: !input?.files?.length,
               inputEvents: self.__silikeIpaInputEvents || [],
+              samplesMarkerBefore: self.__runeverythingSamplesMarkerBeforeBridge ?? null,
+              samplesMarkerAfter: Reflect.apply(
+                self.__runeverythingNativeStorageGetItem, localStorage, ["silike.samples"]
+              ),
+              samplesManifestRequested: performance.getEntriesByType("resource")
+                .some(entry => entry.name.includes("/samples.json")),
               launcherReady: !!launcher && !launcher.hidden,
               installedApps: [...document.querySelectorAll("#installed .app[data-bundle]")].map(node => ({
                 bundle: node.getAttribute("data-bundle"),
@@ -439,6 +543,25 @@ try {
             expectedInput: {fileName: upload.filename, fileSize: upload.size}
           }));
         }
+        if (appsBeforeInstall.some(app => app.bundle === installedApp.bundle)) {
+          throw new Error("SiLike did not add a new app bundle after the external IPA install: " + JSON.stringify({
+            installedApp, appsBeforeInstall
+          }));
+        }
+        if (expectedDisplayName && installedApp.name !== expectedDisplayName) {
+          throw new Error("SiLike installed the external bundle with an unexpected display name: " + JSON.stringify({
+            expectedDisplayName, installedApp
+          }));
+        }
+        if (transferState.samplesManifestRequested
+            || transferState.samplesMarkerAfter !== transferState.samplesMarkerBefore) {
+          throw new Error("SiLike's bundled sample installer was not safely deferred during external IPA install: "
+            + JSON.stringify({
+              samplesMarkerBefore: transferState.samplesMarkerBefore,
+              samplesMarkerAfter: transferState.samplesMarkerAfter,
+              samplesManifestRequested: transferState.samplesManifestRequested
+            }));
+        }
         if (!transferState.isolated) throw new Error("External IPA transfer ran without cross-origin isolation.");
         const replay = await fetch(new URL(`/api/files/${upload.id}/ipa`, apiBase), {
           headers: {Authorization: `Bearer ${upload.upload_token}`}
@@ -447,7 +570,7 @@ try {
           throw new Error("External IPA one-time capability was reusable; replay status=" + replay.status);
         }
         console.log("EXTERNAL IPA INSTALL PASSED", JSON.stringify({
-          installedApp, installerInputEvent: inputEvent,
+          installedApp, appsBeforeInstall, installerInputEvent: inputEvent,
           inputClearedBySiLike: transferState.inputCleared,
           status: transferState.status, isolated: transferState.isolated,
           replayStatus: replay.status
@@ -632,6 +755,7 @@ try {
           const canvas = [document.querySelector("#screen"), document.querySelector("#gpu-screen")]
             .find(node => node && !node.hidden);
           if (!canvas) return {ok: false, reason: "no-visible-app-canvas"};
+          self.__runeverythingInputProbeWindow = true;
           self.__runeverythingPointerEvents = [];
           const record = event => self.__runeverythingPointerEvents.push({
             type: event.type, pointerType: event.pointerType
@@ -682,13 +806,116 @@ try {
         if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
+        const touchQueueRaw = await evaluate(`JSON.stringify((() => {
+          self.__runeverythingInputProbeWindow = false;
+          const leave = document.querySelector("#leave");
+          return {
+            ...(self.__silikeTouchQueue || {}),
+            pointerDispatchType: self.__runeverythingPointerDispatchType,
+            leaveDisabled: !!leave?.disabled,
+            leaveHidden: !!leave?.hidden
+          };
+        })())`);
+        const touchQueue = touchQueueRaw ? JSON.parse(touchQueueRaw) : {};
+        const consumedDown = (touchQueue.consumed || []).some(item => item.type === 1);
+        const consumedUp = (touchQueue.consumed || []).some(item => item.type === 3);
+        const queuedDown = (touchQueue.enqueued || []).some(item => item.type === 1);
+        const queuedUp = (touchQueue.enqueued || []).some(item => item.type === 3);
+        if (!queuedDown || !queuedUp || !consumedDown || !consumedUp) {
+          throw new Error("SiLike guest _silike_touch queue did not consume both pointer records: " + JSON.stringify({
+            pointerProbe, pointerEvents, touchQueue, postInput
+          }));
+        }
+        console.log("SILIKE IPA GUEST INPUT CONSUMED PASSED", JSON.stringify({
+          pointerProbe, pointerEvents, touchQueue, postInput
+        }));
         console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
           pointerProbe, pointerEvents, postInput
         }));
-        console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
+        console.log("SILIKE IPA APP RENDER PASSED", JSON.stringify({
           sample: renderedSample,
           launchState: renderedState,
           attempts,
+        }));
+
+        // Verify that the installed IPA and its guest app data survive a full page reload.
+        // SiLike owns the OPFS disk; this checks reload persistence, not eviction immunity.
+        await send("Page.navigate", {url: options.url || url});
+        const reloadHomeDeadline = Date.now() + 120000;
+        let reloadHome = null;
+        while (Date.now() < reloadHomeDeadline) {
+          await delay(1000);
+          const raw = await evaluate(expression);
+          reloadHome = raw ? JSON.parse(raw) : null;
+          if (reloadHome?.diagnosticError) {
+            throw new Error("SiLike failed while restoring the guest after reload: "
+              + JSON.stringify(reloadHome.diagnosticError));
+          }
+          if (reloadHome?.launcherVisible
+              && (reloadHome.apps || []).some(app => app.bundle === renderedSample.bundle)) {
+            break;
+          }
+        }
+        if (!reloadHome?.launcherVisible
+            || !(reloadHome.apps || []).some(app => app.bundle === renderedSample.bundle)) {
+          throw new Error("The externally installed IPA did not survive a browser reload: " + JSON.stringify({
+            expectedBundle: renderedSample.bundle,
+            launcherVisible: reloadHome?.launcherVisible,
+            apps: reloadHome?.apps || [],
+            imageStorageProbe: reloadHome?.imageStorageProbe || null
+          }));
+        }
+
+        const relaunched = await evaluate(`(() => {
+          const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
+            node => node.getAttribute("data-bundle") === ${JSON.stringify(renderedSample.bundle)}
+          );
+          if (!app || app.disabled) return false;
+          app.click();
+          return true;
+        })()`);
+        if (!relaunched) {
+          throw new Error("The IPA remained listed after reload but could not be launched again: "
+            + JSON.stringify({bundle: renderedSample.bundle, apps: reloadHome.apps}));
+        }
+        const reloadLaunchDeadline = Date.now() + 25000;
+        let reloadLaunch = null;
+        let reloadFrameFirstSeen = 0;
+        while (Date.now() < reloadLaunchDeadline) {
+          await delay(1000);
+          const raw = await evaluate(`JSON.stringify((() => {
+            const screen = document.querySelector("#screen");
+            const gpu = document.querySelector("#gpu-screen");
+            const alert = document.querySelector("#alert");
+            const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
+            return {
+              screenVisible: !!screen && !screen.hidden,
+              gpuVisible: !!gpu && !gpu.hidden,
+              frameNumber: Number(frame) || 0,
+              alertVisible: !!alert && !alert.hidden,
+              alertText: alert?.textContent?.trim() || ""
+            };
+          })())`);
+          reloadLaunch = raw ? JSON.parse(raw) : null;
+          if (reloadLaunch?.alertVisible) {
+            throw new Error("The IPA failed on its post-reload launch: " + JSON.stringify(reloadLaunch));
+          }
+          const frameVisible = reloadLaunch?.frameNumber > 0
+            && (reloadLaunch.screenVisible || reloadLaunch.gpuVisible);
+          if (frameVisible && reloadFrameFirstSeen === 0) reloadFrameFirstSeen = Date.now();
+          if (frameVisible && Date.now() - reloadFrameFirstSeen >= 3000) break;
+        }
+        if (!reloadLaunch || reloadLaunch.frameNumber <= 0
+            || (!reloadLaunch.screenVisible && !reloadLaunch.gpuVisible)
+            || Date.now() - reloadFrameFirstSeen < 3000) {
+          throw new Error("The IPA did not render again after the browser reload: " + JSON.stringify(reloadLaunch));
+        }
+        console.log("SILIKE IPA RELOAD PERSISTENCE PASSED", JSON.stringify({
+          bundle: renderedSample.bundle,
+          name: renderedSample.name,
+          launcherVisible: reloadHome.launcherVisible,
+          persistedApps: reloadHome.apps,
+          reloadLaunch
         }));
       }
       break;

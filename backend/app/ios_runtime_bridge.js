@@ -48,6 +48,54 @@
     return;
   }
 
+  // SiLike may install its bundled sample apps in the background on first visit.
+  // That queue shares the same busy lock as user IPA installs, so reserve its
+  // localStorage guard until this one-time external install has finished.
+  const sampleInstallKey = "silike.samples";
+  const nativeStorageGetItem = Storage.prototype.getItem;
+  let sampleInstallGuardActive = true;
+  const guardedStorageGetItem = function (key) {
+    if (this === localStorage && key === sampleInstallKey && sampleInstallGuardActive) return "1";
+    return Reflect.apply(nativeStorageGetItem, this, [key]);
+  };
+  try {
+    Storage.prototype.getItem = guardedStorageGetItem;
+    if (Storage.prototype.getItem !== guardedStorageGetItem) {
+      throw new Error("The browser would not allow a temporary storage read guard.");
+    }
+  } catch {
+    sampleInstallGuardActive = false;
+    setStatus("RunEverything: cannot safely pause SiLike's sample installer in this browser.");
+    return;
+  }
+
+  const restoreSampleInstallGuard = () => {
+    if (!sampleInstallGuardActive) return;
+    sampleInstallGuardActive = false;
+    if (Storage.prototype.getItem === guardedStorageGetItem) {
+      Storage.prototype.getItem = nativeStorageGetItem;
+    }
+  };
+  addEventListener("pagehide", restoreSampleInstallGuard, {once: true});
+
+  const waitForInstallerCompletion = (input) => new Promise((resolve, reject) => {
+    const deadline = Date.now() + 20 * 60 * 1000;
+    let observedBusy = input.disabled;
+    const check = () => {
+      if (input.disabled) observedBusy = true;
+      else if (observedBusy) {
+        resolve();
+        return;
+      }
+      if (Date.now() >= deadline) {
+        reject(new Error("SiLike did not finish processing the IPA within 20 minutes. Check its status and retry if needed."));
+        return;
+      }
+      setTimeout(check, 250);
+    };
+    check();
+  });
+
   const start = async () => {
     try {
       if (self.crossOriginIsolated !== true || typeof self.SharedArrayBuffer !== "function") {
@@ -113,16 +161,29 @@
         }
       }
 
+      // SiLike may begin installing its bundled sample apps after Home first appears.
+      // Re-check readiness after the network transfer, immediately before dispatching,
+      // so the one-time handoff cannot race an in-progress guest install.
+      const installInput = await waitForInstallerReady();
       const safeName = requestedName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "application.ipa";
       const ipaFile = new File([bytes], safeName.toLowerCase().endsWith(".ipa") ? safeName : `${safeName}.ipa`, {
         type: "application/octet-stream",
       });
       const transfer = new DataTransfer();
       transfer.items.add(ipaFile);
-      input.files = transfer.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      installInput.files = transfer.files;
       setStatus("RunEverything: IPA transferred. SiLike is processing the installation.");
+      installInput.dispatchEvent(new Event("change", { bubbles: true }));
+      // SiLike's change handler clears the file and synchronously disables the input
+      // when operation('install') accepts the IPA. If it remains enabled, the event
+      // was ignored (for example, because another install was already busy).
+      if (!installInput.disabled) {
+        throw new Error("SiLike did not accept the IPA install event. Keep the runtime open and retry the upload.");
+      }
+      await waitForInstallerCompletion(installInput);
+      restoreSampleInstallGuard();
     } catch (error) {
+      restoreSampleInstallGuard();
       setStatus(`RunEverything: ${error.message || "IPA transfer failed."}`);
     }
   };

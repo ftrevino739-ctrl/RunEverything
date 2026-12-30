@@ -64,32 +64,76 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Select a real SiLike Triangle IPA for external install
+      - name: Prepare a distinct external IPA from the SiLike Triangle sample
         id: external-ipa
         run: |
-          IPA_PATH="$GITHUB_WORKSPACE/local-runtime/silike/samples/Triangle.ipa"
-          test -s "$IPA_PATH"
-          BUNDLE_ID="$(python - "$IPA_PATH" <<'PY'
+          SOURCE_IPA="$GITHUB_WORKSPACE/local-runtime/silike/samples/Triangle.ipa"
+          TARGET_IPA="$RUNNER_TEMP/RunEverything-Triangle-External.ipa"
+          test -s "$SOURCE_IPA"
+          python - "$SOURCE_IPA" "$TARGET_IPA" "$GITHUB_OUTPUT" <<'PY'
+          import hashlib
           import plistlib
           import re
           import sys
           import zipfile
-          with zipfile.ZipFile(sys.argv[1]) as archive:
+
+          source_path, target_path, output_path = sys.argv[1:]
+          expected_bundle = "com.runeverything.ci.externaltriangle"
+          expected_name = "RunEverything External Triangle"
+
+          with zipfile.ZipFile(source_path) as source:
               candidates = [
-                  name for name in archive.namelist()
+                  name for name in source.namelist()
                   if name.startswith("Payload/") and name.endswith(".app/Info.plist")
               ]
               if len(candidates) != 1:
-                  raise SystemExit(f"Expected one app Info.plist, found {len(candidates)}")
-              info = plistlib.loads(archive.read(candidates[0]))
-          bundle = info.get("CFBundleIdentifier", "")
-          if not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle):
-              raise SystemExit("Triangle IPA has an invalid bundle identifier")
-          print(bundle)
+                  raise SystemExit(f"Expected one main app Info.plist, found {len(candidates)}")
+              info_path = candidates[0]
+              info = plistlib.loads(source.read(info_path))
+              original_bundle = info.get("CFBundleIdentifier", "")
+              executable = info.get("CFBundleExecutable", "")
+              if not isinstance(original_bundle, str) or not re.fullmatch(
+                  r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", original_bundle
+              ):
+                  raise SystemExit("Triangle IPA has an invalid original bundle identifier")
+              if not isinstance(executable, str) or not executable:
+                  raise SystemExit("Triangle IPA has no CFBundleExecutable")
+              if original_bundle == expected_bundle:
+                  raise SystemExit("External test bundle unexpectedly matches the source app")
+              info["CFBundleIdentifier"] = expected_bundle
+              info["CFBundleDisplayName"] = expected_name
+              info["CFBundleName"] = expected_name
+
+              with zipfile.ZipFile(target_path, "w", allowZip64=True) as target:
+                  for entry in source.infolist():
+                      payload = source.read(entry.filename)
+                      if entry.filename == info_path:
+                          payload = plistlib.dumps(info, fmt=plistlib.FMT_BINARY, sort_keys=True)
+                      target.writestr(entry, payload)
+
+          with zipfile.ZipFile(target_path) as packaged:
+              names = packaged.namelist()
+              checked = plistlib.loads(packaged.read(info_path))
+              executable_path = info_path.rsplit("/", 1)[0] + "/" + executable
+              if checked.get("CFBundleIdentifier") != expected_bundle:
+                  raise SystemExit("Repacked IPA has the wrong bundle identifier")
+              if checked.get("CFBundleDisplayName") != expected_name:
+                  raise SystemExit("Repacked IPA has the wrong display name")
+              if executable_path not in names:
+                  raise SystemExit(f"Repacked IPA is missing its app executable: {executable_path}")
+              executable_hash = hashlib.sha256(packaged.read(executable_path)).hexdigest()
+
+          with open(output_path, "a", encoding="utf-8") as output:
+              output.write(f"path={target_path}\n")
+              output.write(f"bundle={expected_bundle}\n")
+              output.write(f"original_bundle={original_bundle}\n")
+              output.write(f"display_name={expected_name}\n")
+
+          print(
+              "Prepared a distinct IPA package from the known unencrypted SiLike sample: "
+              f"{original_bundle} -> {expected_bundle}; executable SHA-256={executable_hash}"
+          )
           PY
-          )"
-          printf 'path=%s\nbundle=%s\n' "$IPA_PATH" "$BUNDLE_ID" >> "$GITHUB_OUTPUT"
-          echo "Prepared a real SiLike sample IPA for browser install: $BUNDLE_ID ($(stat -c%s "$IPA_PATH") bytes)"
       - name: Boot SiLike Home in headless Chromium
         shell: bash
         run: |
@@ -121,8 +165,11 @@ jobs:
           BROWSER_PID=$!
           node --check scripts/test-silike-browser.mjs
           node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&timing=1&present=readback" \
-            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png" \
-            --external-ipa "${{ steps.external-ipa.outputs.path }}" --external-ipa-name "RunEverything-Triangle-External.ipa" --external-ipa-bundle "${{ steps.external-ipa.outputs.bundle }}"
+            --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name "${{ steps.external-ipa.outputs.display_name }}" --sample-shot "$RUNNER_TEMP/silike-external-app.png" \
+            --external-ipa "${{ steps.external-ipa.outputs.path }}" --external-ipa-name "RunEverything-Triangle-External.ipa" \
+            --external-ipa-bundle "${{ steps.external-ipa.outputs.bundle }}" \
+            --external-ipa-original-bundle "${{ steps.external-ipa.outputs.original_bundle }}" \
+            --external-ipa-display-name "${{ steps.external-ipa.outputs.display_name }}"
       - name: Upload SiLike browser boot evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,7 +177,7 @@ jobs:
           name: silike-browser-boot-evidence
           path: |
             ${{ runner.temp }}/silike-home.png
-            ${{ runner.temp }}/silike-sample-app.png
+            ${{ runner.temp }}/silike-external-app.png
             ${{ runner.temp }}/silike-api.log
             ${{ runner.temp }}/silike-chrome.log
           if-no-files-found: ignore
