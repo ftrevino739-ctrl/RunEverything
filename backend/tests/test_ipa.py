@@ -386,8 +386,9 @@ def test_cleanup_removes_expired_ipa_upload_but_keeps_fresh_upload(tmp_path, mon
     fresh_package = tmp_path / f'{fresh["id"]}.ipa'
     fresh_token = tmp_path / f'{fresh["id"]}.upload-token'
 
-    fixed_now = 1_800_000_000
+    fixed_now = max(expired_token.stat().st_mtime, fresh_token.stat().st_mtime) + 120
     os.utime(expired_token, (fixed_now - 120, fixed_now - 120))
+    os.utime(fresh_token, (fixed_now, fixed_now))
     monkeypatch.setattr(main.time, "time", lambda: fixed_now)
     monkeypatch.setattr(main, "authenticate_internal", lambda authorization: None)
 
