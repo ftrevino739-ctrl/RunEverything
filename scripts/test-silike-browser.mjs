@@ -132,7 +132,12 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeIpaInputEvents = [];
-    self.__runeverythingSamplesMarkerBeforeBridge = localStorage.getItem("silike.samples");
+    // Keep an unwrapped read method so this test can inspect persisted state while
+    // the IPA bridge temporarily masks SiLike's sample-installer guard.
+    self.__runeverythingNativeStorageGetItem = Storage.prototype.getItem;
+    self.__runeverythingSamplesMarkerBeforeBridge = Reflect.apply(
+      self.__runeverythingNativeStorageGetItem, localStorage, ["silike.samples"]
+    );
     self.__silikeTouchQueue = {dispatches: [], pushCalls: [], enqueued: [], consumed: []};
     const silikeTouchQueues = new WeakSet();
     const nativeArrayPush = Array.prototype.push;
@@ -491,7 +496,9 @@ try {
               inputCleared: !input?.files?.length,
               inputEvents: self.__silikeIpaInputEvents || [],
               samplesMarkerBefore: self.__runeverythingSamplesMarkerBeforeBridge ?? null,
-              samplesMarkerAfter: localStorage.getItem("silike.samples"),
+              samplesMarkerAfter: Reflect.apply(
+                self.__runeverythingNativeStorageGetItem, localStorage, ["silike.samples"]
+              ),
               samplesManifestRequested: performance.getEntriesByType("resource")
                 .some(entry => entry.name.includes("/samples.json")),
               launcherReady: !!launcher && !launcher.hidden,
