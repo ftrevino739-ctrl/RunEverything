@@ -16,7 +16,11 @@ async function waitForStatus(state, expected) {
   assert.fail("Timed out waiting for bridge status: " + state.status);
 }
 
-function createBrowser({ hash, isolated = true, fetchImpl, beforeFetch, runtimeReady = true } = {}) {
+function createBrowser({
+  hash, isolated = true, fetchImpl, beforeFetch, runtimeReady = true, initialStorage = {},
+} = {}) {
+  const storage = new Map(Object.entries(initialStorage));
+  const pageListeners = new Map();
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
     historyCalls: [],
@@ -25,6 +29,10 @@ function createBrowser({ hash, isolated = true, fetchImpl, beforeFetch, runtimeR
     dispatched: [],
     dispatchDisabledStates: [],
     files: [],
+    storageValue: key => storage.has(key) ? storage.get(key) : null,
+    dispatchPagehide: () => {
+      for (const listener of pageListeners.get("pagehide") || []) listener();
+    },
   };
   const launcher = { hidden: !runtimeReady };
   const retry = { hidden: true };
@@ -35,8 +43,11 @@ function createBrowser({ hash, isolated = true, fetchImpl, beforeFetch, runtimeR
     dispatchEvent(event) {
       state.dispatched.push(event.type);
       state.dispatchDisabledStates.push(this.disabled);
-      // SiLike accepts the file synchronously by setting busy and disabling #ipa.
-      if (event.type === "change") this.disabled = true;
+      // SiLike accepts synchronously, then re-enables the picker when installation finishes.
+      if (event.type === "change") {
+        this.disabled = true;
+        setTimeout(() => { this.disabled = false; }, 30);
+      }
     }
   }
   const input = new FakeHTMLInputElement();
@@ -57,6 +68,16 @@ function createBrowser({ hash, isolated = true, fetchImpl, beforeFetch, runtimeR
     document,
     HTMLInputElement: FakeHTMLInputElement,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
+    localStorage: {
+      getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+      setItem(key, value) { storage.set(String(key), String(value)); },
+      removeItem(key) { storage.delete(key); },
+    },
+    addEventListener(type, listener) {
+      const listeners = pageListeners.get(type) || [];
+      listeners.push(listener);
+      pageListeners.set(type, listeners);
+    },
     URLSearchParams,
     encodeURIComponent,
     File,
@@ -136,6 +157,19 @@ test("IPA bridge rechecks installer readiness after downloading the IPA", async 
   assert.equal(state.inputDisabled(), true);
   assert.equal(state.files.length, 1);
   assert.equal(state.files[0].name, "demo.ipa");
+});
+
+test("IPA bridge holds the first-visit sample guard until the external install completes", async () => {
+  const state = createBrowser();
+  assert.equal(state.storageValue("silike.samples"), "1");
+  await waitForStatus(state, "transferred");
+  for (let attempt = 0; attempt < 100 && state.storageValue("silike.samples") !== null; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+
+  assert.deepEqual(state.dispatched, ["change"]);
+  assert.equal(state.storageValue("silike.samples"), null);
+  assert.equal(state.inputDisabled(), false);
 });
 
 test("IPA bridge refuses to transfer when cross-origin isolation is unavailable", async () => {
