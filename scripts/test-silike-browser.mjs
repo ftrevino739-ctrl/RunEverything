@@ -837,6 +837,86 @@ try {
           launchState: renderedState,
           attempts,
         }));
+
+        // Verify that the installed IPA and its guest app data survive a full page reload.
+        // SiLike owns the OPFS disk; this checks reload persistence, not eviction immunity.
+        await send("Page.navigate", {url: options.url || url});
+        const reloadHomeDeadline = Date.now() + 120000;
+        let reloadHome = null;
+        while (Date.now() < reloadHomeDeadline) {
+          await delay(1000);
+          const raw = await evaluate(expression);
+          reloadHome = raw ? JSON.parse(raw) : null;
+          if (reloadHome?.diagnosticError) {
+            throw new Error("SiLike failed while restoring the guest after reload: "
+              + JSON.stringify(reloadHome.diagnosticError));
+          }
+          if (reloadHome?.launcherVisible
+              && (reloadHome.apps || []).some(app => app.bundle === renderedSample.bundle)) {
+            break;
+          }
+        }
+        if (!reloadHome?.launcherVisible
+            || !(reloadHome.apps || []).some(app => app.bundle === renderedSample.bundle)) {
+          throw new Error("The externally installed IPA did not survive a browser reload: " + JSON.stringify({
+            expectedBundle: renderedSample.bundle,
+            launcherVisible: reloadHome?.launcherVisible,
+            apps: reloadHome?.apps || [],
+            imageStorageProbe: reloadHome?.imageStorageProbe || null
+          }));
+        }
+
+        const relaunched = await evaluate(`() => {
+          const app = [...document.querySelectorAll("#installed .app[data-bundle]")].find(
+            node => node.getAttribute("data-bundle") === ${JSON.stringify(renderedSample.bundle)}
+          );
+          if (!app || app.disabled) return false;
+          app.click();
+          return true;
+        }`);
+        if (!relaunched) {
+          throw new Error("The IPA remained listed after reload but could not be launched again: "
+            + JSON.stringify({bundle: renderedSample.bundle, apps: reloadHome.apps}));
+        }
+        const reloadLaunchDeadline = Date.now() + 25000;
+        let reloadLaunch = null;
+        let reloadFrameFirstSeen = 0;
+        while (Date.now() < reloadLaunchDeadline) {
+          await delay(1000);
+          const raw = await evaluate(`JSON.stringify((() => {
+            const screen = document.querySelector("#screen");
+            const gpu = document.querySelector("#gpu-screen");
+            const alert = document.querySelector("#alert");
+            const frame = screen?.dataset.frame || gpu?.dataset.frame || "";
+            return {
+              screenVisible: !!screen && !screen.hidden,
+              gpuVisible: !!gpu && !gpu.hidden,
+              frameNumber: Number(frame) || 0,
+              alertVisible: !!alert && !alert.hidden,
+              alertText: alert?.textContent?.trim() || ""
+            };
+          })())`);
+          reloadLaunch = raw ? JSON.parse(raw) : null;
+          if (reloadLaunch?.alertVisible) {
+            throw new Error("The IPA failed on its post-reload launch: " + JSON.stringify(reloadLaunch));
+          }
+          const frameVisible = reloadLaunch?.frameNumber > 0
+            && (reloadLaunch.screenVisible || reloadLaunch.gpuVisible);
+          if (frameVisible && reloadFrameFirstSeen === 0) reloadFrameFirstSeen = Date.now();
+          if (frameVisible && Date.now() - reloadFrameFirstSeen >= 3000) break;
+        }
+        if (!reloadLaunch || reloadLaunch.frameNumber <= 0
+            || (!reloadLaunch.screenVisible && !reloadLaunch.gpuVisible)
+            || Date.now() - reloadFrameFirstSeen < 3000) {
+          throw new Error("The IPA did not render again after the browser reload: " + JSON.stringify(reloadLaunch));
+        }
+        console.log("SILIKE IPA RELOAD PERSISTENCE PASSED", JSON.stringify({
+          bundle: renderedSample.bundle,
+          name: renderedSample.name,
+          launcherVisible: reloadHome.launcherVisible,
+          persistedApps: reloadHome.apps,
+          reloadLaunch
+        }));
       }
       break;
     }
