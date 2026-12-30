@@ -348,6 +348,62 @@ def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monke
     assert "SharedArrayBuffer" in bridge.text
 
 
+def test_local_runtime_guest_data_is_namespaced_by_upload_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
+    (tmp_path / "index.html").write_text(
+        '<!doctype html><html><head><script type="module" src="silike.js"></script></head><body></body></html>',
+        encoding="utf-8",
+    )
+    (tmp_path / "storage.js").write_text(
+        """async function directory() {
+    return (await navigator.storage.getDirectory()).getDirectoryHandle('silike', {create: true});
+}
+
+function stateRev() {
+    try { return localStorage.getItem('silike.stateRev') ?? '0'; } catch { return '0'; }
+}
+
+function bumpStateRev() {
+    try { localStorage.setItem('silike.stateRev', String((Number(localStorage.getItem('silike.stateRev')) || 0) + 1)); } catch {}
+}
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "home.js").write_text("const ORDER_KEY = 'silike-home-order';\n", encoding="utf-8")
+    (tmp_path / "silike.js").write_text(
+        "async function installSamples() {\n    const key = 'silike.samples';\n}\n",
+        encoding="utf-8",
+    )
+
+    client = TestClient(main.app)
+    first_session = "a" * 32
+    second_session = "b" * 32
+    first_page = client.get(f"/ios-runtime/?session={first_session}")
+    second_page = client.get(f"/ios-runtime/?session={second_session}")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert f'globalThis.__runeverythingSession = "{first_session}"' in first_page.text
+    assert f'globalThis.__runeverythingSession = "{second_session}"' in second_page.text
+    assert first_page.text.index("globalThis.__runeverythingSession") < first_page.text.index(
+        '<script type="module" src="silike.js">'
+    )
+
+    storage = client.get("/ios-runtime/storage.js")
+    home = client.get("/ios-runtime/home.js")
+    silike = client.get("/ios-runtime/silike.js")
+    assert storage.status_code == home.status_code == silike.status_code == 200
+    assert storage.headers["cross-origin-embedder-policy"] == "require-corp"
+    assert "runeverything-silike-\${session}" in storage.text
+    assert "runeverything.silike.\${session}.stateRev" in storage.text
+    assert "stateRevisionKey()" in storage.text
+    assert "silike-home-order-\${session}" in home.text
+    assert "silike.samples.\${session}" in silike.text
+
+    invalid = client.get("/ios-runtime/?session=../../outside")
+    assert invalid.status_code == 400
+
+
 def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
     root = tmp_path / "assets"
     root.mkdir()
