@@ -4,13 +4,15 @@
 
 ## Current progress
 
-The IPA path has progressed beyond intake: the current CI run proves a real SiLike sample IPA can be transferred from RunEverything, installed by SiLike, launched, rendered into its guest canvas and receive browser pointer input. This is a controlled sample result, not a claim that arbitrary iOS apps work.
+The IPA path now has a tested CI lifecycle around the pinned SiLike browser runtime. The controlled sample is the real Triangle IPA (`neo.app.triangle`), not a synthetic archive. This proves the upload-to-SiLike path for Triangle only; it does not establish compatibility with arbitrary iOS applications.
 
-Verified in two separate CI runs. Runtime Bridge Validation [52662578700](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/52662578700) proves Chromium booted SiLike with cross-origin isolation, OPFS and all three WASM modules; the complete prepared system image (`167,415,808` bytes) and its `.ok` marker were read back from `silike-images` and matched `prepared.json` exactly. Chromium reported `navigator.storage.persisted() === false`, so storage was written successfully but the browser did not grant an eviction-protection guarantee. The same run launched Triangle, advanced visible canvas frames past frame 140, and delivered `pointerdown` / `pointerup` to the SiLike canvas; the IPA-specific suite passed **20/20 tests**. A separate earlier run [52622090419](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/52622090419) recorded a successful HTTP 200 response from the one-time `/api/files/{id}/ipa` endpoint and a failed replay, which is the evidence for an actual external IPA transfer.
+Runtime Bridge Validation [52801777061](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/52801777061) exercised the complete Chromium flow: SiLike boots with cross-origin isolation, SharedArrayBuffer, WebGPU and OPFS; the prepared system image is persisted; the externally uploaded Triangle IPA receives HTTP 200 from the one-time API, is installed, launched and rendered; WebAssembly accepts guest `pointerdown` and `pointerup`; a second upload session starts empty; returning to the first session restores and relaunches Triangle; and clearing the session removes the guest bundle/state while retaining the shared SiLike image. That run also seeded an OPFS session with a 31-day-old heartbeat and confirmed that the next session pruned it and its session keys. Its full backend suite reported **91 passed, 2 failed**; both failures are the pre-existing Android host-agent network-policy expectations, outside this IPA-only work.
 
-A later regression run [52663114641](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/52663114641) exposed a weakness in the test: Triangle can already be present in SiLike's bundled sample catalogue, so merely finding its bundle in Home is not sufficient proof that the newly uploaded IPA was transferred. That run returned HTTP 200 on the token replay, meaning the transfer was not independently confirmed. The test is being hardened to require the bridge script, the exact API resource request with HTTP 200, SiLike's installation status, and a non-reusable token before reporting success. The full backend suite also continues to show two unrelated Android-agent expectation failures; no Android code is being changed in this IPA-only work.
+The frontend suite passed after adding coverage for expired, recent, active and unknown-age sessions. The Windows PowerShell installer validation is also now a real `windows-latest` job: it downloads the pinned SiLike snapshot, the 40 root-image parts, `gpu.js` and the validated Metal AIR bridge assets, then checks the local API reports `available: true`. The first attempt exposed a CI wrapper mistake around `$LASTEXITCODE`; the installer itself completed, and the wrapper was corrected. The current run is [52802773379](https://github.com/ftrevino739-ctrl/RunEverything/actions/runs/52802773379).
 
-The latest test does not prove native iOS, arbitrary-app compatibility, guest Internet, or a completed local-host installation on the user's computer. Next acceptance work is to verify input reaches the guest event queue (not only the DOM listener), test stop/expiry and storage isolation, then repeat on the intended local host/browser. Persistent guest sessions and guest Internet remain separate milestones.
+Chromium reported `navigator.storage.persisted() === false` in CI. OPFS writes and readback succeed, but the browser did not grant a persistent-storage eviction-protection guarantee; browser storage pressure may still remove locally stored guest data. The 30-day expiry only removes a session when a valid old heartbeat exists; sessions with unknown timestamps are kept rather than guessed to be abandoned.
+
+Still not proven: installing and running Triangle on the user's own Windows host/browser, Safari/iPad compatibility, guest Internet, native iOS execution, or arbitrary-app compatibility. The Windows CI result validates the PowerShell installer and local API readiness, not the full browser guest on the user's machine. Guest networking remains a separate milestone.
 
 IPA remains the sole active development target. Other package-format implementations are not being changed in this work.
 
@@ -63,22 +65,24 @@ Do not run an IPA with Wine, Debian, or an Android emulator. The IPA runtime is 
 ### IPA-2 — boot the runtime in RunEverything
 
 - [x] Implement the local static host, read-only asset mount, and COOP/COEP/CORP response headers.
-- [x] Implement a one-time, same-origin IPA handoff into SiLike's existing file input.
-- [ ] Run `scripts/Install-SiLikeRuntime.ps1` on the Windows host and verify the local runtime reports `available: true`.
+- [x] Implement a one-time, same-origin IPA handoff into SiLike's existing file input; the bridge waits for SiLike Home and its installer input to be ready before consuming the capability.
+- [x] Validate the Windows PowerShell installer on `windows-latest`: it downloads the pinned SiLike assets, `gpu.js`, the 40 root-image parts and the validated Metal AIR bridge; the local API health endpoint reports `available: true`.
 - [x] Verify `crossOriginIsolated === true` in headless Chromium CI; local host/browser verification remains pending.
-- [x] Boot SiLike Home in headless Chromium CI; compile all three WASM modules; create a WebGPU device; access OPFS.
-- [x] Transfer the Triangle IPA through RunEverything's one-time API capability and verify its bundle appears in SiLike's installed-app list.
+- [x] Boot SiLike Home in headless Chromium CI; compile all three WASM modules; create a WebGPU device; access OPFS and verify the complete prepared image.
+- [x] Transfer the Triangle IPA through RunEverything's one-time API capability, verify SiLike reports `App installed.`, and prove the token cannot be replayed.
 - [x] Launch the externally transferred Triangle IPA and verify visible guest canvas frames in Chromium.
-- [x] Dispatch mouse input and verify SiLike's app canvas receives `pointerdown` and `pointerup`; strengthen this to assert the guest `_silike_touch` queue consumes the events.
-- [ ] Repeat the full install/launch/render/input flow on the intended local host/browser.
-- [ ] Add a desktop browser end-to-end test using the existing headless Chrome/CDP approach.
+- [x] Dispatch mouse input and verify the guest WebAssembly `_silike_touch` export accepts both down and up events and drains the pending queue.
+- [x] Add a desktop headless Chromium/CDP end-to-end test for external IPA install, launch, rendering and guest input.
+- [ ] Repeat the full install/launch/render/input flow on the user's Windows host/browser.
 - The Execute button opens the runtime only when its required local assets are present; it does not claim an IPA was executed merely because upload validation passed.
 
 ### IPA-3 — persistent session lifecycle
 
-- Tie OPFS guest storage and uploaded IPA to a single local session.
-- Add stop/expiry cleanup and tests proving sessions do not share files or guest state.
-- Preserve the existing .deb/.exe paths unchanged.
+- [x] Namespace OPFS guest state, installed bundles, sample markers and home layout by upload session; pass the session namespace into SiLike's bundle worker as well.
+- [x] Verify a second session starts empty and that returning to the first restores and launches the installed Triangle app.
+- [x] Provide explicit per-session cleanup that waits for a running app to exit, removes that session's guest directory and keys, and keeps the shared SiLike system image/runtime data.
+- [x] Prune sessions with a valid heartbeat older than 30 days on the next IPA runtime visit; preserve active, recent and unknown-age sessions.
+- [x] Preserve the existing .deb/.exe implementations unchanged.
 
 ### IPA-4 — guest networking
 
@@ -101,7 +105,7 @@ Only after APK has a working end-to-end path, investigate whether a legally and 
 
 ## Definition of done for the IPA priority
 
-IPA support is not complete until a clean CI run proves: safe IPA upload and inspection; isolated session creation; cross-origin-isolated WASM boot; install and launch of a known unencrypted test IPA; visible guest graphics; guest-consumed input; stop/expiry cleanup; and a local-host/browser acceptance run. Networking is a separate milestone and must be reported separately. The latest CI already proves the upload, SiLike install, launch, visible canvas frames and DOM pointer delivery for Triangle; it does not yet prove guest queue consumption, session isolation/cleanup or local-host acceptance.
+IPA support is not complete until a clean CI run and a local-host/browser acceptance run prove: safe IPA upload and inspection; isolated session creation; cross-origin-isolated WASM boot; install and launch of a known unencrypted test IPA; visible guest graphics; guest-consumed input; and stop/expiry cleanup. CI now proves those IPA lifecycle behaviors for the Triangle sample and separately validates the PowerShell runtime installer on Windows with the local API reporting ready. The remaining acceptance item is the full browser guest flow on the user's own Windows host/browser. This is not a claim that arbitrary IPA files work. Networking is a separate milestone and must be reported separately.
 
 ## Browser Metal AIR bridge (new implementation stage)
 
