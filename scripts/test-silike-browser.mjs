@@ -422,12 +422,20 @@ try {
       if (!state.isolated || !state.sharedArrayBuffer) {
         throw new Error("SiLike Home appeared without cross-origin isolation and SharedArrayBuffer.");
       }
-      if (!state.gpuProbe?.available || !state.gpuProbe?.device) throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
-      if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
-      if (!state.imageStorageProbe?.ok) {
-        throw new Error("SiLike's prepared system image was not fully persisted and verified in OPFS: " + JSON.stringify(state.imageStorageProbe));
+      if (state.gpuProbe?.available === false || (state.gpuProbe?.available && state.gpuProbe.device === false)) {
+        throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
       }
-      if (!state.wasmProbe?.ok || state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
+      if (!state.gpuProbe?.available || !state.gpuProbe?.device) continue;
+      if (state.opfsProbe?.ok === false) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
+      if (!state.opfsProbe?.ok) continue;
+      if (state.imageStorageProbe?.ok === false) {
+        throw new Error("SiLike's prepared system image could not be persisted and verified in OPFS: "
+          + JSON.stringify(state.imageStorageProbe));
+      }
+      if (!state.imageStorageProbe?.ok) continue;
+      if (state.wasmProbe?.ok === false) throw new Error("SiLike WASM compilation failed: " + JSON.stringify(state.wasmProbe));
+      if (!state.wasmProbe?.ok) continue;
+      if (state.wasmProbe.modules?.length !== 3) throw new Error("SiLike WASM module count mismatch: " + JSON.stringify(state.wasmProbe));
       if (screenshotPath) {
         const shot = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
         writeFileSync(screenshotPath, Buffer.from(shot.data, "base64"));
