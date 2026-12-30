@@ -35,6 +35,7 @@ MAX_SILIKE_MANIFEST_BYTES = 1024 * 1024
 MAX_SILIKE_ROOT_BYTES = 200 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 FILE_ID = re.compile(r"^[a-f0-9]{32}$")
+SILIKE_SESSION_ID = re.compile(r"^[a-f0-9]{32}$")
 DEB_FIELDS = (
     "Package", "Version", "Architecture", "Maintainer",
     "Installed-Size", "Depends", "Description",
@@ -144,7 +145,69 @@ def resolve_silike_asset(asset_path: str) -> Path:
     return candidate
 
 
-def silike_asset_response(asset_path: str, *, document: bool = False) -> FileResponse:
+def scope_silike_session_script(asset_name: str, source: str) -> str:
+    """Give each RunEverything IPA upload a separate SiLike guest-state namespace."""
+    if asset_name == "storage.js":
+        replacements = (
+            (
+                "async function directory() {\n    return (await navigator.storage.getDirectory()).getDirectoryHandle('silike', {create: true});\n}",
+                """async function directory() {
+    const session = globalThis.__runeverythingSession;
+    const name = typeof session === 'string' && /^[a-f0-9]{32}$/.test(session)
+        ? `runeverything-silike-${session}` : 'silike';
+    return (await navigator.storage.getDirectory()).getDirectoryHandle(name, {create: true});
+}""",
+            ),
+            (
+                "function stateRev() {\n    try { return localStorage.getItem('silike.stateRev') ?? '0'; } catch { return '0'; }\n}\n\nfunction bumpStateRev() {\n    try { localStorage.setItem('silike.stateRev', String((Number(localStorage.getItem('silike.stateRev')) || 0) + 1)); } catch {}\n}",
+                """function stateRevisionKey() {
+    const session = globalThis.__runeverythingSession;
+    return typeof session === 'string' && /^[a-f0-9]{32}$/.test(session)
+        ? `runeverything.silike.${session}.stateRev` : 'silike.stateRev';
+}
+
+function stateRev() {
+    try { return localStorage.getItem(stateRevisionKey()) ?? '0'; } catch { return '0'; }
+}
+
+function bumpStateRev() {
+    try {
+        const key = stateRevisionKey();
+        localStorage.setItem(key, String((Number(localStorage.getItem(key)) || 0) + 1));
+    } catch {}
+}""",
+            ),
+        )
+    elif asset_name == "home.js":
+        replacements = ((
+            "const ORDER_KEY = 'silike-home-order';",
+            """const ORDER_KEY = (() => {
+    const session = globalThis.__runeverythingSession;
+    return typeof session === 'string' && /^[a-f0-9]{32}$/.test(session)
+        ? `silike-home-order-${session}` : 'silike-home-order';
+})();""",
+        ),)
+    elif asset_name == "silike.js":
+        replacements = ((
+            "    const key = 'silike.samples';",
+            """    const session = globalThis.__runeverythingSession;
+    const key = typeof session === 'string' && /^[a-f0-9]{32}$/.test(session)
+        ? `silike.samples.${session}` : 'silike.samples';""",
+        ),)
+    else:
+        return source
+
+    for original, scoped in replacements:
+        if source.count(original) != 1:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Pinned SiLike {asset_name} does not match the expected session-scoping anchor",
+            )
+        source = source.replace(original, scoped, 1)
+    return source
+
+
+def silike_asset_response(asset_path: str, *, document: bool = False) -> Response:
     path = resolve_silike_asset(asset_path)
     headers = {
         "Cross-Origin-Resource-Policy": "same-origin",
@@ -160,6 +223,17 @@ def silike_asset_response(asset_path: str, *, document: bool = False) -> FileRes
         # Dedicated Worker scripts must opt into the same cross-origin
         # isolation policy as the document when COEP=require-corp is active.
         headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+
+    if path.name in {"storage.js", "home.js", "silike.js"}:
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise HTTPException(status_code=503, detail="SiLike session script could not be read") from exc
+        return Response(
+            content=scope_silike_session_script(path.name, source),
+            media_type="text/javascript",
+            headers=headers,
+        )
     return FileResponse(path, headers=headers)
 
 
@@ -326,12 +400,28 @@ async def ios_runtime_health() -> dict[str, Any]:
 
 
 @app.get("/ios-runtime/", include_in_schema=False)
-async def ios_runtime_index() -> HTMLResponse:
+async def ios_runtime_index(session: str | None = None) -> HTMLResponse:
+    if session is not None and not SILIKE_SESSION_ID.fullmatch(session):
+        raise HTTPException(status_code=400, detail="Invalid IPA browser session ID")
     index_path = resolve_silike_asset("index.html")
     try:
         document = index_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
         raise HTTPException(status_code=503, detail="SiLike index document could not be read") from exc
+
+    session_tag = (
+        f"<script>globalThis.__runeverythingSession = {json.dumps(session or '')};</script>"
+    )
+    if "globalThis.__runeverythingSession" not in document:
+        lowered = document.lower()
+        head_end = lowered.rfind("</head>")
+        body_end = lowered.rfind("</body>")
+        insertion = head_end if head_end >= 0 else body_end
+        if insertion >= 0:
+            document = document[:insertion] + f"  {session_tag}\n" + document[insertion:]
+        else:
+            document = session_tag + "\n" + document
+
     bridge_tag = '<script src="/ios-runtime-bridge.js"></script>'
     if bridge_tag not in document:
         lowered = document.lower()
