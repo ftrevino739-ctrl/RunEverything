@@ -346,6 +346,9 @@ def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monke
     assert "history.replaceState" in bridge.text
     assert "crossOriginIsolated" in bridge.text
     assert "SharedArrayBuffer" in bridge.text
+    assert "silike.samples" in bridge.text
+    assert "waitForInstallerCompletion" in bridge.text
+    assert "restoreSampleInstallGuard" in bridge.text
 
 
 def test_local_runtime_asset_resolver_rejects_symlink_escape(tmp_path, monkeypatch):
