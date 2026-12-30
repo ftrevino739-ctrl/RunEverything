@@ -626,8 +626,33 @@ try {
           writeFileSync(sampleScreenshotPath, Buffer.from(sampleShot.data, "base64"));
         }
 
+        // Instrument SiLike's real WebAssembly touch export before dispatching input.
+        // A DOM pointer listener alone is not enough: the guest must accept and drain
+        // both the down and up records from the page's pending queue.
+        const touchHookRaw = await evaluate(`JSON.stringify((() => {
+          const module = active?.module;
+          if (!module || typeof module._silike_touch !== "function") {
+            return {ok: false, reason: "active guest _silike_touch export is unavailable"};
+          }
+          if (!self.__runeverythingTouchProbe) {
+            const original = module._silike_touch;
+            const probe = {initialPending: pending.length, calls: []};
+            module._silike_touch = (...args) => {
+              const accepted = original(...args);
+              probe.calls.push({type: Number(args[0]), accepted: Boolean(accepted)});
+              if (probe.calls.length > 100) probe.calls.shift();
+              return accepted;
+            };
+            self.__runeverythingTouchProbe = probe;
+          }
+          return {ok: true, initialPending: pending.length};
+        })())`);
+        const touchHook = touchHookRaw ? JSON.parse(touchHookRaw) : null;
+        if (!touchHook?.ok) {
+          throw new Error("Could not instrument SiLike's guest touch export: " + JSON.stringify(touchHook));
+        }
+
         // Exercise SiLike's actual canvas pointer listeners with Chrome input events.
-        // The listeners enqueue touch records for the guest's _silike_touch WASM export.
         const pointerProbeRaw = await evaluate(`JSON.stringify((() => {
           const canvas = [document.querySelector("#screen"), document.querySelector("#gpu-screen")]
             .find(node => node && !node.hidden);
@@ -668,6 +693,29 @@ try {
             pointerProbe, pointerEvents
           }));
         }
+        let touchState = null;
+        const touchDeadline = Date.now() + 5000;
+        while (Date.now() < touchDeadline) {
+          const touchStateRaw = await evaluate(`JSON.stringify({
+            initialPending: self.__runeverythingTouchProbe?.initialPending ?? null,
+            pending: pending.length,
+            calls: self.__runeverythingTouchProbe?.calls || []
+          })`);
+          touchState = touchStateRaw ? JSON.parse(touchStateRaw) : null;
+          const acceptedTypes = new Set((touchState?.calls || [])
+            .filter(call => call.accepted).map(call => call.type));
+          if (touchState && touchState.pending === touchState.initialPending
+              && acceptedTypes.has(1) && acceptedTypes.has(3)) break;
+          await delay(100);
+        }
+        const acceptedTouchTypes = new Set((touchState?.calls || [])
+          .filter(call => call.accepted).map(call => call.type));
+        if (!touchState || touchState.pending !== touchState.initialPending
+            || !acceptedTouchTypes.has(1) || !acceptedTouchTypes.has(3)) {
+          throw new Error("Pointer events reached the canvas but were not both consumed by SiLike's guest WASM queue: "
+            + JSON.stringify({touchState, requiredTypes: [1, 3]}));
+        }
+
         const postInputRaw = await evaluate(`JSON.stringify((() => {
           const screen = document.querySelector("#screen");
           const gpu = document.querySelector("#gpu-screen");
@@ -682,8 +730,8 @@ try {
         if (!postInput || postInput.frameNumber <= 0 || (!postInput.screenVisible && !postInput.gpuVisible)) {
           throw new Error("SiLike app stopped presenting frames after pointer input: " + JSON.stringify(postInput));
         }
-        console.log("SILIKE IPA POINTER INPUT PASSED", JSON.stringify({
-          pointerProbe, pointerEvents, postInput
+        console.log("SILIKE IPA GUEST INPUT PASSED", JSON.stringify({
+          pointerProbe, pointerEvents, guestTouchQueue: touchState, postInput
         }));
         console.log("SILIKE SAMPLE IPA RENDER PASSED", JSON.stringify({
           sample: renderedSample,
