@@ -147,31 +147,48 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     self.__silikeWorkerErrors = [];
     self.__silikePageErrors = [];
     self.__silikeTouchInstrumentation = {instances: 0, instrumented: 0, calls: [], error: null};
+    const instrumentWasmInstance = instance => {
+      if (!instance?.exports) return instance;
+      self.__silikeTouchInstrumentation.instances++;
+      try {
+        const originalTouch = instance.exports._silike_touch;
+        if (typeof originalTouch === "function" && !originalTouch.__runeverythingInstrumented) {
+          const wrappedTouch = (...touchArgs) => {
+            const result = originalTouch(...touchArgs);
+            self.__silikeTouchInstrumentation.calls.push({args: touchArgs, result: !!result});
+            if (self.__silikeTouchInstrumentation.calls.length > 100) {
+              self.__silikeTouchInstrumentation.calls.shift();
+            }
+            return result;
+          };
+          Object.defineProperty(wrappedTouch, "__runeverythingInstrumented", {value: true});
+          instance.exports._silike_touch = wrappedTouch;
+          if (instance.exports._silike_touch === wrappedTouch) {
+            self.__silikeTouchInstrumentation.instrumented++;
+          }
+        }
+      } catch (error) {
+        self.__silikeTouchInstrumentation.error = error.name + ": " + error.message;
+      }
+      return instance;
+    };
+    const nativeInstantiate = WebAssembly.instantiate.bind(WebAssembly);
+    WebAssembly.instantiate = async (...args) => {
+      const result = await nativeInstantiate(...args);
+      if (result?.instance) instrumentWasmInstance(result.instance);
+      else instrumentWasmInstance(result);
+      return result;
+    };
+    const nativeInstantiateStreaming = WebAssembly.instantiateStreaming.bind(WebAssembly);
+    WebAssembly.instantiateStreaming = async (...args) => {
+      const result = await nativeInstantiateStreaming(...args);
+      instrumentWasmInstance(result.instance);
+      return result;
+    };
     const NativeWasmInstance = WebAssembly.Instance;
     WebAssembly.Instance = new Proxy(NativeWasmInstance, {
       construct(target, args, newTarget) {
-        const instance = Reflect.construct(target, args, newTarget);
-        self.__silikeTouchInstrumentation.instances++;
-        try {
-          const originalTouch = instance.exports?._silike_touch;
-          if (typeof originalTouch === "function") {
-            const wrappedTouch = (...touchArgs) => {
-              const result = originalTouch(...touchArgs);
-              self.__silikeTouchInstrumentation.calls.push({args: touchArgs, result: !!result});
-              if (self.__silikeTouchInstrumentation.calls.length > 100) {
-                self.__silikeTouchInstrumentation.calls.shift();
-              }
-              return result;
-            };
-            instance.exports._silike_touch = wrappedTouch;
-            if (instance.exports._silike_touch === wrappedTouch) {
-              self.__silikeTouchInstrumentation.instrumented++;
-            }
-          }
-        } catch (error) {
-          self.__silikeTouchInstrumentation.error = error.name + ": " + error.message;
-        }
-        return instance;
+        return instrumentWasmInstance(Reflect.construct(target, args, newTarget));
       }
     });
     addEventListener("error", event => self.__silikePageErrors.push({
