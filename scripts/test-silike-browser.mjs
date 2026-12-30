@@ -398,6 +398,7 @@ try {
       }
       if (!state.gpuProbe?.available || !state.gpuProbe?.device) throw new Error("No usable WebGPU device: " + JSON.stringify(state.gpuProbe));
       if (!state.opfsProbe?.ok) throw new Error("OPFS unavailable: " + JSON.stringify(state.opfsProbe));
+      if (state.imageStorageProbe?.state === "pending") continue;
       if (!state.imageStorageProbe?.ok) {
         throw new Error("SiLike's prepared system image was not fully persisted and verified in OPFS: " + JSON.stringify(state.imageStorageProbe));
       }
