@@ -217,6 +217,7 @@ jobs:
           }
 
           $BrowserLog = Join-Path $env:RUNNER_TEMP "silike-edge-windows.log"
+          $BrowserErrorLog = Join-Path $env:RUNNER_TEMP "silike-edge-windows-error.log"
           $Profile = Join-Path $env:RUNNER_TEMP "silike-edge-windows-profile"
           $BrowserArguments = @(
             "--headless=new", "--disable-gpu-sandbox", "--enable-unsafe-webgpu",
@@ -238,7 +239,7 @@ jobs:
               throw "Windows RunEverything API did not become ready: $(Get-Content -LiteralPath $ApiErrorLog -Raw -ErrorAction SilentlyContinue)"
             }
 
-            $Browser = Start-Process -FilePath $BrowserPath -ArgumentList $BrowserArguments -PassThru -RedirectStandardOutput $BrowserLog -RedirectStandardError $BrowserLog
+            $Browser = Start-Process -FilePath $BrowserPath -ArgumentList $BrowserArguments -PassThru -RedirectStandardOutput $BrowserLog -RedirectStandardError $BrowserErrorLog
             $CdpReady = $false
             for ($attempt = 0; $attempt -lt 45; $attempt++) {
               try {
@@ -285,6 +286,7 @@ jobs:
             ${{ runner.temp }}\silike-api-windows.log
             ${{ runner.temp }}\silike-api-windows-error.log
             ${{ runner.temp }}\silike-edge-windows.log
+            ${{ runner.temp }}\silike-edge-windows-error.log
             ${{ runner.temp }}\silike-home-windows.png
             ${{ runner.temp }}\silike-sample-app-windows.png
           if-no-files-found: ignore
