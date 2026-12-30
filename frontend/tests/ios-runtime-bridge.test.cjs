@@ -21,6 +21,12 @@ function createBrowser({
 } = {}) {
   const storage = new Map(Object.entries(initialStorage));
   const pageListeners = new Map();
+  class FakeStorage {
+    getItem(key) { return storage.has(String(key)) ? storage.get(String(key)) : null; }
+    setItem(key, value) { storage.set(String(key), String(value)); }
+    removeItem(key) { storage.delete(String(key)); }
+  }
+  const localStorage = new FakeStorage();
   const state = {
     hash: hash ?? "#ipa=" + "a".repeat(32) + "&token=" + "t".repeat(40) + "&name=demo.ipa",
     historyCalls: [],
@@ -29,7 +35,7 @@ function createBrowser({
     dispatched: [],
     dispatchDisabledStates: [],
     files: [],
-    storageValue: key => storage.has(key) ? storage.get(key) : null,
+    storageValue: key => localStorage.getItem(key),
     dispatchPagehide: () => {
       for (const listener of pageListeners.get("pagehide") || []) listener();
     },
@@ -67,7 +73,9 @@ function createBrowser({
     history: { replaceState(...args) { state.historyCalls.push(args); } },
     document,
     HTMLInputElement: FakeHTMLInputElement,
+    Storage: FakeStorage,
     self: { crossOriginIsolated: isolated, SharedArrayBuffer },
+    localStorage,
     localStorage: {
       getItem(key) { return storage.has(key) ? storage.get(key) : null; },
       setItem(key, value) { storage.set(String(key), String(value)); },
