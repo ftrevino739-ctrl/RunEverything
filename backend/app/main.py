@@ -414,9 +414,10 @@ async def ios_runtime_index(session: str | None = None) -> HTMLResponse:
     )
     if "globalThis.__runeverythingSession" not in document:
         lowered = document.lower()
-        head_end = lowered.rfind("</head>")
+        head_start = lowered.find("<head")
+        head_tag_end = lowered.find(">", head_start) if head_start >= 0 else -1
         body_end = lowered.rfind("</body>")
-        insertion = head_end if head_end >= 0 else body_end
+        insertion = head_tag_end + 1 if head_tag_end >= 0 else body_end
         if insertion >= 0:
             document = document[:insertion] + f"  {session_tag}\n" + document[insertion:]
         else:
