@@ -209,16 +209,29 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
           throw new Error("Invalid prepared root-image metadata");
         }
         const root = await navigator.storage.getDirectory();
-        const directory = await root.getDirectoryHandle("silike-images");
+        const directory = await root.getDirectoryHandle("silike-images", {create: true});
         const imageName = "image-" + imageId;
-        const image = await (await directory.getFileHandle(imageName)).getFile();
-        const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
-        const markerBytes = Number(await marker.text());
-        const persisted = await navigator.storage.persisted?.().catch(() => false) ?? false;
-        self.__silikeImageStorageProbe = {
-          ok: image.size === expectedBytes && markerBytes === expectedBytes,
-          imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
-        };
+        const deadline = Date.now() + 20 * 60 * 1000;
+        while (Date.now() < deadline) {
+          try {
+            const image = await (await directory.getFileHandle(imageName)).getFile();
+            const marker = await (await directory.getFileHandle(imageName + ".ok")).getFile();
+            const markerBytes = Number(await marker.text());
+            if (image.size !== expectedBytes || markerBytes !== expectedBytes) {
+              throw new Error("Stored system image size/marker does not match prepared.json");
+            }
+            const persisted = typeof navigator.storage.persisted === "function"
+              ? await navigator.storage.persisted().catch(() => false) : false;
+            self.__silikeImageStorageProbe = {
+              ok: true, imageName, actualBytes: image.size, markerBytes, expectedBytes, persisted
+            };
+            return;
+          } catch (error) {
+            if (error.name !== "NotFoundError") throw error;
+          }
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        throw new Error("Timed out waiting for SiLike to persist its complete system image in OPFS");
       } catch (error) {
         self.__silikeImageStorageProbe = {ok: false, name: error.name, message: error.message};
       }
