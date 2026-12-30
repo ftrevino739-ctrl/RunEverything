@@ -151,7 +151,11 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       if (!instance?.exports) return instance;
       self.__silikeTouchInstrumentation.instances++;
       try {
-        const originalTouch = instance.exports._silike_touch;
+        // The pinned Emscripten build exports the touch function as "ba";
+        // assignWasmExports exposes that function to SiLike as Module._silike_touch.
+        const touchExportName = typeof instance.exports._silike_touch === "function"
+          ? "_silike_touch" : typeof instance.exports.ba === "function" ? "ba" : null;
+        const originalTouch = touchExportName ? instance.exports[touchExportName] : null;
         if (typeof originalTouch === "function" && !originalTouch.__runeverythingInstrumented) {
           const wrappedTouch = (...touchArgs) => {
             const result = originalTouch(...touchArgs);
@@ -162,8 +166,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
             return result;
           };
           Object.defineProperty(wrappedTouch, "__runeverythingInstrumented", {value: true});
-          instance.exports._silike_touch = wrappedTouch;
-          if (instance.exports._silike_touch === wrappedTouch) {
+          instance.exports[touchExportName] = wrappedTouch;
+          if (instance.exports[touchExportName] === wrappedTouch) {
             self.__silikeTouchInstrumentation.instrumented++;
           }
         }
