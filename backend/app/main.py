@@ -258,7 +258,7 @@ async def ios_runtime_health() -> dict[str, Any]:
     """Report readiness only when the pinned SiLike runtime payload is structurally usable."""
     missing: list[str] = []
     prepared: dict[str, Any] = {}
-    for name in ("index.html", "silike.js", "silike.css", "prepared.json"):
+    for name in ("index.html", "silike.js", "silike.css", "gpu.js", "prepared.json"):
         try:
             resolve_silike_asset(name)
         except HTTPException:
