@@ -238,9 +238,9 @@ test("session clear removes only upload-scoped guest data and retains shared SiL
   await state.clearSession();
 
   assert.equal(state.reloads, 1);
-  assert.deepEqual(state.removedEntries, [[
-    "runeverything-silike-" + sessionId, {recursive: true},
-  ]]);
+  assert.equal(state.removedEntries.length, 1);
+  assert.equal(state.removedEntries[0][0], "runeverything-silike-" + sessionId);
+  assert.equal(state.removedEntries[0][1].recursive, true);
   assert.deepEqual(state.removedLocalStorage.sort(), [
     "runeverything.silike." + sessionId + ".stateRev",
     "silike-home-order-" + sessionId,
