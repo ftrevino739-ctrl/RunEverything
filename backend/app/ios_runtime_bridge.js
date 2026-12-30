@@ -10,10 +10,43 @@
   const uploadToken = params.get("token") || "";
   const requestedName = params.get("name") || "application.ipa";
   const MAX_IPA_BYTES = 512 * 1024 * 1024;
+  const SESSION_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
   const setStatus = (message) => {
     const node = document.querySelector("#status");
     if (node) node.textContent = message;
+  };
+
+  // Record activity so old, abandoned guest namespaces can be pruned on a later visit.
+  // The active session is never eligible for expiry; background tabs refresh this heartbeat.
+  const sessionLastUsedKey = sessionId ? `runeverything.silike.${sessionId}.lastUsed` : "";
+  const markSessionActive = () => {
+    if (!sessionLastUsedKey) return;
+    try { localStorage.setItem(sessionLastUsedKey, String(Date.now())); } catch {}
+  };
+  const pruneExpiredSessions = async () => {
+    if (!sessionId || !navigator.storage?.getDirectory) return;
+    const root = await navigator.storage.getDirectory();
+    for await (const [name] of root.entries()) {
+      const match = /^runeverything-silike-([a-f0-9]{32})$/.exec(name);
+      if (!match || match[1] === sessionId) continue;
+      const oldSessionId = match[1];
+      const lastUsed = Number(localStorage.getItem(`runeverything.silike.${oldSessionId}.lastUsed`) || 0);
+      if (!Number.isFinite(lastUsed) || lastUsed <= 0 || Date.now() - lastUsed < SESSION_IDLE_TTL_MS) continue;
+      try {
+        await root.removeEntry(name, {recursive: true});
+      } catch (error) {
+        if (error.name !== "NotFoundError") continue;
+      }
+      for (const key of [
+        `runeverything.silike.${oldSessionId}.stateRev`,
+        `runeverything.silike.${oldSessionId}.lastUsed`,
+        `silike-home-order-${oldSessionId}`,
+        `silike.samples.${oldSessionId}`,
+      ]) {
+        try { localStorage.removeItem(key); } catch {}
+      }
+    }
   };
 
   // A session only owns its guest apps and mutable state. Keep SiLike's shared
@@ -45,6 +78,16 @@
 
   const mountSessionControl = () => {
     if (!sessionId) return;
+    markSessionActive();
+    setInterval(markSessionActive, 60 * 1000);
+    if (document.addEventListener) {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) markSessionActive();
+      });
+    }
+    void pruneExpiredSessions().catch(error => {
+      setStatus(`RunEverything: expired IPA sessions could not be cleaned: ${error.message || "storage error"}`);
+    });
     const device = document.querySelector("#device");
     if (!device || !document.createElement) return;
     const button = document.createElement("button");
@@ -89,6 +132,7 @@
         }
         for (const key of [
           `runeverything.silike.${sessionId}.stateRev`,
+          `runeverything.silike.${sessionId}.lastUsed`,
           `silike-home-order-${sessionId}`,
           `silike.samples.${sessionId}`,
         ]) {
