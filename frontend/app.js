@@ -93,7 +93,7 @@
           : "API IPA local pendiente";
         setStatus(
           permissionState === "denied"
-            ? "Chrome/Edge bloqueó el permiso Loopback network. Abre la configuración del sitio, permite el acceso a red local y vuelve a intentarlo."
+            ? "Chrome/Edge bloqueó el permiso Loopback network. Permite el acceso a red local en la configuración del sitio y recarga esta página para volver a comprobar el permiso."
             : "Pulsa “Conectar API local”. Chrome/Edge solicitará permiso para que GitHub Pages acceda a la API de este PC. Aún no se ha enviado ninguna solicitud a localhost.",
           permissionState === "denied" ? "error" : "info",
         );
