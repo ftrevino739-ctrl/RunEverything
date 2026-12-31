@@ -560,8 +560,11 @@ try {
             });
             break;
           }
-          if (!foundPair || results.length !== 2) {
-            throw new Error("No Triangle metallib supplied a translatable triangle_vertex/triangle_fragment pair.");
+          const compiledStages = results.filter(result => result.stage === "vertex" || result.stage === "fragment");
+          const pipelineCreated = results.some(result => result.stage === "pipeline" && result.status === "created");
+          if (!foundPair || compiledStages.length !== 2 || !pipelineCreated) {
+            throw new Error("Triangle Metal shader stages and WebGPU render pipeline were not all validated: "
+              + JSON.stringify({foundPair, compiledStages: compiledStages.length, pipelineCreated, results}));
           }
           return JSON.stringify({ok: true, files: files.length, inputBytes: files.reduce((sum, file) => sum + file.bytes, 0), shaders: results});
         })()`, true);
