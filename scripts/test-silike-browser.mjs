@@ -566,7 +566,7 @@ try {
             if (!shellGpu) throw new Error("Patched SiLike gpu.js could not create a WebGPU device.");
             const memory = new WebAssembly.Memory({initial: 32, maximum: 32, shared: true});
             const shellBridge = shellGpu.instance(memory);
-            const requestOffset = 4096, replyOffset = 65536, messageOffset = 73728;
+            const requestOffset = 4096, replyOffset = 65536, messageOffset = 86016;
             const replyCapacity = 16384, messageCapacity = 2048;
             async function shellCall(opcode, request) {
               const buffer = memory.buffer;
@@ -679,10 +679,11 @@ try {
         })()`, true);
         const metalProbe = metalProbeRaw ? JSON.parse(metalProbeRaw) : null;
         if (!metalProbe?.ok || metalProbe.shaders?.filter(result => result.stage === "vertex" || result.stage === "fragment").length !== 2
-            || !metalProbe.shaders?.some(result => result.stage === "pipeline" && result.status === "created")) {
-          throw new Error("Browser Metal AIR-to-WGSL pipeline probe failed: " + JSON.stringify(metalProbe));
+            || !metalProbe.shaders?.some(result => result.stage === "pipeline" && result.status === "created")
+            || !metalProbe.shaders?.some(result => result.stage === "silike-gpu-opcodes" && result.gpuPipelineCreated === true)) {
+          throw new Error("SiLike Metal GPU opcode / WebGPU pipeline probe failed: " + JSON.stringify(metalProbe));
         }
-        console.log("METAL AIR BROWSER RENDER PIPELINE PASSED", JSON.stringify(metalProbe));
+        console.log("METAL AIR SILIKE GPU OPCODES AND RENDER PIPELINE PASSED", JSON.stringify(metalProbe));
       }
 
       if (options["external-ipa"]) {
