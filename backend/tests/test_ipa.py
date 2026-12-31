@@ -339,7 +339,7 @@ def test_pages_origin_can_preflight_the_local_ipa_api_network_access():
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.headers["access-control-allow-origin"] == "https://ftrevino739-ctrl.github.io"
     assert response.headers["access-control-allow-private-network"] == "true"
     assert "GET" in response.headers["access-control-allow-methods"]
