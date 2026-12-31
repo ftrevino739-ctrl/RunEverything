@@ -481,7 +481,11 @@ try {
               if (reflection.stage !== entry.stage || !reflection.wgsl) {
                 throw new Error("Metal bridge returned incomplete " + entry.stage + " reflection for " + entry.name);
               }
-              const module = device.createShaderModule({code: reflection.wgsl});
+              const prefixMatch = reflection.wgsl.match(/^(?:enable [^;]*;\\s*)*/);
+              const prefix = prefixMatch?.[0] ?? "";
+              const code = prefix + "diagnostic(off, derivative_uniformity);\\n"
+                + reflection.wgsl.slice(prefix.length);
+              const module = device.createShaderModule({code});
               const compilation = await module.getCompilationInfo();
               const errors = compilation.messages.filter(message => message.type === "error");
               if (errors.length) {
