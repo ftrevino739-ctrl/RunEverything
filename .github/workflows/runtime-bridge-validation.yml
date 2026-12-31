@@ -343,7 +343,6 @@ jobs:
                 throw "The full Windows Edge $SampleName IPA lifecycle smoke test failed with exit code $LASTEXITCODE."
               }
             }
-          }
 
           # Verify the published Pages page asks for loopback access before any
           # localhost request, then connects only after the explicit user click.
