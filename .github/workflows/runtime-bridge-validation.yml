@@ -90,6 +90,27 @@ jobs:
           )"
           printf 'path=%s\nbundle=%s\n' "$IPA_PATH" "$BUNDLE_ID" >> "$GITHUB_OUTPUT"
           echo "Prepared a real SiLike sample IPA for browser install: $BUNDLE_ID ($(stat -c%s "$IPA_PATH") bytes)"
+      - name: Extract Triangle metallibs for browser-side WebGPU validation
+        env:
+          IPA_PATH: \${{ steps.external-ipa.outputs.path }}
+        run: |
+          METAL_DIR="$RUNNER_TEMP/triangle-metallibs"
+          mkdir -p "$METAL_DIR"
+          python - "$IPA_PATH" "$METAL_DIR" <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+
+          ipa_path, output_dir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(ipa_path) as archive:
+              names = [name for name in archive.namelist() if name.lower().endswith(".metallib")]
+              if not names:
+                  raise SystemExit("Triangle IPA has no embedded Metal libraries.")
+              for index, name in enumerate(names):
+                  (output_dir / f"triangle-{index}.metallib").write_bytes(archive.read(name))
+          print(f"Extracted {len(names)} Triangle metallibs for browser-side WebGPU validation.")
+          PY
+
       - name: Boot SiLike Home in headless Chromium
         shell: bash
         run: |
@@ -122,6 +143,7 @@ jobs:
           node --check scripts/test-silike-browser.mjs
           node scripts/test-silike-browser.mjs --url "http://127.0.0.1:8000/ios-runtime/?gputrace=1&timing=1&present=readback" \
             --cdp 9333 --timeout 300 --shot "$RUNNER_TEMP/silike-home.png" --launch-sample true --sample-name Triangle --sample-shot "$RUNNER_TEMP/silike-sample-app.png" \
+            --metal-probe-dir "$RUNNER_TEMP/triangle-metallibs" \
             --external-ipa "${{ steps.external-ipa.outputs.path }}" --external-ipa-name "RunEverything-Triangle-External.ipa" --external-ipa-bundle "${{ steps.external-ipa.outputs.bundle }}"
       - name: Upload SiLike browser boot evidence
         if: always()
@@ -210,6 +232,21 @@ jobs:
             Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
             throw "The pinned SiLike snapshot does not contain samples\Triangle.ipa."
           }
+          $MetalProbeDirectory = Join-Path $env:RUNNER_TEMP "triangle-metallibs-windows"
+          New-Item -ItemType Directory -Path $MetalProbeDirectory -Force | Out-Null
+          @'
+          import pathlib, sys, zipfile
+          ipa_path, output_dir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(ipa_path) as archive:
+              names = [name for name in archive.namelist() if name.lower().endswith(".metallib")]
+              if not names:
+                  raise SystemExit("Triangle IPA has no embedded Metal libraries.")
+              for index, name in enumerate(names):
+                  (output_dir / f"triangle-{index}.metallib").write_bytes(archive.read(name))
+          print(f"Extracted {len(names)} Triangle metallibs for browser-side WebGPU validation.")
+          '@ | python - $IpaPath $MetalProbeDirectory
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract Triangle metallib files." }
+
           $BundleId = & python -c 'import sys,zipfile,plistlib; z=zipfile.ZipFile(sys.argv[1]); n=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")); print(plistlib.loads(z.read(n))["CFBundleIdentifier"])' $IpaPath
           if ($LASTEXITCODE -ne 0 -or -not $BundleId) {
             Stop-Process -Id $Api.Id -Force -ErrorAction SilentlyContinue
@@ -261,6 +298,7 @@ jobs:
               "--shot", (Join-Path $env:RUNNER_TEMP "silike-home-windows.png"),
               "--launch-sample", "true", "--sample-name", "Triangle",
               "--sample-shot", (Join-Path $env:RUNNER_TEMP "silike-sample-app-windows.png"),
+              "--metal-probe-dir", $MetalProbeDirectory,
               "--external-ipa", $IpaPath, "--external-ipa-name", "RunEverything-Triangle-Windows.ipa",
               "--external-ipa-bundle", $BundleId
             )
