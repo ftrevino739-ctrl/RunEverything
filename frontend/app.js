@@ -17,8 +17,11 @@
   const runFileButton = $("#run-file");
 
   const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\/+$/, "");
+  const LOCAL_IPA_API_BASE = "http://127.0.0.1:8000";
 
   let selectedFile = null;
+  let apiConnected = false;
+  let apiCheckSequence = 0;
   let client = null;
   let uploadInfo = null;
   let ipaRuntimeAvailable = false;
@@ -35,40 +38,73 @@
     packageStatus.dataset.kind = kind;
   }
 
+  function apiBaseForCurrentFormat() {
+    return API_BASE || (fileTypeSelect.value === "ipa" ? LOCAL_IPA_API_BASE : "");
+  }
+
   function newClient() {
-    return new RunEverythingSessionClient({ baseUrl: API_BASE });
+    return new RunEverythingSessionClient({ baseUrl: apiBaseForCurrentFormat() });
   }
 
   async function checkRemoteRuntime() {
     const indicator = $("#connection-state");
-    if (!API_BASE) {
+    const sequence = ++apiCheckSequence;
+    const selectedFormat = fileTypeSelect.value;
+    const localIpaOnly = !API_BASE && selectedFormat === "ipa";
+    const apiBase = API_BASE || (localIpaOnly ? LOCAL_IPA_API_BASE : "");
+
+    if (!apiBase) {
+      apiConnected = false;
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
-      indicator.querySelector("span").textContent = "Servidor remoto sin configurar";
-      setStatus("GitHub Pages necesita la URL de una API remota. No se usa localhost ni se requiere instalar un agente local.", "error");
+      indicator.querySelector("span").textContent = "API remota sin configurar";
+      setStatus("Esta selección necesita una API remota. La conexión local automática está limitada al formato IPA.", "error");
       fileInput.disabled = true;
       runFileButton.disabled = true;
       return;
     }
+
     try {
-      const response = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
-      if (!response.ok) throw new Error("API remota no disponible");
+      const response = await fetch(`${apiBase}/api/health`, { cache: "no-store" });
+      if (!response.ok) throw new Error("API no disponible");
       const health = await response.json();
+      if (sequence !== apiCheckSequence) return;
+
       const runnerReady = health.execution === "session-gateway" && health.status === "ok";
+      apiConnected = true;
       indicator.dataset.state = "online";
       indicator.dataset.runner = runnerReady ? "ready" : "offline";
+
+      if (localIpaOnly) {
+        indicator.querySelector("span").textContent = "API IPA local conectada";
+        setStatus(
+          "API IPA local conectada. La inspección y el runtime SiLike funcionan sin Docker ni hosting de pago; instala los recursos SiLike en este PC para poder abrir IPAs.",
+          "success",
+        );
+        fileInput.disabled = false;
+        runFileButton.disabled = false;
+        return;
+      }
+
       indicator.querySelector("span").textContent = runnerReady ? "Servidor remoto listo" : "API remota conectada";
       setStatus(runnerReady
         ? "Servidor remoto listo. Abre Execute para elegir un paquete."
         : "API remota conectada, pero el runner todavía no está listo.",
         runnerReady ? "success" : "info");
       fileInput.disabled = false;
-      runFileButton.disabled = !["ipa", "apk", "dmg"].includes(fileTypeSelect.value) && !runnerReady;
+      runFileButton.disabled = !["ipa", "apk", "dmg"].includes(selectedFormat) && !runnerReady;
     } catch (_) {
+      if (sequence !== apiCheckSequence) return;
+      apiConnected = false;
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
-      indicator.querySelector("span").textContent = "Servidor remoto desconectado";
-      setStatus("No se pudo conectar con el servidor remoto de RunEverything.", "error");
+      indicator.querySelector("span").textContent = localIpaOnly ? "API IPA local desconectada" : "Servidor remoto desconectado";
+      setStatus(
+        localIpaOnly
+          ? "No se encontró la API IPA en este PC. Abre GitHub Pages en tu Windows y ejecuta .\\scripts\\Start-IPA-Local.ps1. En un iPad, 127.0.0.1 apunta al iPad, no al PC."
+          : "No se pudo conectar con el servidor remoto de RunEverything.",
+        "error",
+      );
       fileInput.disabled = true;
       runFileButton.disabled = true;
     }
@@ -104,8 +140,9 @@
       : "This format is not available in the current build yet.";
     fileInput.accept = `.${type}`;
     fileInput.value = "";
-    runFileButton.disabled = !uploadable || $("#connection-state").dataset.state !== "online"
+    runFileButton.disabled = !uploadable || !apiConnected
       || (executable && $("#connection-state").dataset.runner !== "ready");
+    void checkRemoteRuntime();
   });
 
   fileInput.addEventListener("change", () => {
@@ -114,7 +151,7 @@
     $("#file-picker-title").textContent = file.name;
     $("#file-picker-caption").textContent = formatBytes(file.size);
     const format = fileTypeSelect.value;
-    runFileButton.disabled = $("#connection-state").dataset.state !== "online"
+    runFileButton.disabled = !apiConnected
       || !["deb", "exe", "ipa", "apk", "dmg"].includes(format)
       || (["deb", "exe"].includes(format) && $("#connection-state").dataset.runner !== "ready");
   });
@@ -402,9 +439,12 @@
           : runtime.available ? "Browser requirements missing" : "iOS runtime assets missing";
         $("#start-session").disabled = !ipaRuntimeAvailable;
         const missing = [...(runtime.missing || []), ...browser.missing];
+        const localIpaApi = !API_BASE && client.baseUrl === LOCAL_IPA_API_BASE;
+        const localInstallCommand = "PowerShell: .\\scripts\\Install-SiLikeRuntime.ps1 -SkipApiRestart";
+        const remoteInstallCommand = "python scripts/install-silike-runtime.py";
         const runtimeMessage = ipaRuntimeAvailable
           ? "IPA validado. SiLike está listo. En la primera ejecución descargará y preparará su sistema invitado en el navegador; después instalará el IPA. La compatibilidad de la app todavía debe comprobarse."
-          : `IPA validado y guardado. Faltan recursos base de SiLike: ${missing.join(", ")}. Instálalos en el equipo que ejecuta la API con "python scripts/install-silike-runtime.py" desde la carpeta de RunEverything y reinicia la API. Después, SiLike descargará y preparará su imagen de compatibilidad en el almacenamiento del navegador durante el primer inicio; no se necesita un IPSW de Apple.`;
+          : `IPA validado y guardado. Faltan recursos SiLike: ${missing.join(", ")}. ${localIpaApi ? localInstallCommand : remoteInstallCommand} desde la carpeta RunEverything en el equipo que ejecuta la API. Después, SiLike prepara su imagen de compatibilidad en el almacenamiento del navegador; no hace falta descargar un IPSW de Apple.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }
