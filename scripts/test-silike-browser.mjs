@@ -476,9 +476,11 @@ try {
             const fragment = inventory.functions.find(item => item.name === "triangle_fragment" && item.stage === "fragment");
             if (!vertex || !fragment) continue;
             foundPair = true;
+            const reflections = {};
+            const modules = {};
             for (const entry of [vertex, fragment]) {
               const reflection = JSON.parse(bridge.compile_metallib_function(binary, entry.name));
-              if (reflection.stage !== entry.stage || !reflection.wgsl) {
+              if (reflection.stage !== entry.stage || !reflection.wgsl || !reflection.entry) {
                 throw new Error("Metal bridge returned incomplete " + entry.stage + " reflection for " + entry.name);
               }
               const prefixMatch = reflection.wgsl.match(/^(?:enable [^;]*;\\s*)*/);
@@ -491,13 +493,53 @@ try {
               if (errors.length) {
                 throw new Error(entry.name + " failed WebGPU shader validation: " + errors[0].message);
               }
+              reflections[entry.stage] = reflection;
+              modules[entry.stage] = module;
               results.push({
                 file: file.name, entry: entry.name, stage: reflection.stage,
                 wgslBytes: new TextEncoder().encode(reflection.wgsl).byteLength,
                 bindings: reflection.entryBindings?.length ?? 0,
+                vertexInputs: reflection.vertexInputs?.length ?? 0,
+                varyings: reflection.varyings?.length ?? 0,
+                colorOutputs: reflection.colorOutputs?.length ?? 0,
                 diagnostics: compilation.messages.filter(message => message.type === "warning").length
               });
             }
+            const formatForScalar = {Float: "float32", Sint: "sint32", Uint: "uint32"};
+            const vertexBuffers = (reflections.vertex.vertexInputs ?? []).map(input => {
+              const base = formatForScalar[input.scalar];
+              const components = Number(input.components);
+              if (!base || !Number.isInteger(components) || components < 1 || components > 4) {
+                throw new Error("Triangle vertex input needs an unsupported Metal scalar format: " + JSON.stringify(input));
+              }
+              const format = components === 1 ? base : base + "x" + components;
+              return {
+                arrayStride: 4 * components,
+                attributes: [{shaderLocation: input.location, offset: 0, format}],
+                stepMode: "vertex"
+              };
+            });
+            const colorTargetCount = Math.max(1, (reflections.fragment.colorOutputs ?? []).length);
+            const pipeline = await device.createRenderPipelineAsync({
+              layout: "auto",
+              vertex: {
+                module: modules.vertex,
+                entryPoint: reflections.vertex.entry,
+                buffers: vertexBuffers
+              },
+              fragment: {
+                module: modules.fragment,
+                entryPoint: reflections.fragment.entry,
+                targets: Array.from({length: colorTargetCount}, () => ({format: "rgba8unorm"}))
+              },
+              primitive: {topology: "triangle-list"}
+            });
+            if (!pipeline) throw new Error("WebGPU returned no render pipeline for Triangle Metal shaders.");
+            results.push({
+              file: file.name, stage: "pipeline",
+              vertexBuffers: vertexBuffers.length, colorTargets: colorTargetCount,
+              status: "created"
+            });
             break;
           }
           if (!foundPair || results.length !== 2) {
