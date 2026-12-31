@@ -92,7 +92,7 @@ jobs:
           echo "Prepared a real SiLike sample IPA for browser install: $BUNDLE_ID ($(stat -c%s "$IPA_PATH") bytes)"
       - name: Extract Triangle metallibs for browser-side WebGPU validation
         env:
-          IPA_PATH: \${{ steps.external-ipa.outputs.path }}
+          IPA_PATH: ${{ steps.external-ipa.outputs.path }}
         run: |
           METAL_DIR="$RUNNER_TEMP/triangle-metallibs"
           mkdir -p "$METAL_DIR"
