@@ -506,8 +506,18 @@ def parse_deb_metadata(output: str) -> dict[str, str]:
 
 
 
-def inspect_macho_header(data: bytes) -> dict[str, str]:
-    """Read bounded Mach-O load commands; never loads or executes the program."""
+def _macho_architecture(cpu_type: int) -> str:
+    return {
+        0x0100000C: "ARM64",
+        0x0200000C: "ARM64_32",
+        0x01000007: "x86_64",
+        12: "ARM",
+        7: "x86",
+    }.get(cpu_type, f"CPU type {cpu_type}")
+
+
+def _inspect_thin_macho_header(data: bytes) -> dict[str, str]:
+    """Inspect one thin 32/64-bit Mach-O header without loading or executing it."""
     result = {
         "Mach-O Format": "Unrecognized",
         "Mach-O Architecture": "Unknown",
@@ -517,53 +527,51 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
         "Mach-O Encryption": "Unknown",
         "Mach-O Linked Libraries": "None",
     }
-    if len(data) < 32:
+    if len(data) < 4:
         return result
 
     magic = data[:4]
-    if magic == bytes((0xCF, 0xFA, 0xED, 0xFE)):
-        endian = "<"
-    elif magic == bytes((0xFE, 0xED, 0xFA, 0xCF)):
-        endian = ">"
+    if magic in {bytes((0xCF, 0xFA, 0xED, 0xFE)), bytes((0xFE, 0xED, 0xFA, 0xCF))}:
+        endian = "<" if magic[0] == 0xCF else ">"
+        is_64 = True
+        header_size = 32
+        header_format = endian + "IiiIIIII"
+    elif magic in {bytes((0xCE, 0xFA, 0xED, 0xFE)), bytes((0xFE, 0xED, 0xFA, 0xCE))}:
+        endian = "<" if magic[0] == 0xCE else ">"
+        is_64 = False
+        header_size = 28
+        header_format = endian + "IiiIIII"
     else:
         return result
 
     try:
-        _magic, cpu_type, _subtype, _filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from(
-            endian + "IiiIIIII", data, 0
-        )
+        header = struct.unpack_from(header_format, data, 0)
+        _magic, cpu_type, _subtype, _filetype, ncmds, sizeofcmds = header[:6]
     except struct.error:
         return result
 
-    architecture = {
-        0x0100000C: "ARM64",
-        0x01000007: "x86_64",
-        12: "ARM",
-        7: "x86",
-    }.get(cpu_type, f"CPU type {cpu_type}")
-    result["Mach-O Format"] = "64-bit Mach-O"
-    result["Mach-O Architecture"] = architecture
+    result["Mach-O Format"] = "64-bit Mach-O" if is_64 else "32-bit Mach-O"
+    result["Mach-O Architecture"] = _macho_architecture(cpu_type)
 
-    command_start = 32
-    command_end = command_start + sizeofcmds
+    command_end = header_size + sizeofcmds
     if ncmds > 65536 or sizeofcmds > 4 * 1024 * 1024 or command_end > len(data):
-        result["Mach-O Format"] = "64-bit Mach-O (load commands exceed inspection limit)"
+        result["Mach-O Format"] = result["Mach-O Format"] + " (load commands exceed inspection limit)"
         return result
 
     def version(value: int) -> str:
         return f"{(value >> 16) & 0xffff}.{(value >> 8) & 0xff}.{value & 0xff}"
 
-    position = command_start
+    position = header_size
     encryption_seen = False
     encrypted = False
     linked_libraries: set[str] = set()
     for _index in range(ncmds):
         if position + 8 > command_end:
-            result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
+            result["Mach-O Format"] = result["Mach-O Format"] + " (malformed load commands)"
             return result
         command, command_size = struct.unpack_from(endian + "II", data, position)
         if command_size < 8 or position + command_size > command_end:
-            result["Mach-O Format"] = "64-bit Mach-O (malformed load commands)"
+            result["Mach-O Format"] = result["Mach-O Format"] + " (malformed load commands)"
             return result
 
         if command in {0x0C, 0x20, 0x80000018, 0x8000001F, 0x80000023} and command_size >= 24:
@@ -573,19 +581,23 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
                 raw_name = data[position + name_offset:position + command_size].split(bytes((0,)), 1)[0]
                 if raw_name:
                     linked_libraries.add(raw_name[:512].decode("utf-8", "replace"))
-        if command == 0x1D:  # LC_CODE_SIGNATURE
+        if command == 0x1D and command_size >= 16:  # LC_CODE_SIGNATURE
             result["Mach-O Code Signature"] = "Present (LC_CODE_SIGNATURE)"
+        elif command == 0x21 and command_size >= 20:  # LC_ENCRYPTION_INFO (32-bit)
+            _cryptoff, _cryptsize, cryptid = struct.unpack_from(endian + "III", data, position + 8)
+            encryption_seen = True
+            encrypted = encrypted or cryptid != 0
         elif command == 0x2C and command_size >= 24:  # LC_ENCRYPTION_INFO_64
             _cryptoff, _cryptsize, cryptid, _pad = struct.unpack_from(
                 endian + "IIII", data, position + 8
             )
             encryption_seen = True
-            encrypted = cryptid != 0
+            encrypted = encrypted or cryptid != 0
         elif command == 0x32 and command_size >= 24:  # LC_BUILD_VERSION
             _cmd, _size, platform_id, minos, sdk, _ntools = struct.unpack_from(
                 endian + "IIIIII", data, position
             )
-            if platform_id == 2:
+            if platform_id in {2, 7}:  # iOS and iOS Simulator
                 result["Mach-O iOS Minimum"] = version(minos)
                 result["Mach-O SDK"] = version(sdk)
         elif command == 0x25 and command_size >= 16:  # LC_VERSION_MIN_IPHONEOS
@@ -603,6 +615,114 @@ def inspect_macho_header(data: bytes) -> dict[str, str]:
         result["Mach-O Linked Libraries"] = ", ".join(sorted(linked_libraries))[:4096]
     return result
 
+
+def inspect_macho_header(data: bytes, *, total_size: int | None = None) -> dict[str, str]:
+    """Inspect thin or universal Mach-O metadata using bounded, non-executing reads."""
+    default = {
+        "Mach-O Format": "Unrecognized",
+        "Mach-O Architecture": "Unknown",
+        "Mach-O iOS Minimum": "Unknown",
+        "Mach-O SDK": "Unknown",
+        "Mach-O Code Signature": "Not present",
+        "Mach-O Encryption": "Unknown",
+        "Mach-O Linked Libraries": "None",
+    }
+    fat_formats = {
+        bytes((0xCA, 0xFE, 0xBA, 0xBE)): (">", False),
+        bytes((0xBE, 0xBA, 0xFE, 0xCA)): ("<", False),
+        bytes((0xCA, 0xFE, 0xBA, 0xBF)): (">", True),
+        bytes((0xBF, 0xBA, 0xFE, 0xCA)): ("<", True),
+    }
+    fat = fat_formats.get(data[:4])
+    if fat is None:
+        return _inspect_thin_macho_header(data)
+
+    endian, is_64 = fat
+    if len(data) < 8:
+        return {**default, "Mach-O Format": "Universal Mach-O (truncated fat header)"}
+    try:
+        architecture_count = struct.unpack_from(endian + "I", data, 4)[0]
+    except struct.error:
+        return {**default, "Mach-O Format": "Universal Mach-O (invalid fat header)"}
+
+    entry_size = 32 if is_64 else 20
+    table_end = 8 + architecture_count * entry_size
+    full_size = len(data) if total_size is None else total_size
+    if architecture_count < 1 or architecture_count > 16 or table_end > len(data):
+        return {**default, "Mach-O Format": "Universal Mach-O (invalid architecture table)"}
+
+    slices: list[dict[str, str]] = []
+    table_architectures: list[str] = []
+    incomplete = False
+    for index in range(architecture_count):
+        entry_offset = 8 + index * entry_size
+        try:
+            if is_64:
+                cpu_type, _subtype, offset, size, _align, _reserved = struct.unpack_from(
+                    endian + "iiQQII", data, entry_offset
+                )
+            else:
+                cpu_type, _subtype, offset, size, _align = struct.unpack_from(
+                    endian + "iiIII", data, entry_offset
+                )
+        except struct.error:
+            incomplete = True
+            continue
+
+        architecture = _macho_architecture(cpu_type)
+        if architecture not in table_architectures:
+            table_architectures.append(architecture)
+        if offset < table_end or size < 28 or offset + size > full_size or offset >= len(data):
+            incomplete = True
+            continue
+
+        slice_end = min(offset + size, len(data))
+        slice_metadata = _inspect_thin_macho_header(data[offset:slice_end])
+        if slice_metadata["Mach-O Format"] not in {"32-bit Mach-O", "64-bit Mach-O"}:
+            incomplete = True
+            continue
+        slices.append(slice_metadata)
+
+    architectures = ", ".join(table_architectures) if table_architectures else "Unknown"
+    result = {
+        **default,
+        "Mach-O Format": (
+            f"Universal Mach-O ({architecture_count} architectures)"
+            if not incomplete and len(slices) == architecture_count
+            else f"Universal Mach-O ({architecture_count} architectures; inspection incomplete)"
+        ),
+        "Mach-O Architecture": architectures,
+    }
+    if slices:
+        encryption_states = [item["Mach-O Encryption"] for item in slices]
+        if "Encrypted" in encryption_states:
+            result["Mach-O Encryption"] = "Encrypted"
+        elif not incomplete and len(slices) == architecture_count and all(
+            state == "Not encrypted (cryptid=0)" for state in encryption_states
+        ):
+            result["Mach-O Encryption"] = "Not encrypted (all slices cryptid=0)"
+
+        if any(item["Mach-O Code Signature"] == "Present (LC_CODE_SIGNATURE)" for item in slices):
+            result["Mach-O Code Signature"] = "Present (LC_CODE_SIGNATURE)"
+        elif not incomplete and len(slices) == architecture_count:
+            result["Mach-O Code Signature"] = "Not present"
+        else:
+            result["Mach-O Code Signature"] = "Unknown"
+
+        for key in ("Mach-O iOS Minimum", "Mach-O SDK"):
+            values = sorted({item[key] for item in slices if item[key] != "Unknown"})
+            if values:
+                result[key] = ", ".join(values)
+        libraries = sorted({
+            library
+            for item in slices
+            if item["Mach-O Linked Libraries"] != "None"
+            for library in item["Mach-O Linked Libraries"].split(", ")
+        })
+        if libraries:
+            result["Mach-O Linked Libraries"] = ", ".join(libraries)[:4096]
+
+    return result
 
 def inspect_ipa(path: Path) -> dict[str, str]:
     """Validate IPA structure and inspect bounded Mach-O metadata without execution."""
@@ -695,7 +815,7 @@ def inspect_ipa(path: Path) -> dict[str, str]:
 
             with archive.open(executable_entry) as executable_stream:
                 macho_prefix = executable_stream.read(min(executable_entry.file_size, max_macho_header_bytes))
-            macho = inspect_macho_header(macho_prefix)
+            macho = inspect_macho_header(macho_prefix, total_size=executable_entry.file_size)
 
             signed_resources = any(
                 item.startswith(f"{app_root}/_CodeSignature/".casefold()) and not item.endswith("/")

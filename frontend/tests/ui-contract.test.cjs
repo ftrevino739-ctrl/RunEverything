@@ -99,9 +99,14 @@ test("IPA preflight exposes binary compatibility metadata and blocks encrypted b
   assert.match(app, /"Uses Metal":\s*"Utiliza Metal"/);
   assert.match(app, /"Graphics Compatibility":\s*"Compatibilidad gráfica"/);
   const encryptedGuard = app.indexOf('if (encryption === "Encrypted")');
+  const unknownGuard = app.indexOf("if (!supportedEncryptionStates.has(encryption))");
   const runtimeCheck = app.indexOf("client.iosRuntimeHealth()", encryptedGuard);
   assert.ok(encryptedGuard >= 0, "missing encrypted IPA preflight");
-  assert.ok(runtimeCheck > encryptedGuard, "encrypted IPA must be rejected before runtime readiness/launch");
+  assert.ok(unknownGuard > encryptedGuard, "unknown encryption state must be rejected after explicit encrypted handling");
+  assert.ok(runtimeCheck > unknownGuard, "IPA must have a verified clear encryption state before runtime readiness/launch");
+  assert.ok(app.includes('"Not encrypted (cryptid=0)"'));
+  assert.ok(app.includes('"Not encrypted (all slices cryptid=0)"'));
+  assert.ok(app.includes("No se pudo confirmar que todas las arquitecturas"));
   assert.ok(app.includes("SiLike solo admite IPAs sin cifrar."));
   assert.ok(app.includes("RunEverything no intentará descifrarla."));
   assert.ok(app.includes('$("#start-session").disabled = true;'));

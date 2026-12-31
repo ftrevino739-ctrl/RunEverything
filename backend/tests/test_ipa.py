@@ -20,7 +20,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app import main
-from app.main import inspect_ipa
+from app.main import inspect_ipa, inspect_macho_header
 
 
 def write_ipa(path, *, info=None, include_executable=True, executable_data=b"not-executed-test-binary", extra_entries=()):
@@ -490,6 +490,127 @@ def make_macho_arm64(*, cryptid=0, signed=False, linked_libraries=()):
         "<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(commands), len(payload), 0, 0
     )
     return header + payload + b"\x00" * 256
+
+
+def make_fat_macho(slices, *, is_64=False, endian=">"):
+    entry_size = 32 if is_64 else 20
+    table_end = 8 + len(slices) * entry_size
+    cursor = (table_end + 0xFFF) & ~0xFFF
+    offsets = []
+    for _cpu_type, binary in slices:
+        offsets.append(cursor)
+        cursor = (cursor + len(binary) + 0xFFF) & ~0xFFF
+    output = bytearray(cursor)
+    magic = 0xCAFEBABF if is_64 else 0xCAFEBABE
+    struct.pack_into(endian + "II", output, 0, magic, len(slices))
+    for index, ((cpu_type, binary), offset) in enumerate(zip(slices, offsets)):
+        if is_64:
+            struct.pack_into(endian + "iiQQII", output, 8 + index * entry_size,
+                             cpu_type, 0, offset, len(binary), 12, 0)
+        else:
+            struct.pack_into(endian + "iiIII", output, 8 + index * entry_size,
+                             cpu_type, 0, offset, len(binary), 12)
+        output[offset:offset + len(binary)] = binary
+    return bytes(output)
+
+
+def make_macho_armv7(*, cryptid=0):
+    command = struct.pack("<IIIII", 0x21, 20, 4096, 1024, cryptid)
+    header = struct.pack("<IiiIIII", 0xFEEDFACE, 12, 0, 2, 1, len(command), 0)
+    return header + command + b"\x00" * 64
+
+
+def test_inspect_macho_header_detects_encryption_in_any_universal_architecture():
+    arm64 = make_macho_arm64(cryptid=0)
+    x86_64 = bytearray(make_macho_arm64(cryptid=1))
+    struct.pack_into("<i", x86_64, 4, 0x01000007)
+    universal = make_fat_macho([
+        (0x0100000C, arm64),
+        (0x01000007, bytes(x86_64)),
+    ])
+
+    metadata = inspect_macho_header(universal, total_size=len(universal))
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Mach-O Architecture"] == "ARM64, x86_64"
+    assert metadata["Mach-O Encryption"] == "Encrypted"
+
+
+def test_inspect_macho_header_accepts_fat64_only_when_every_slice_is_clear():
+    arm64 = make_macho_arm64(cryptid=0)
+    universal = make_fat_macho([
+        (0x0100000C, arm64),
+        (0x01000007, bytes(bytearray(arm64[:4]) + struct.pack("<i", 0x01000007) + arm64[8:])),
+    ], is_64=True)
+
+    metadata = inspect_macho_header(universal, total_size=len(universal))
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Mach-O Encryption"] == "Not encrypted (all slices cryptid=0)"
+
+
+def test_inspect_macho_header_blocks_unknown_when_fat_slice_is_out_of_bounds():
+    arm64 = make_macho_arm64(cryptid=0)
+    universal = bytearray(make_fat_macho([(0x0100000C, arm64)]))
+    struct.pack_into(">I", universal, 8 + 8, len(universal) + 4096)
+
+    metadata = inspect_macho_header(bytes(universal), total_size=len(universal))
+
+    assert metadata["Mach-O Format"].startswith("Universal Mach-O")
+    assert metadata["Mach-O Encryption"] == "Unknown"
+
+
+def test_inspect_macho_header_supports_32bit_encryption_info():
+    metadata = inspect_macho_header(make_macho_armv7(cryptid=1))
+
+    assert metadata["Mach-O Format"] == "32-bit Mach-O"
+    assert metadata["Mach-O Architecture"] == "ARM"
+    assert metadata["Mach-O Encryption"] == "Encrypted"
+
+
+def test_inspect_ipa_reports_encrypted_universal_binary_as_encrypted(tmp_path):
+    x86_64 = bytearray(make_macho_arm64(cryptid=1))
+    struct.pack_into("<i", x86_64, 4, 0x01000007)
+    universal = make_fat_macho([
+        (0x0100000C, make_macho_arm64(cryptid=0)),
+        (0x01000007, bytes(x86_64)),
+    ])
+    path = tmp_path / "universal-encrypted.ipa"
+    write_ipa(path, executable_data=universal)
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Architecture"] == "ARM64, x86_64"
+    assert metadata["Encryption"] == "Encrypted"
+
+
+def test_inspect_ipa_accepts_only_universal_binary_with_all_clear_slices(tmp_path):
+    x86_64 = bytearray(make_macho_arm64(cryptid=0))
+    struct.pack_into("<i", x86_64, 4, 0x01000007)
+    universal = make_fat_macho([
+        (0x0100000C, make_macho_arm64(cryptid=0)),
+        (0x01000007, bytes(x86_64)),
+    ], is_64=True)
+    path = tmp_path / "universal-clear.ipa"
+    write_ipa(path, executable_data=universal)
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Encryption"] == "Not encrypted (all slices cryptid=0)"
+
+
+def test_inspect_ipa_reports_unknown_if_universal_slice_is_uninspectable(tmp_path):
+    universal = bytearray(make_fat_macho([(0x0100000C, make_macho_arm64(cryptid=0))]))
+    struct.pack_into(">I", universal, 8 + 8, len(universal) + 4096)
+    path = tmp_path / "universal-unknown.ipa"
+    write_ipa(path, executable_data=bytes(universal))
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"].startswith("Universal Mach-O")
+    assert metadata["Encryption"] == "Unknown"
 
 
 def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path):
