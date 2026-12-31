@@ -63,7 +63,11 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
   assert.match(app, /navigator\.permissions\?\.query/);
   assert.ok(app.includes('"loopback-network"'));
-  assert.ok(app.includes('"local-network"'));
+  assert.doesNotMatch(app, /["']local-network["']/,
+    "LAN permission must never be treated as authorization for 127.0.0.1");
+  const permissionReader = app.slice(app.indexOf("async function loopbackPermissionState"), app.indexOf("async function checkRemoteRuntime"));
+  assert.match(permissionReader, /name: "loopback-network"/);
+  assert.match(permissionReader, /catch[\s\S]*return "prompt"/);
   assert.match(app, /permissionState !== "granted"/);
   assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
   assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
