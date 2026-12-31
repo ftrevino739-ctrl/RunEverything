@@ -333,9 +333,22 @@ def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monke
     (tmp_path / "index.html").write_text("<!doctype html><title>SiLike local</title><body></body>", encoding="utf-8")
 
     client = TestClient(main.app)
-    response = client.get("/ios-runtime/")
+    response = client.get(
+        "/ios-runtime/",
+        headers={"Origin": "https://ftrevino739-ctrl.github.io"},
+    )
 
     assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://ftrevino739-ctrl.github.io"
+    exposed = {
+        item.strip().lower()
+        for item in response.headers["access-control-expose-headers"].split(",")
+    }
+    assert exposed == {
+        "cross-origin-opener-policy",
+        "cross-origin-embedder-policy",
+        "cross-origin-resource-policy",
+    }
     assert response.headers["cross-origin-opener-policy"] == "same-origin"
     assert response.headers["cross-origin-embedder-policy"] == "require-corp"
     assert response.headers["cross-origin-resource-policy"] == "same-origin"
