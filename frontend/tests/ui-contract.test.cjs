@@ -31,6 +31,7 @@ test("page exposes the single-app desktop controls without a server form", () =>
   assert.match(html, /value="dmg"/);
   assert.match(html, /class="taskbar"/);
   assert.match(html, /class="apple-button primary"/);
+  assert.match(html, /id="connect-local-ipa"/);
   assert.doesNotMatch(html, /id="welcome"|VIRTUAL APP LAB|neon|gold/i);
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
@@ -59,6 +60,17 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /const LOCAL_IPA_API_BASE = "http:\/\/127\.0\.0\.1:8000"/);
   assert.match(app, /API_BASE \|\| \(fileTypeSelect\.value === "ipa" \? LOCAL_IPA_API_BASE : ""\)/);
   assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
+  assert.match(app, /navigator\.permissions\?\.query/);
+  assert.match(app, /name: "loopback-network"/);
+  assert.match(app, /name: "local-network"/);
+  assert.match(app, /permissionState !== "granted"/);
+  assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
+  assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
+  const permissionGate = app.indexOf("if (localIpaOnly && !connectLocal)");
+  const firstLocalFetch = app.indexOf("const response = await fetch");
+  assert.ok(permissionGate >= 0 && firstLocalFetch > permissionGate,
+    "loopback API fetch must be behind the permission gate or an explicit button gesture");
+  assert.doesNotMatch(app, /access-control-request-private-network|access-control-allow-private-network/i);
   assert.match(app, /fileTypeSelect\.addEventListener\("change"/);
   assert.match(sessionApi, /options\.baseUrl\s*\?\?\s*root\.RUNEVERYTHING_API_URL\s*\?\?\s*""/);
   assert.match(runtimeConfig, /window\.RUNEVERYTHING_API_URL\s*=\s*""/);
@@ -81,6 +93,9 @@ test("IPA local API launcher starts FastAPI without Docker and stays on loopback
   assert.match(launcher, /--host 127\.0\.0\.1 --port 8000/);
   assert.match(launcher, /RUNEVERYTHING_ALLOWED_ORIGINS/);
   assert.match(launcher, /Install-SiLikeRuntime\.ps1 -SkipApiRestart/);
+  assert.match(app, /Chrome\/Edge solicitará permiso/);
+  assert.match(app, /Loopback network/);
+  assert.match(app, /aún no se ha enviado ninguna solicitud a localhost/);
   assert.doesNotMatch(launcher, /docker compose|docker\.exe|Start-Process.*docker/i);
   assert.match(launcher, /No se requiere para inspeccionar\/instalar IPAs|no necesarios para inspeccionar\/instalar IPAs/i);
 });
