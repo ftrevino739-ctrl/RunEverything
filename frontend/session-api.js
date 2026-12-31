@@ -78,6 +78,27 @@
       const health = await response.json();
       if (!health.available) return health;
 
+      // Execute may be hosted on GitHub Pages, where the opener document is
+      // not cross-origin isolated. The separate SiLike page on the API origin
+      // must carry the isolation headers; verify that document directly.
+      const runtimePage = await this.request("/ios-runtime/");
+      const requiredIsolationHeaders = [
+        ["Cross-Origin-Opener-Policy", "same-origin"],
+        ["Cross-Origin-Embedder-Policy", "require-corp"],
+        ["Cross-Origin-Resource-Policy", "same-origin"],
+      ];
+      const missingIsolationHeaders = requiredIsolationHeaders
+        .filter(([name, expected]) => runtimePage.headers.get(name) !== expected)
+        .map(([name, expected]) => name + ": " + expected);
+      if (missingIsolationHeaders.length) {
+        return {
+          ...health,
+          available: false,
+          status: "runtime-isolation-headers-missing",
+          missing: [...(health.missing || []), ...missingIsolationHeaders],
+        };
+      }
+
       // Verify the actual pinned WASM payload in this browser, not only its
       // four-byte magic header on the API host.
       const manifestResponse = await this.request("/ios-runtime/prepared.json");
@@ -324,9 +345,8 @@
   async function iosBrowserReadiness(environment = root) {
     const missing = [];
     const navigator = environment.navigator || {};
-    if (environment.crossOriginIsolated !== true || typeof environment.SharedArrayBuffer !== "function") {
-      missing.push("cross-origin isolation with SharedArrayBuffer");
-    }
+    // The opener may be hosted on GitHub Pages and does not need isolation.
+    // COOP/COEP/ CORP are checked on the actual API-hosted SiLike document above.
     if (typeof environment.Worker !== "function") missing.push("Web Workers");
     if (typeof environment.WebAssembly?.instantiate !== "function") missing.push("WebAssembly");
     if (typeof environment.DecompressionStream !== "function") missing.push("gzip decompression streams");
