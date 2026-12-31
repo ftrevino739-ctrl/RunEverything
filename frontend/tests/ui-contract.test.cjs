@@ -92,3 +92,17 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.ok(app.includes("imagen de compatibilidad"));
   assert.ok(app.includes("no se necesita un IPSW de Apple"));
 });
+
+
+test("IPA preflight exposes binary compatibility metadata and blocks encrypted binaries", () => {
+  assert.match(app, /Encryption:\s*"Cifrado"/);
+  assert.match(app, /"Uses Metal":\s*"Utiliza Metal"/);
+  assert.match(app, /"Graphics Compatibility":\s*"Compatibilidad gráfica"/);
+  const encryptedGuard = app.indexOf('if (encryption === "Encrypted")');
+  const runtimeCheck = app.indexOf("client.iosRuntimeHealth()", encryptedGuard);
+  assert.ok(encryptedGuard >= 0, "missing encrypted IPA preflight");
+  assert.ok(runtimeCheck > encryptedGuard, "encrypted IPA must be rejected before runtime readiness/launch");
+  assert.ok(app.includes("SiLike solo admite IPAs sin cifrar."));
+  assert.ok(app.includes("RunEverything no intentará descifrarla."));
+  assert.ok(app.includes('$("#start-session").disabled = true;'));
+});
