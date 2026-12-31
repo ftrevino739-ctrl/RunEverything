@@ -565,7 +565,7 @@ try {
             const shellGpu = await shellModule.createGpu({log: message => shellLogs.push(String(message))});
             if (!shellGpu) throw new Error("Patched SiLike gpu.js could not create a WebGPU device.");
             const memory = new WebAssembly.Memory({initial: 32, maximum: 32, shared: true});
-            const shellBridge = shellGpu.instance(memory);
+            const shellBridge = shellGpu.instance(() => memory);
             const requestOffset = 4096, replyOffset = 65536, messageOffset = 86016;
             const replyCapacity = 16384, messageCapacity = 2048;
             async function shellCall(opcode, request) {
