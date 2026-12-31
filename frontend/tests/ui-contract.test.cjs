@@ -32,6 +32,7 @@ test("page exposes the single-app desktop controls without a server form", () =>
   assert.match(html, /class="taskbar"/);
   assert.match(html, /class="apple-button primary"/);
   assert.match(html, /id="connect-local-ipa"/);
+  assert.match(html, /id="file"[^>]*disabled/);
   assert.doesNotMatch(html, /id="welcome"|VIRTUAL APP LAB|neon|gold/i);
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
