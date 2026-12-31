@@ -59,6 +59,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
+    allow_private_network=True,
     expose_headers=[
         "Cross-Origin-Opener-Policy",
         "Cross-Origin-Embedder-Policy",
@@ -91,7 +92,8 @@ class LocalNetworkAccessMiddleware:
                 and message.get("type") == "http.response.start"
             ):
                 headers = list(message.get("headers", []))
-                headers.append((b"access-control-allow-private-network", b"true"))
+                if not any(key.lower() == b"access-control-allow-private-network" for key, _value in headers):
+                    headers.append((b"access-control-allow-private-network", b"true"))
                 message["headers"] = headers
             await send(message)
 
