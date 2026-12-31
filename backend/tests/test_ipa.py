@@ -568,6 +568,51 @@ def test_inspect_macho_header_supports_32bit_encryption_info():
     assert metadata["Mach-O Encryption"] == "Encrypted"
 
 
+def test_inspect_ipa_reports_encrypted_universal_binary_as_encrypted(tmp_path):
+    x86_64 = bytearray(make_macho_arm64(cryptid=1))
+    struct.pack_into("<i", x86_64, 4, 0x01000007)
+    universal = make_fat_macho([
+        (0x0100000C, make_macho_arm64(cryptid=0)),
+        (0x01000007, bytes(x86_64)),
+    ])
+    path = tmp_path / "universal-encrypted.ipa"
+    write_ipa(path, executable_data=universal)
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Architecture"] == "ARM64, x86_64"
+    assert metadata["Encryption"] == "Encrypted"
+
+
+def test_inspect_ipa_accepts_only_universal_binary_with_all_clear_slices(tmp_path):
+    x86_64 = bytearray(make_macho_arm64(cryptid=0))
+    struct.pack_into("<i", x86_64, 4, 0x01000007)
+    universal = make_fat_macho([
+        (0x0100000C, make_macho_arm64(cryptid=0)),
+        (0x01000007, bytes(x86_64)),
+    ], is_64=True)
+    path = tmp_path / "universal-clear.ipa"
+    write_ipa(path, executable_data=universal)
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"] == "Universal Mach-O (2 architectures)"
+    assert metadata["Encryption"] == "Not encrypted (all slices cryptid=0)"
+
+
+def test_inspect_ipa_reports_unknown_if_universal_slice_is_uninspectable(tmp_path):
+    universal = bytearray(make_fat_macho([(0x0100000C, make_macho_arm64(cryptid=0))]))
+    struct.pack_into(">I", universal, 8 + 8, len(universal) + 4096)
+    path = tmp_path / "universal-unknown.ipa"
+    write_ipa(path, executable_data=bytes(universal))
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Mach-O Format"].startswith("Universal Mach-O")
+    assert metadata["Encryption"] == "Unknown"
+
+
 def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path):
     path = tmp_path / "stikdebug-like.ipa"
     extension_info = {
