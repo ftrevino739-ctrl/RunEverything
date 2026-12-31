@@ -292,6 +292,29 @@ test("client compiles every pinned SiLike WASM module before reporting IPA runti
   assert.ok(calls.every(call => call.options.headers.get("Authorization") === null));
 });
 
+test("client refuses IPA runtime when the API page lacks cross-origin isolation headers", async () => {
+  const calls = [];
+  const client = new Client({
+    baseUrl: "https://api.example.test",
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/api/ios/runtime/health")) return Response.json({
+        runtime: "silike", available: true, status: "ready", missing: [],
+      });
+      if (url.endsWith("/ios-runtime/")) return new Response("<!doctype html>", {
+        headers: { "Cross-Origin-Opener-Policy": "same-origin" },
+      });
+      throw new Error("Unexpected request: " + url);
+    },
+  });
+  const health = await client.iosRuntimeHealth();
+  assert.equal(health.available, false);
+  assert.equal(health.status, "runtime-isolation-headers-missing");
+  assert.ok(health.missing.includes("Cross-Origin-Embedder-Policy: require-corp"));
+  assert.equal(calls.some(call => call.url.endsWith("/ios-runtime/prepared.json")), false);
+});
+
+
 test("client blocks IPA runtime when a downloaded SiLike WASM module cannot compile", async () => {
   const runtimeId = "b".repeat(64);
   const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
