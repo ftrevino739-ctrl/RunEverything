@@ -558,6 +558,115 @@ try {
               vertexBuffers: vertexBuffers.length, colorTargets: colorTargetCount,
               status: "created"
             });
+
+            // Exercise the actual patched SiLike GPU shell protocol, not only the compiler exports.
+            const shellLogs = [];
+            const shellModule = await import(new URL("./gpu.js", location.href).href);
+            const shellGpu = await shellModule.createGpu({log: message => shellLogs.push(String(message))});
+            if (!shellGpu) throw new Error("Patched SiLike gpu.js could not create a WebGPU device.");
+            const memory = new WebAssembly.Memory({initial: 32, maximum: 32, shared: true});
+            const shellBridge = shellGpu.instance(memory);
+            const requestOffset = 4096, replyOffset = 65536, messageOffset = 73728;
+            const replyCapacity = 16384, messageCapacity = 2048;
+            async function shellCall(opcode, request) {
+              const buffer = memory.buffer;
+              new Uint8Array(buffer, requestOffset, request.length).set(request);
+              const record = new Uint32Array(buffer, 0, 11);
+              record.set([opcode, requestOffset, request.length, replyOffset, replyCapacity, 0, 0,
+                messageOffset, messageCapacity, 0, 0]);
+              const done = new Int32Array(buffer, 40, 1);
+              Atomics.store(done, 0, 0);
+              shellBridge.call(0);
+              const deadline = Date.now() + 15000;
+              while (Atomics.load(done, 0) === 0) {
+                if (Date.now() > deadline) throw new Error("SiLike GPU opcode " + opcode + " timed out.");
+                await new Promise(resolve => setTimeout(resolve, 2));
+              }
+              const current = new Uint32Array(memory.buffer, 0, 11);
+              if (current[6]) {
+                const bytes = new Uint8Array(memory.buffer, messageOffset, messageCapacity);
+                const end = bytes.indexOf(0);
+                throw new Error("SiLike GPU opcode " + opcode + " failed (" + current[6] + "): "
+                  + new TextDecoder().decode(bytes.subarray(0, end < 0 ? bytes.length : end)));
+              }
+              return new Uint8Array(memory.buffer, replyOffset, current[5]).slice();
+            }
+            function requestBytes(words, tail = new Uint8Array()) {
+              const output = new Uint8Array(words.length * 4 + tail.length);
+              const view = new DataView(output.buffer);
+              words.forEach((word, index) => view.setUint32(index * 4, word >>> 0, true));
+              output.set(tail, words.length * 4);
+              return output;
+            }
+            const defaultReply = await shellCall(2, new Uint8Array());
+            const runtimeDevice = new DataView(defaultReply.buffer, defaultReply.byteOffset, defaultReply.byteLength).getUint32(0, true);
+            const libraryReply = await shellCall(3, requestBytes([runtimeDevice, binary.length], binary));
+            const runtimeLibrary = new DataView(libraryReply.buffer, libraryReply.byteOffset, libraryReply.byteLength).getUint32(0, true);
+            if (!runtimeLibrary) throw new Error("SiLike NEW_LIBRARY returned no library handle.");
+            async function makeFunction(name, stage) {
+              const encoded = new TextEncoder().encode(name);
+              const reply = await shellCall(4, requestBytes([runtimeLibrary, encoded.length], encoded));
+              const view = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+              const handle = view.getUint32(0, true), actualStage = view.getUint32(4, true);
+              if (!handle || actualStage !== stage) {
+                throw new Error("SiLike NEW_FUNCTION returned an invalid handle or stage for " + name);
+              }
+              return handle;
+            }
+            const runtimeVertex = await makeFunction(vertex.name, 0);
+            const runtimeFragment = await makeFunction(fragment.name, 1);
+            const formatIds = {
+              "float32": 28, "float32x2": 29, "float32x3": 30, "float32x4": 31,
+              "sint32": 32, "sint32x2": 33, "sint32x3": 34, "sint32x4": 35,
+              "uint32": 36, "uint32x2": 37, "uint32x3": 38, "uint32x4": 39,
+              "float16x2": 25, "float16x4": 26
+            };
+            const runtimeAttributes = [];
+            const runtimeLayouts = [];
+            for (const [bufferIndex, input] of (reflections.vertex.vertexInputs ?? []).entries()) {
+              const scalar = String(input.scalar ?? "");
+              const kind = /kind:\s*(Float|Sint|Uint)\b/.exec(scalar)?.[1];
+              const width = Number(/width:\s*(\d+)/.exec(scalar)?.[1]);
+              const components = Number(input.components);
+              const base = {Float: "float", Sint: "sint", Uint: "uint"}[kind];
+              const format = base && ({1: ["uint8", "sint8", "unorm8", "snorm8"],
+                2: ["uint16", "sint16", "unorm16", "snorm16", "float16"],
+                4: ["float32", "sint32", "uint32"]}[width]?.find(item => item.startsWith(base)));
+              const vertexFormat = format && formatIds[components === 1 ? format : format + "x" + components];
+              if (!vertexFormat) throw new Error("SiLike opcode probe cannot map vertex input " + JSON.stringify(input));
+              runtimeAttributes.push(input.location, vertexFormat, 0, bufferIndex);
+              runtimeLayouts.push(bufferIndex, width * components, 1, 1);
+            }
+            const pipelineWords = [runtimeDevice, runtimeVertex, runtimeFragment, colorTargetCount];
+            for (let index = 0; index < 8; index++) pipelineWords.push(index === 0 ? 70 : 0);
+            for (let index = 0; index < 8 * 8; index++) pipelineWords.push(0);
+            pipelineWords.push(0, 0, 1, runtimeAttributes.length / 4, runtimeLayouts.length / 4);
+            pipelineWords.push(...runtimeAttributes, ...runtimeLayouts);
+            const runtimePipelineReply = await shellCall(5, requestBytes(pipelineWords));
+            const runtimePipelineHandle = new DataView(runtimePipelineReply.buffer, runtimePipelineReply.byteOffset,
+              runtimePipelineReply.byteLength).getUint32(0, true);
+            const runtimePipeline = shellBridge.table.get(runtimePipelineHandle);
+            if (!runtimePipeline || runtimePipeline.kind !== "pipeline") {
+              throw new Error("SiLike NEW_RENDER_PIPELINE returned no pipeline handle.");
+            }
+            const state = {topology: 3, depthStencil: null, cull: 0, winding: 0, bias: [0, 0, 0], clip: false};
+            shellGpu.device.pushErrorScope("validation");
+            const actualPipeline = shellBridge.pipelineFor(runtimePipeline, state, {});
+            const pipelineError = await shellGpu.device.popErrorScope();
+            if (pipelineError) throw new Error("Patched SiLike pipelineFor rejected Triangle: " + pipelineError.message);
+            if (!actualPipeline) throw new Error("Patched SiLike pipelineFor returned no GPURenderPipeline.");
+            const shellMetalLogs = shellLogs.filter(message => message.includes("NEO_DARWIN_GPU Metal function"));
+            if (shellMetalLogs.length !== 2) {
+              throw new Error("Patched SiLike NEW_LIBRARY did not compile both Metal stages: " + JSON.stringify(shellLogs));
+            }
+            results.push({
+              file: file.name, stage: "silike-gpu-opcodes",
+              newLibraryHandle: runtimeLibrary, vertexFunctionHandle: runtimeVertex,
+              fragmentFunctionHandle: runtimeFragment, renderPipelineHandle: runtimePipelineHandle,
+              gpuPipelineCreated: true, metalFunctionLogs: shellMetalLogs.length,
+              status: "created"
+            });
+            shellBridge.dispose();
             break;
           }
           const compiledStages = results.filter(result => result.stage === "vertex" || result.stage === "fragment");
