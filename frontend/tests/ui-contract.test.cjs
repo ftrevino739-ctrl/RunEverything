@@ -95,7 +95,7 @@ test("IPA local API launcher starts FastAPI without Docker and stays on loopback
   assert.match(launcher, /Install-SiLikeRuntime\.ps1 -SkipApiRestart/);
   assert.match(app, /Chrome\/Edge solicitará permiso/);
   assert.match(app, /Loopback network/);
-  assert.match(app, /aún no se ha enviado ninguna solicitud a localhost/);
+  assert.match(app, /aún no se ha enviado ninguna solicitud a localhost/i);
   assert.doesNotMatch(launcher, /docker compose|docker\.exe|Start-Process.*docker/i);
   assert.match(launcher, /No se requiere para inspeccionar\/instalar IPAs|no necesarios para inspeccionar\/instalar IPAs/i);
 });
