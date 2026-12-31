@@ -15,6 +15,7 @@
   const executeDialog = $("#execute-dialog");
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
+  const localIpaConnectButton = $("#connect-local-ipa");
 
   const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\/+$/, "");
   const LOCAL_IPA_API_BASE = "http://127.0.0.1:8000";
@@ -46,7 +47,20 @@
     return new RunEverythingSessionClient({ baseUrl: apiBaseForCurrentFormat() });
   }
 
-  async function checkRemoteRuntime() {
+  async function loopbackPermissionState() {
+    if (!navigator.permissions?.query) return "prompt";
+    for (const name of ["loopback-network", "local-network"]) {
+      try {
+        const permission = await navigator.permissions.query({ name });
+        return permission.state;
+      } catch (_) {
+        // Older browsers may only recognize the broader local-network permission name.
+      }
+    }
+    return "prompt";
+  }
+
+  async function checkRemoteRuntime({ connectLocal = false } = {}) {
     const indicator = $("#connection-state");
     const sequence = ++apiCheckSequence;
     const selectedFormat = fileTypeSelect.value;
@@ -55,16 +69,50 @@
 
     if (!apiBase) {
       apiConnected = false;
+      localIpaConnectButton.hidden = true;
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
       indicator.querySelector("span").textContent = "API remota sin configurar";
-      setStatus("Esta selección necesita una API remota. La conexión local automática está limitada al formato IPA.", "error");
+      setStatus("Esta selección necesita una API remota. La conexión local está limitada al formato IPA.", "error");
       fileInput.disabled = true;
       runFileButton.disabled = true;
       return;
     }
 
+    if (localIpaOnly && !connectLocal) {
+      const permissionState = await loopbackPermissionState();
+      if (sequence !== apiCheckSequence) return;
+      if (permissionState !== "granted") {
+        apiConnected = false;
+        localIpaConnectButton.hidden = false;
+        localIpaConnectButton.disabled = permissionState === "denied";
+        indicator.dataset.state = "offline";
+        indicator.dataset.runner = "offline";
+        indicator.querySelector("span").textContent = permissionState === "denied"
+          ? "Permiso de red local bloqueado"
+          : "API IPA local pendiente";
+        setStatus(
+          permissionState === "denied"
+            ? "Chrome/Edge bloqueó el permiso Loopback network. Abre la configuración del sitio, permite el acceso a red local y vuelve a intentarlo."
+            : "Pulsa “Conectar API local”. Chrome/Edge solicitará permiso para que GitHub Pages acceda a la API de este PC. Aún no se ha enviado ninguna solicitud a localhost.",
+          permissionState === "denied" ? "error" : "info",
+        );
+        fileInput.disabled = true;
+        runFileButton.disabled = true;
+        return;
+      }
+    }
+
+    if (localIpaOnly) {
+      localIpaConnectButton.hidden = true;
+      localIpaConnectButton.disabled = false;
+    } else {
+      localIpaConnectButton.hidden = true;
+    }
+
     try {
+      // When connectLocal is true, this fetch is the first local-network request
+      // and runs synchronously from the user's button gesture so the browser can prompt.
       const response = await fetch(`${apiBase}/api/health`, { cache: "no-store" });
       if (!response.ok) throw new Error("API no disponible");
       const health = await response.json();
@@ -78,7 +126,7 @@
       if (localIpaOnly) {
         indicator.querySelector("span").textContent = "API IPA local conectada";
         setStatus(
-          "API IPA local conectada. La inspección y el runtime SiLike funcionan sin Docker ni hosting de pago; instala los recursos SiLike en este PC para poder abrir IPAs.",
+          "API IPA local conectada. La inspección y SiLike funcionan sin Docker ni hosting de pago; instala los recursos SiLike en este PC para abrir IPAs.",
           "success",
         );
         fileInput.disabled = false;
@@ -105,10 +153,18 @@
           : "No se pudo conectar con el servidor remoto de RunEverything.",
         "error",
       );
+      localIpaConnectButton.hidden = !localIpaOnly;
+      localIpaConnectButton.disabled = false;
       fileInput.disabled = true;
       runFileButton.disabled = true;
     }
   }
+
+  localIpaConnectButton.addEventListener("click", () => {
+    if (localIpaConnectButton.disabled || API_BASE || fileTypeSelect.value !== "ipa") return;
+    localIpaConnectButton.disabled = true;
+    void checkRemoteRuntime({ connectLocal: true });
+  });
 
   function openExecute() { if (!executeDialog.open) executeDialog.showModal(); }
   $("#execute-shortcut").addEventListener("click", openExecute);
