@@ -92,6 +92,16 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /pointerup/);
 });
 
+test("published Pages loopback smoke test requires permission and a user gesture", () => {
+  const smoke = fs.readFileSync(path.join(__dirname, "../../scripts/test-ipa-pages-loopback.mjs"), "utf8");
+  assert.ok(smoke.includes('permissions: ["loopbackNetwork"]'));
+  assert.ok(smoke.includes('localRequestsBeforeGesture'));
+  assert.ok(smoke.includes('Input.dispatchMouseEvent'));
+  assert.ok(smoke.includes("PAGES LOOPBACK API CONNECTION PASSED"));
+  assert.ok(smoke.includes("PAGES IPA-ONLY FALLBACK PASSED"));
+  assert.ok(smoke.includes('value = \'apk\''));
+});
+
 test("IPA local API launcher starts FastAPI without Docker and stays on loopback", () => {
   const launcher = fs.readFileSync(path.join(__dirname, "../../scripts/Start-IPA-Local.ps1"), "utf8");
   assert.match(launcher, /python 3\.10 o posterior/i);
