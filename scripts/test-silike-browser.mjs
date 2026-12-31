@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Boot the pinned SiLike browser runtime against the local RunEverything API.
 // Uses Node's built-in WebSocket/CDP; no npm dependencies.
-import {readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {createHash} from "node:crypto";
 
 const options = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, args) => {
@@ -13,6 +14,7 @@ const port = Number(options.cdp || 9333);
 const timeoutMs = Math.max(30, Math.min(600, Number(options.timeout || 300))) * 1000;
 const screenshotPath = options.shot || null;
 const sampleScreenshotPath = options["sample-shot"] || null;
+const metalProbeDirectory = options["metal-probe-dir"] || null;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function findTarget() {
@@ -243,6 +245,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
           const features = [...adapter.features];
           try {
             const device = await adapter.requestDevice();
+            self.__silikeGpuProbeDevice = device;
             return {available: true, device: !!device, info, features};
           } catch (error) {
             return {available: true, device: false, info, features, reason: error.name + ": " + error.message};
@@ -442,6 +445,68 @@ try {
       }
       console.log("SILIKE HOME BOOT PASSED", JSON.stringify(state));
       process.exitCode = 0;
+
+      if (metalProbeDirectory) {
+        const names = readdirSync(metalProbeDirectory)
+          .filter(name => name.toLowerCase().endsWith(".metallib"))
+          .sort();
+        if (!names.length) throw new Error("Metal browser probe directory contains no .metallib files.");
+        const files = names.map(name => {
+          const bytes = readFileSync(join(metalProbeDirectory, name));
+          return {name, base64: bytes.toString("base64"), bytes: bytes.byteLength};
+        });
+        const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
+        if (totalBytes > 16 * 1024 * 1024) {
+          throw new Error("Extracted Triangle metallibs exceed the 16 MiB browser-probe limit.");
+        }
+        const payload = JSON.stringify(files);
+        const metalProbeRaw = await evaluate(\`(async () => {
+          const device = self.__silikeGpuProbeDevice;
+          if (!device) throw new Error("WebGPU diagnostic device was not retained.");
+          const bridgeUrl = new URL("./metal2vulkan_bridge.js", location.href);
+          const bridge = await import(bridgeUrl.href);
+          await bridge.default(new URL("./metal2vulkan_bridge_bg.wasm", bridgeUrl));
+          const files = \${payload};
+          const results = [];
+          let foundPair = false;
+          for (const file of files) {
+            const binary = Uint8Array.from(atob(file.base64), character => character.charCodeAt(0));
+            const inventory = JSON.parse(bridge.inspect_metallib(binary));
+            const vertex = inventory.functions.find(item => item.name === "triangle_vertex" && item.stage === "vertex");
+            const fragment = inventory.functions.find(item => item.name === "triangle_fragment" && item.stage === "fragment");
+            if (!vertex || !fragment) continue;
+            foundPair = true;
+            for (const entry of [vertex, fragment]) {
+              const reflection = JSON.parse(bridge.compile_metallib_function(binary, entry.name));
+              if (reflection.stage !== entry.stage || !reflection.wgsl) {
+                throw new Error("Metal bridge returned incomplete " + entry.stage + " reflection for " + entry.name);
+              }
+              const module = device.createShaderModule({code: reflection.wgsl});
+              const compilation = await module.getCompilationInfo();
+              const errors = compilation.messages.filter(message => message.type === "error");
+              if (errors.length) {
+                throw new Error(entry.name + " failed WebGPU shader validation: " + errors[0].message);
+              }
+              results.push({
+                file: file.name, entry: entry.name, stage: reflection.stage,
+                wgslBytes: new TextEncoder().encode(reflection.wgsl).byteLength,
+                bindings: reflection.entryBindings?.length ?? 0,
+                diagnostics: compilation.messages.filter(message => message.type === "warning").length
+              });
+            }
+            break;
+          }
+          if (!foundPair || results.length !== 2) {
+            throw new Error("No Triangle metallib supplied a translatable triangle_vertex/triangle_fragment pair.");
+          }
+          return JSON.stringify({ok: true, files: files.length, inputBytes: files.reduce((sum, file) => sum + file.bytes, 0), shaders: results});
+        })()\`, true);
+        const metalProbe = metalProbeRaw ? JSON.parse(metalProbeRaw) : null;
+        if (!metalProbe?.ok || metalProbe.shaders?.length !== 2) {
+          throw new Error("Browser Metal AIR-to-WGSL probe failed: " + JSON.stringify(metalProbe));
+        }
+        console.log("METAL AIR BROWSER WGSL COMPILE PASSED", JSON.stringify(metalProbe));
+      }
 
       if (options["external-ipa"]) {
         const ipaPath = options["external-ipa"];
