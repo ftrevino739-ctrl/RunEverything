@@ -49,15 +49,15 @@
 
   async function loopbackPermissionState() {
     if (!navigator.permissions?.query) return "prompt";
-    for (const name of ["loopback-network", "local-network"]) {
-      try {
-        const permission = await navigator.permissions.query({ name });
-        return permission.state;
-      } catch (_) {
-        // Older browsers may only recognize the broader local-network permission name.
-      }
+    try {
+      // Only loopback-network authorizes 127.0.0.1. A local-network grant
+      // covers LAN addresses, not loopback, so never use it as a substitute.
+      const permission = await navigator.permissions.query({ name: "loopback-network" });
+      return permission.state;
+    } catch (_) {
+      // Browsers without this permission name must still require a user gesture.
+      return "prompt";
     }
-    return "prompt";
   }
 
   async function checkRemoteRuntime({ connectLocal = false } = {}) {

@@ -63,7 +63,11 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
   assert.match(app, /navigator\.permissions\?\.query/);
   assert.ok(app.includes('"loopback-network"'));
-  assert.ok(app.includes('"local-network"'));
+  assert.doesNotMatch(app, /["']local-network["']/,
+    "LAN permission must never be treated as authorization for 127.0.0.1");
+  const permissionReader = app.slice(app.indexOf("async function loopbackPermissionState"), app.indexOf("async function checkRemoteRuntime"));
+  assert.match(permissionReader, /name: "loopback-network"/);
+  assert.match(permissionReader, /catch[\s\S]*return "prompt"/);
   assert.match(app, /permissionState !== "granted"/);
   assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
   assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
@@ -86,6 +90,16 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.ok(app.includes("window.confirm"));
   assert.match(app, /pointerdown/);
   assert.match(app, /pointerup/);
+});
+
+test("published Pages loopback smoke test requires permission and a user gesture", () => {
+  const smoke = fs.readFileSync(path.join(__dirname, "../../scripts/test-ipa-pages-loopback.mjs"), "utf8");
+  assert.ok(smoke.includes('permissions: ["loopbackNetwork"]'));
+  assert.ok(smoke.includes('localRequestsBeforeGesture'));
+  assert.ok(smoke.includes('Input.dispatchMouseEvent'));
+  assert.ok(smoke.includes("PAGES LOOPBACK API CONNECTION PASSED"));
+  assert.ok(smoke.includes("PAGES IPA-ONLY FALLBACK PASSED"));
+  assert.ok(smoke.includes('value = \'apk\''));
 });
 
 test("IPA local API launcher starts FastAPI without Docker and stays on loopback", () => {
