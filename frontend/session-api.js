@@ -346,7 +346,7 @@
     const missing = [];
     const navigator = environment.navigator || {};
     // The opener may be hosted on GitHub Pages and does not need isolation.
-    // COOP/COEP/ CORP are checked on the actual API-hosted SiLike document above.
+    // COOP/COEP/CORP are checked on the actual API-hosted SiLike document above.
     if (typeof environment.Worker !== "function") missing.push("Web Workers");
     if (typeof environment.WebAssembly?.instantiate !== "function") missing.push("WebAssembly");
     if (typeof environment.DecompressionStream !== "function") missing.push("gzip decompression streams");
