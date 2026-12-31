@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Boot the pinned SiLike browser runtime against the local RunEverything API.
 // Uses Node's built-in WebSocket/CDP; no npm dependencies.
-import {readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {createHash} from "node:crypto";
 
 const options = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, args) => {
@@ -13,6 +14,7 @@ const port = Number(options.cdp || 9333);
 const timeoutMs = Math.max(30, Math.min(600, Number(options.timeout || 300))) * 1000;
 const screenshotPath = options.shot || null;
 const sampleScreenshotPath = options["sample-shot"] || null;
+const metalProbeDirectory = options["metal-probe-dir"] || null;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function findTarget() {
@@ -243,6 +245,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
           const features = [...adapter.features];
           try {
             const device = await adapter.requestDevice();
+            self.__silikeGpuProbeDevice = device;
             return {available: true, device: !!device, info, features};
           } catch (error) {
             return {available: true, device: false, info, features, reason: error.name + ": " + error.message};
@@ -442,6 +445,136 @@ try {
       }
       console.log("SILIKE HOME BOOT PASSED", JSON.stringify(state));
       process.exitCode = 0;
+
+      if (metalProbeDirectory) {
+        const names = readdirSync(metalProbeDirectory)
+          .filter(name => name.toLowerCase().endsWith(".metallib"))
+          .sort();
+        if (!names.length) throw new Error("Metal browser probe directory contains no .metallib files.");
+        const files = names.map(name => {
+          const bytes = readFileSync(join(metalProbeDirectory, name));
+          return {name, base64: bytes.toString("base64"), bytes: bytes.byteLength};
+        });
+        const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
+        if (totalBytes > 16 * 1024 * 1024) {
+          throw new Error("Extracted Triangle metallibs exceed the 16 MiB browser-probe limit.");
+        }
+        const payload = JSON.stringify(files);
+        const metalProbeRaw = await evaluate(`(async () => {
+          const device = self.__silikeGpuProbeDevice;
+          if (!device) throw new Error("WebGPU diagnostic device was not retained.");
+          const bridgeUrl = new URL("./metal2vulkan_bridge.js", location.href);
+          const bridge = await import(bridgeUrl.href);
+          await bridge.default(new URL("./metal2vulkan_bridge_bg.wasm", bridgeUrl));
+          const files = ${payload};
+          const results = [];
+          let foundPair = false;
+          for (const file of files) {
+            const binary = Uint8Array.from(atob(file.base64), character => character.charCodeAt(0));
+            const inventory = JSON.parse(bridge.inspect_metallib(binary));
+            const vertex = inventory.functions.find(item => item.name === "triangle_vertex" && item.stage === "vertex");
+            const fragment = inventory.functions.find(item => item.name === "triangle_fragment" && item.stage === "fragment");
+            if (!vertex || !fragment) continue;
+            foundPair = true;
+            const reflections = {};
+            const modules = {};
+            for (const entry of [vertex, fragment]) {
+              const reflection = JSON.parse(bridge.compile_metallib_function(binary, entry.name));
+              if (reflection.stage !== entry.stage || !reflection.wgsl || !reflection.entry) {
+                throw new Error("Metal bridge returned incomplete " + entry.stage + " reflection for " + entry.name);
+              }
+              const prefixMatch = reflection.wgsl.match(/^(?:enable [^;]*;\\s*)*/);
+              const prefix = prefixMatch?.[0] ?? "";
+              const code = prefix + "diagnostic(off, derivative_uniformity);\\n"
+                + reflection.wgsl.slice(prefix.length);
+              const module = device.createShaderModule({code});
+              const compilation = await module.getCompilationInfo();
+              const errors = compilation.messages.filter(message => message.type === "error");
+              if (errors.length) {
+                throw new Error(entry.name + " failed WebGPU shader validation: " + errors[0].message);
+              }
+              reflections[entry.stage] = reflection;
+              modules[entry.stage] = module;
+              results.push({
+                file: file.name, entry: entry.name, stage: reflection.stage,
+                wgslBytes: new TextEncoder().encode(reflection.wgsl).byteLength,
+                bindings: reflection.entryBindings?.length ?? 0,
+                vertexInputs: reflection.vertexInputs?.length ?? 0,
+                varyings: reflection.varyings?.length ?? 0,
+                colorOutputs: reflection.colorOutputs?.length ?? 0,
+                diagnostics: compilation.messages.filter(message => message.type === "warning").length
+              });
+            }
+            const vertexBuffers = (reflections.vertex.vertexInputs ?? []).map(input => {
+              const scalar = String(input.scalar ?? "");
+              const kind = /kind:\\s*(Float|Sint|Uint)\\b/.exec(scalar)?.[1];
+              const widthBytes = Number(/width:\\s*(\\d+)/.exec(scalar)?.[1]);
+              const components = Number(input.components);
+              const base = {Float: "float", Sint: "sint", Uint: "uint"}[kind];
+              const supportedWidths = {
+                1: ["uint8", "sint8", "unorm8", "snorm8"],
+                2: ["uint16", "sint16", "unorm16", "snorm16", "float16"],
+                4: ["float32", "sint32", "uint32"]
+              };
+              const prefix = base && supportedWidths[widthBytes]?.find(value => value.startsWith(base));
+              if (!prefix || !Number.isInteger(components) || components < 1 || components > 4) {
+                throw new Error("Triangle vertex input needs an unsupported Metal scalar format: " + JSON.stringify(input));
+              }
+              const format = components === 1 ? prefix : prefix + "x" + components;
+              const allowed = new Set([
+                "uint8x2", "uint8x4", "sint8x2", "sint8x4", "unorm8x2", "unorm8x4",
+                "snorm8x2", "snorm8x4", "uint16x2", "uint16x4", "sint16x2", "sint16x4",
+                "unorm16x2", "unorm16x4", "snorm16x2", "snorm16x4", "float16x2", "float16x4",
+                "float32", "float32x2", "float32x3", "float32x4", "sint32", "sint32x2",
+                "sint32x3", "sint32x4", "uint32", "uint32x2", "uint32x3", "uint32x4"
+              ]);
+              if (!allowed.has(format)) {
+                throw new Error("Triangle vertex input maps to unsupported WebGPU vertex format " + format);
+              }
+              return {
+                arrayStride: widthBytes * components,
+                attributes: [{shaderLocation: input.location, offset: 0, format}],
+                stepMode: "vertex"
+              };
+            });
+            const colorTargetCount = Math.max(1, (reflections.fragment.colorOutputs ?? []).length);
+            const pipeline = await device.createRenderPipelineAsync({
+              layout: "auto",
+              vertex: {
+                module: modules.vertex,
+                entryPoint: reflections.vertex.entry,
+                buffers: vertexBuffers
+              },
+              fragment: {
+                module: modules.fragment,
+                entryPoint: reflections.fragment.entry,
+                targets: Array.from({length: colorTargetCount}, () => ({format: "rgba8unorm"}))
+              },
+              primitive: {topology: "triangle-list"}
+            });
+            if (!pipeline) throw new Error("WebGPU returned no render pipeline for Triangle Metal shaders.");
+            results.push({
+              file: file.name, stage: "pipeline",
+              vertexBuffers: vertexBuffers.length, colorTargets: colorTargetCount,
+              status: "created"
+            });
+            break;
+          }
+          const compiledStages = results.filter(result => result.stage === "vertex" || result.stage === "fragment");
+          const pipelineCreated = results.some(result => result.stage === "pipeline" && result.status === "created");
+          if (!foundPair || compiledStages.length !== 2 || !pipelineCreated) {
+            throw new Error("Triangle Metal shader stages and WebGPU render pipeline were not all validated: "
+              + JSON.stringify({foundPair, compiledStages: compiledStages.length, pipelineCreated, results}));
+          }
+          return JSON.stringify({ok: true, files: files.length, inputBytes: files.reduce((sum, file) => sum + file.bytes, 0), shaders: results});
+        })()`, true);
+        const metalProbe = metalProbeRaw ? JSON.parse(metalProbeRaw) : null;
+        if (!metalProbe?.ok || metalProbe.shaders?.filter(result => result.stage === "vertex" || result.stage === "fragment").length !== 2
+            || !metalProbe.shaders?.some(result => result.stage === "pipeline" && result.status === "created")) {
+          throw new Error("Browser Metal AIR-to-WGSL pipeline probe failed: " + JSON.stringify(metalProbe));
+        }
+        console.log("METAL AIR BROWSER RENDER PIPELINE PASSED", JSON.stringify(metalProbe));
+      }
 
       if (options["external-ipa"]) {
         const ipaPath = options["external-ipa"];
