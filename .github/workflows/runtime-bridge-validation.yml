@@ -343,6 +343,17 @@ jobs:
               }
             }
           }
+
+          # Verify the published Pages page asks for loopback access before any
+          # localhost request, then connects only after the explicit user click.
+          node --check scripts/test-ipa-pages-loopback.mjs
+          if ($LASTEXITCODE -ne 0) {
+            throw "The GitHub Pages loopback browser test has invalid JavaScript."
+          }
+          & node scripts/test-ipa-pages-loopback.mjs --url "https://ftrevino739-ctrl.github.io/RunEverything/" --cdp 9333 --api-url "http://127.0.0.1:8000" --timeout 45
+          if ($LASTEXITCODE -ne 0) {
+            throw "The GitHub Pages to local IPA API permission test failed with exit code $LASTEXITCODE."
+          }
           finally {
             if ($Browser) {
               & taskkill.exe /PID $Browser.Id /T /F | Out-Null
