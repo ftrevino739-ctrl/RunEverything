@@ -355,8 +355,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "The GitHub Pages to local IPA API permission test failed with exit code $LASTEXITCODE."
           }
-        }
-        finally {
+          }
+          finally {
             if ($Browser) {
               & taskkill.exe /PID $Browser.Id /T /F | Out-Null
             }
