@@ -378,6 +378,20 @@
           );
           return;
         }
+        const supportedEncryptionStates = new Set([
+          "Not encrypted (cryptid=0)",
+          "Not encrypted (all slices cryptid=0)",
+        ]);
+        if (!supportedEncryptionStates.has(encryption)) {
+          ipaRuntimeAvailable = false;
+          $("#start-session").textContent = "IPA encryption could not be verified";
+          $("#start-session").disabled = true;
+          setStatus(
+            "No se pudo confirmar que todas las arquitecturas del ejecutable estén sin cifrar. SiLike solo admite IPAs sin cifrar. Usa una compilación cuyo estado pueda verificarse; RunEverything no intentará descifrarla.",
+            "error",
+          );
+          return;
+        }
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
         const runtime = await client.iosRuntimeHealth();
