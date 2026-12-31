@@ -177,6 +177,7 @@ jobs:
         run: |
           node --check frontend/app.js
           node --check frontend/session-api.js
+          node --check scripts/test-ipa-pages-loopback.mjs
       - name: Run browser client tests
         run: node --test frontend/tests/*.test.cjs
 
