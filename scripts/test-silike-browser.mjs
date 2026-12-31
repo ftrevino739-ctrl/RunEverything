@@ -460,13 +460,13 @@ try {
           throw new Error("Extracted Triangle metallibs exceed the 16 MiB browser-probe limit.");
         }
         const payload = JSON.stringify(files);
-        const metalProbeRaw = await evaluate(\`(async () => {
+        const metalProbeRaw = await evaluate(`(async () => {
           const device = self.__silikeGpuProbeDevice;
           if (!device) throw new Error("WebGPU diagnostic device was not retained.");
           const bridgeUrl = new URL("./metal2vulkan_bridge.js", location.href);
           const bridge = await import(bridgeUrl.href);
           await bridge.default(new URL("./metal2vulkan_bridge_bg.wasm", bridgeUrl));
-          const files = \${payload};
+          const files = ${payload};
           const results = [];
           let foundPair = false;
           for (const file of files) {
@@ -500,7 +500,7 @@ try {
             throw new Error("No Triangle metallib supplied a translatable triangle_vertex/triangle_fragment pair.");
           }
           return JSON.stringify({ok: true, files: files.length, inputBytes: files.reduce((sum, file) => sum + file.bytes, 0), shaders: results});
-        })()\`, true);
+        })()`, true);
         const metalProbe = metalProbeRaw ? JSON.parse(metalProbeRaw) : null;
         if (!metalProbe?.ok || metalProbe.shaders?.length !== 2) {
           throw new Error("Browser Metal AIR-to-WGSL probe failed: " + JSON.stringify(metalProbe));
