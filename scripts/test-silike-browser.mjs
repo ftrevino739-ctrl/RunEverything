@@ -656,14 +656,17 @@ try {
             if (pipelineError) throw new Error("Patched SiLike pipelineFor rejected Triangle: " + pipelineError.message);
             if (!actualPipeline) throw new Error("Patched SiLike pipelineFor returned no GPURenderPipeline.");
             const shellMetalLogs = shellLogs.filter(message => message.includes("NEO_DARWIN_GPU Metal function"));
-            if (shellMetalLogs.length !== 2) {
-              throw new Error("Patched SiLike NEW_LIBRARY did not compile both Metal stages: " + JSON.stringify(shellLogs));
+            const vertexLogged = shellMetalLogs.some(message => message.includes("Metal function " + vertex.name + " stage=0"));
+            const fragmentLogged = shellMetalLogs.some(message => message.includes("Metal function " + fragment.name + " stage=1"));
+            if (!vertexLogged || !fragmentLogged) {
+              throw new Error("Patched SiLike NEW_LIBRARY did not compile the required Metal stages: " + JSON.stringify(shellLogs));
             }
             results.push({
               file: file.name, stage: "silike-gpu-opcodes",
               newLibraryHandle: runtimeLibrary, vertexFunctionHandle: runtimeVertex,
               fragmentFunctionHandle: runtimeFragment, renderPipelineHandle: runtimePipelineHandle,
-              gpuPipelineCreated: true, metalFunctionLogs: shellMetalLogs.length,
+              gpuPipelineCreated: true, vertexFunctionLogged: vertexLogged,
+              fragmentFunctionLogged: fragmentLogged, metalFunctionLogs: shellMetalLogs.length,
               status: "created"
             });
             shellBridge.dispose();
