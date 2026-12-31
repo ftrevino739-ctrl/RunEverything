@@ -507,8 +507,8 @@ try {
             }
             const vertexBuffers = (reflections.vertex.vertexInputs ?? []).map(input => {
               const scalar = String(input.scalar ?? "");
-              const kind = /kind:\s*(Float|Sint|Uint)\b/.exec(scalar)?.[1];
-              const widthBytes = Number(/width:\s*(\d+)/.exec(scalar)?.[1]);
+              const kind = /kind:\\s*(Float|Sint|Uint)\\b/.exec(scalar)?.[1];
+              const widthBytes = Number(/width:\\s*Bytes\\((\\d+)\\)/.exec(scalar)?.[1]);
               const components = Number(input.components);
               const base = {Float: "float", Sint: "sint", Uint: "uint"}[kind];
               const supportedWidths = {
