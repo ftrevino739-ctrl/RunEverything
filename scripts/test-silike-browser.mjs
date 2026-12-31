@@ -625,8 +625,8 @@ try {
             const runtimeLayouts = [];
             for (const [bufferIndex, input] of (reflections.vertex.vertexInputs ?? []).entries()) {
               const scalar = String(input.scalar ?? "");
-              const kind = /kind:\s*(Float|Sint|Uint)\b/.exec(scalar)?.[1];
-              const width = Number(/width:\s*(\d+)/.exec(scalar)?.[1]);
+              const kind = /kind:\\s*(Float|Sint|Uint)\\b/.exec(scalar)?.[1];
+              const width = Number(/width:\\s*(\\d+)/.exec(scalar)?.[1]);
               const components = Number(input.components);
               const base = {Float: "float", Sint: "sint", Uint: "uint"}[kind];
               const format = base && ({1: ["uint8", "sint8", "unorm8", "snorm8"],
