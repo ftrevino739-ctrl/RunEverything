@@ -505,16 +505,34 @@ try {
                 diagnostics: compilation.messages.filter(message => message.type === "warning").length
               });
             }
-            const formatForScalar = {Float: "float32", Sint: "sint32", Uint: "uint32"};
             const vertexBuffers = (reflections.vertex.vertexInputs ?? []).map(input => {
-              const base = formatForScalar[input.scalar];
+              const scalar = String(input.scalar ?? "");
+              const kind = /kind:\s*(Float|Sint|Uint)\b/.exec(scalar)?.[1];
+              const widthBytes = Number(/width:\s*(\d+)/.exec(scalar)?.[1]);
               const components = Number(input.components);
-              if (!base || !Number.isInteger(components) || components < 1 || components > 4) {
+              const base = {Float: "float", Sint: "sint", Uint: "uint"}[kind];
+              const supportedWidths = {
+                1: ["uint8", "sint8", "unorm8", "snorm8"],
+                2: ["uint16", "sint16", "unorm16", "snorm16", "float16"],
+                4: ["float32", "sint32", "uint32"]
+              };
+              const prefix = base && supportedWidths[widthBytes]?.find(value => value.startsWith(base));
+              if (!prefix || !Number.isInteger(components) || components < 1 || components > 4) {
                 throw new Error("Triangle vertex input needs an unsupported Metal scalar format: " + JSON.stringify(input));
               }
-              const format = components === 1 ? base : base + "x" + components;
+              const format = components === 1 ? prefix : prefix + "x" + components;
+              const allowed = new Set([
+                "uint8x2", "uint8x4", "sint8x2", "sint8x4", "unorm8x2", "unorm8x4",
+                "snorm8x2", "snorm8x4", "uint16x2", "uint16x4", "sint16x2", "sint16x4",
+                "unorm16x2", "unorm16x4", "snorm16x2", "snorm16x4", "float16x2", "float16x4",
+                "float32", "float32x2", "float32x3", "float32x4", "sint32", "sint32x2",
+                "sint32x3", "sint32x4", "uint32", "uint32x2", "uint32x3", "uint32x4"
+              ]);
+              if (!allowed.has(format)) {
+                throw new Error("Triangle vertex input maps to unsupported WebGPU vertex format " + format);
+              }
               return {
-                arrayStride: 4 * components,
+                arrayStride: widthBytes * components,
                 attributes: [{shaderLocation: input.location, offset: 0, format}],
                 stepMode: "vertex"
               };
