@@ -188,6 +188,18 @@
       Build: "Compilación",
       "Minimum iOS": "iOS mínimo",
       Executable: "Ejecutable",
+      Encryption: "Cifrado",
+      "Code Signature": "Firma de código",
+      "Provisioning Profile": "Perfil de aprovisionamiento",
+      "Uses Metal": "Utiliza Metal",
+      "Uses SwiftUI": "Utiliza SwiftUI",
+      "Graphics Compatibility": "Compatibilidad gráfica",
+      "Mach-O Format": "Formato Mach-O",
+      "Mach-O iOS Minimum": "iOS mínimo del binario",
+      "Mach-O SDK": "SDK de compilación",
+      "Linked Libraries": "Bibliotecas enlazadas",
+      "App Extensions": "Extensiones de la app",
+      "Extension Names": "Nombres de extensiones",
       Archive: "Archivo",
       Execution: "Ejecución",
       Package: "Paquete Android",
@@ -355,6 +367,17 @@
       renderMetadata(uploadInfo.metadata);
       if (format === "ipa") {
         packageCard.hidden = false;
+        const encryption = String(uploadInfo.metadata?.Encryption || "Unknown");
+        if (encryption === "Encrypted") {
+          ipaRuntimeAvailable = false;
+          $("#start-session").textContent = "Encrypted IPA cannot be installed";
+          $("#start-session").disabled = true;
+          setStatus(
+            "IPA recibido y examinado, pero el ejecutable está cifrado. SiLike solo admite IPAs sin cifrar. Usa una compilación sin cifrar que tengas autorización para ejecutar; RunEverything no intentará descifrarla.",
+            "error",
+          );
+          return;
+        }
         $("#start-session").textContent = "iOS runtime in development";
         $("#start-session").disabled = true;
         const runtime = await client.iosRuntimeHealth();
