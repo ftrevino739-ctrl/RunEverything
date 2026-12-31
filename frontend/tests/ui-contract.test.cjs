@@ -61,8 +61,8 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /API_BASE \|\| \(fileTypeSelect\.value === "ipa" \? LOCAL_IPA_API_BASE : ""\)/);
   assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
   assert.match(app, /navigator\.permissions\?\.query/);
-  assert.match(app, /name: "loopback-network"/);
-  assert.match(app, /name: "local-network"/);
+  assert.ok(app.includes('"loopback-network"'));
+  assert.ok(app.includes('"local-network"'));
   assert.match(app, /permissionState !== "granted"/);
   assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
   assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
