@@ -1,4 +1,5 @@
 .venv/
+.venv-ipa/
 __pycache__/
 *.py[cod]
 backend/uploads/

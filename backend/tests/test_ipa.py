@@ -328,6 +328,23 @@ def test_local_runtime_health_checks_exact_runtime_and_root_image_payloads(tmp_p
     assert any("part.gz" in item for item in invalid_gzip.json()["missing"])
 
 
+def test_pages_origin_can_preflight_the_local_ipa_api_upload():
+    client = TestClient(main.app)
+    response = client.options(
+        "/api/files/ipa",
+        headers={
+            "Origin": "https://ftrevino739-ctrl.github.io",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["access-control-allow-origin"] == "https://ftrevino739-ctrl.github.io"
+    assert "POST" in response.headers["access-control-allow-methods"]
+    assert "content-type" in response.headers["access-control-allow-headers"].lower()
+
+
 def test_local_runtime_index_sets_cross_origin_isolation_headers(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SILIKE_ASSETS_DIR", tmp_path)
     (tmp_path / "index.html").write_text("<!doctype html><title>SiLike local</title><body></body>", encoding="utf-8")

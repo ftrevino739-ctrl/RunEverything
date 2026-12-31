@@ -54,10 +54,11 @@
         <span class="file-picker-symbol">↑</span>
         <span class="file-picker-title" id="file-picker-title">Choose a .ipa file for validation</span>
         <span class="file-picker-caption" id="file-picker-caption">SiLike prepares its guest system on first launch, then installs the IPA automatically when the app is compatible.</span>
-        <input id="file" type="file" accept=".ipa">
+        <input id="file" type="file" accept=".ipa" disabled>
       </label>
       <p id="status" class="status" role="status" aria-live="polite">Connecting to the remote runtime…</p>
       <div class="dialog-actions">
+        <button id="connect-local-ipa" class="apple-button secondary" type="button" hidden>Conectar API local</button>
         <button id="cancel-execute" class="apple-button secondary" type="button">Cancel</button>
         <button id="run-file" class="apple-button primary" type="submit" disabled>Execute</button>
       </div>

@@ -110,6 +110,26 @@ Only after APK has a working end-to-end path, investigate whether a legally and 
 
 IPA support is not complete until a clean CI run and a local-host/browser acceptance run prove: safe IPA upload and inspection; isolated session creation; cross-origin-isolated WASM boot; install and launch of known unencrypted test IPAs; visible guest graphics; guest-consumed input; and stop/expiry cleanup. CI currently proves the offline lifecycle for four controlled samples in Windows Edge and Triangle in Chromium, and proves Triangle's vertex/fragment WGSL compilation plus WebGPU render-pipeline creation in both browsers. The remaining offline acceptance item is the same full flow on the user's own Windows PC and normal browser. This is not a claim that arbitrary IPA files work. Networking is a separate milestone and must be reported separately.
 
+## Windows GitHub Pages connection without Docker
+
+When no public API URL is configured, the published page offers a local API connection **only while IPA is selected**. It first queries the browser's `loopback-network` permission without sending a request to localhost. If access was previously denied, re-enable Loopback network in Site settings and reload the page. The user must press **Conectar API local**; that explicit gesture starts the first request to `http://127.0.0.1:8000` and lets Chrome/Edge display its Local Network Access permission prompt. The standard CORS allowlist still accepts only the exact GitHub Pages origin. This local mode works when Pages is open in the same Windows PC as the API. It does not contact localhost automatically on page load and does not rely on the deprecated Private Network Access (PNA) header.
+
+Start the IPA-only API from PowerShell in the cloned repository:
+
+```powershell
+.\scripts\Start-IPA-Local.ps1
+```
+
+The launcher creates an isolated `.venv-ipa`, installs only `backend/requirements.txt`, and serves FastAPI on `127.0.0.1:8000`. It does not install or start Docker, a container runner, or a paid public server. Keep the PowerShell window open. In a second PowerShell window, install the pinned SiLike shell, Metal bridge and prepared compatibility image:
+
+```powershell
+.\scripts\Install-SiLikeRuntime.ps1 -SkipApiRestart
+```
+
+Confirm the installer prompt by typing `DESCARGAR`. This downloads SiLike's pinned prepared guest image (40 validated parts; 167,415,808 decoded bytes) to the local `local-runtime/silike` directory. SiLike then verifies/prepares that image in the browser's OPFS on its first start. It is **not** an Apple IPSW and does not make the guest a native iOS installation.
+
+Open [RunEverything on GitHub Pages](https://ftrevino739-ctrl.github.io/RunEverything/) in that same Windows PC and choose IPA. If using an iPad, `127.0.0.1` points to the iPad itself, not the Windows PC; this loopback path is intentionally not presented as iPad-to-PC networking. A browser-based remote/LAN transport for that case remains unimplemented. The API remains bound to loopback and must not be exposed to the public Internet.
+
 ## Browser Metal AIR bridge and WebGPU pipeline probe
 
 The repository contains `wasm/metal2vulkan-bridge`, a Rust/`wasm-bindgen` wrapper around pinned `steelbrain/metal2vulkan` and AIR parsing code. In addition to the compute conversion path, the browser bridge exposes `inspect_metallib()` and `compile_metallib_function()` for inspecting a precompiled Metal library and translating a selected vertex or fragment function to WGSL. The returned reflection includes stage entry points, vertex inputs, varyings, color outputs and resource bindings.

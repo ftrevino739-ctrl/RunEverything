@@ -194,6 +194,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
+      - name: Validate Docker-free Windows IPA API launcher
+        shell: pwsh
+        run: |
+          & .\scripts\Start-IPA-Local.ps1 -CheckOnly
+          if ($LASTEXITCODE -ne 0) {
+            throw "The Docker-free IPA local API launcher check failed."
+          }
       - name: Install and validate SiLike assets with the Windows PowerShell installer
         shell: pwsh
         env:

@@ -31,11 +31,13 @@ test("page exposes the single-app desktop controls without a server form", () =>
   assert.match(html, /value="dmg"/);
   assert.match(html, /class="taskbar"/);
   assert.match(html, /class="apple-button primary"/);
+  assert.match(html, /id="connect-local-ipa"/);
+  assert.match(html, /id="file"[^>]*disabled/);
   assert.doesNotMatch(html, /id="welcome"|VIRTUAL APP LAB|neon|gold/i);
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
 
-test("UI uses a configured remote API and never falls back to localhost", () => {
+test("remote API remains configurable and loopback fallback is IPA-only", () => {
   for (const expression of [
     "new RunEverythingSessionClient",
     "window.RUNEVERYTHING_API_URL",
@@ -56,9 +58,24 @@ test("UI uses a configured remote API and never falls back to localhost", () => 
     assert.ok(app.includes(expression), `missing session operation: ${expression}`);
   }
   assert.match(app, /RUNEVERYTHING_API_URL\s*\|\|\s*""/);
+  assert.match(app, /const LOCAL_IPA_API_BASE = "http:\/\/127\.0\.0\.1:8000"/);
+  assert.match(app, /API_BASE \|\| \(fileTypeSelect\.value === "ipa" \? LOCAL_IPA_API_BASE : ""\)/);
+  assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
+  assert.match(app, /navigator\.permissions\?\.query/);
+  assert.ok(app.includes('"loopback-network"'));
+  assert.ok(app.includes('"local-network"'));
+  assert.match(app, /permissionState !== "granted"/);
+  assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
+  assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
+  const permissionGate = app.indexOf("if (localIpaOnly && !connectLocal)");
+  const firstLocalFetch = app.indexOf("const response = await fetch");
+  assert.ok(permissionGate >= 0 && firstLocalFetch > permissionGate,
+    "loopback API fetch must be behind the permission gate or an explicit button gesture");
+  assert.doesNotMatch(app, /access-control-request-private-network|access-control-allow-private-network/i);
+  assert.match(app, /fileTypeSelect\.addEventListener\("change"/);
   assert.match(sessionApi, /options\.baseUrl\s*\?\?\s*root\.RUNEVERYTHING_API_URL\s*\?\?\s*""/);
   assert.match(runtimeConfig, /window\.RUNEVERYTHING_API_URL\s*=\s*""/);
-  assert.doesNotMatch(app + sessionApi + runtimeConfig, /https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i);
+  assert.match(app, /127\.0\.0\.1 apunta al iPad, no al PC/);
   assert.match(html, /class="taskbar"/);
   assert.match(app, /desktopImage\.naturalWidth/);
   assert.match(app, /desktopImage\.naturalHeight/);
@@ -69,6 +86,19 @@ test("UI uses a configured remote API and never falls back to localhost", () => 
   assert.ok(app.includes("window.confirm"));
   assert.match(app, /pointerdown/);
   assert.match(app, /pointerup/);
+});
+
+test("IPA local API launcher starts FastAPI without Docker and stays on loopback", () => {
+  const launcher = fs.readFileSync(path.join(__dirname, "../../scripts/Start-IPA-Local.ps1"), "utf8");
+  assert.match(launcher, /python 3\.10 o posterior/i);
+  assert.match(launcher, /--host 127\.0\.0\.1 --port 8000/);
+  assert.match(launcher, /RUNEVERYTHING_ALLOWED_ORIGINS/);
+  assert.match(launcher, /Install-SiLikeRuntime\.ps1 -SkipApiRestart/);
+  assert.match(app, /Chrome\/Edge solicitará permiso/);
+  assert.match(app, /Loopback network/);
+  assert.match(app, /aún no se ha enviado ninguna solicitud a localhost/i);
+  assert.doesNotMatch(launcher, /docker compose|docker\.exe|Start-Process.*docker/i);
+  assert.match(launcher, /No se requiere para inspeccionar\/instalar IPAs|no necesarios para inspeccionar\/instalar IPAs/i);
 });
 
 
@@ -90,7 +120,7 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.ok(app.includes("scripts/install-silike-runtime.py"));
   assert.ok(app.includes("equipo que ejecuta la API"));
   assert.ok(app.includes("imagen de compatibilidad"));
-  assert.ok(app.includes("no se necesita un IPSW de Apple"));
+  assert.ok(app.includes("no hace falta descargar un IPSW de Apple"));
 });
 
 
