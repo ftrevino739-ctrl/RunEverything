@@ -569,10 +569,11 @@ try {
           return JSON.stringify({ok: true, files: files.length, inputBytes: files.reduce((sum, file) => sum + file.bytes, 0), shaders: results});
         })()`, true);
         const metalProbe = metalProbeRaw ? JSON.parse(metalProbeRaw) : null;
-        if (!metalProbe?.ok || metalProbe.shaders?.length !== 2) {
-          throw new Error("Browser Metal AIR-to-WGSL probe failed: " + JSON.stringify(metalProbe));
+        if (!metalProbe?.ok || metalProbe.shaders?.filter(result => result.stage === "vertex" || result.stage === "fragment").length !== 2
+            || !metalProbe.shaders?.some(result => result.stage === "pipeline" && result.status === "created")) {
+          throw new Error("Browser Metal AIR-to-WGSL pipeline probe failed: " + JSON.stringify(metalProbe));
         }
-        console.log("METAL AIR BROWSER WGSL COMPILE PASSED", JSON.stringify(metalProbe));
+        console.log("METAL AIR BROWSER RENDER PIPELINE PASSED", JSON.stringify(metalProbe));
       }
 
       if (options["external-ipa"]) {
