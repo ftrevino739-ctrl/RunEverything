@@ -112,7 +112,7 @@ IPA support is not complete until a clean CI run and a local-host/browser accept
 
 ## Windows GitHub Pages connection without Docker
 
-When no public API URL is configured, the published page now probes `http://127.0.0.1:8000` **only while IPA is selected**. This works when GitHub Pages is opened in the same Windows PC that runs the local API. The FastAPI service already allows the exact Pages origin and handles the browser's local-network preflight; Chromium may ask the user to allow the local connection.
+When no public API URL is configured, the published page offers a local API connection **only while IPA is selected**. It first queries the browser's `loopback-network` permission without sending a request to localhost. The user must press **Conectar API local**; that explicit gesture starts the first request to `http://127.0.0.1:8000` and lets Chrome/Edge display its Local Network Access permission prompt. The standard CORS allowlist still accepts only the exact GitHub Pages origin. This local mode works when Pages is open in the same Windows PC as the API. It does not contact localhost automatically on page load and does not rely on the deprecated Private Network Access (PNA) header.
 
 Start the IPA-only API from PowerShell in the cloned repository:
 
