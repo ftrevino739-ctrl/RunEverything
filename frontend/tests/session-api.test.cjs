@@ -266,6 +266,13 @@ test("client compiles every pinned SiLike WASM module before reporting IPA runti
         runtime: "silike", available: true, status: "ready", missing: [],
         checks: { runtime_files: true, root_image_parts: true },
       });
+      if (url.endsWith("/ios-runtime/")) return new Response("<!doctype html>", {
+        headers: {
+          "Cross-Origin-Opener-Policy": "same-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        },
+      });
       if (url.endsWith("/ios-runtime/prepared.json")) return Response.json({
         runtime: { id: runtimeId, base: "./runtime/" + runtimeId + "/" },
       });
@@ -281,7 +288,7 @@ test("client compiles every pinned SiLike WASM module before reporting IPA runti
   assert.deepEqual(health.checks.browser_wasm_compilation.map(item => item.name).sort(),
     ["neo_wgsl.wasm", "silike-runtime.wasm", "silike-shaders.wasm"].sort());
   assert.ok(health.checks.browser_wasm_compilation.every(item => item.ok && item.bytes === 8));
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
   assert.ok(calls.every(call => call.options.headers.get("Authorization") === null));
 });
 
@@ -293,6 +300,13 @@ test("client blocks IPA runtime when a downloaded SiLike WASM module cannot comp
     fetch: async url => {
       if (url.endsWith("/api/ios/runtime/health")) return Response.json({
         runtime: "silike", available: true, status: "ready", missing: [],
+      });
+      if (url.endsWith("/ios-runtime/")) return new Response("<!doctype html>", {
+        headers: {
+          "Cross-Origin-Opener-Policy": "same-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        },
       });
       if (url.endsWith("/ios-runtime/prepared.json")) return Response.json({
         runtime: { id: runtimeId, base: "./runtime/" + runtimeId + "/" },
@@ -359,10 +373,9 @@ test("client routes DMG uploads to the DMG inspection endpoint", async () => {
 
 
 
-test("iOS browser preflight requires isolation, workers, WebAssembly, gzip streams, OPFS and a usable WebGPU adapter", async () => {
+test("iOS browser preflight accepts a non-isolated GitHub Pages opener when runtime capabilities exist", async () => {
   const ready = {
-    crossOriginIsolated: true,
-    SharedArrayBuffer: function SharedArrayBuffer() {},
+    crossOriginIsolated: false,
     Worker: function Worker() {},
     WebAssembly: { instantiate() {} },
     DecompressionStream: function DecompressionStream() {},
@@ -377,8 +390,7 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
   });
 
   const noDevice = await global.RunEverythingIOSBrowserReadiness({
-    crossOriginIsolated: true,
-    SharedArrayBuffer: function SharedArrayBuffer() {},
+    crossOriginIsolated: false,
     Worker: function Worker() {},
     WebAssembly: { instantiate() {} },
     DecompressionStream: function DecompressionStream() {},
@@ -390,8 +402,7 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
   assert.equal(noDevice.available, false);
   assert.match(noDevice.missing.join(" "), /WebGPU device/);
   const noAdapter = await global.RunEverythingIOSBrowserReadiness({
-    crossOriginIsolated: true,
-    SharedArrayBuffer: function SharedArrayBuffer() {},
+    crossOriginIsolated: false,
     Worker: function Worker() {},
     WebAssembly: { instantiate() {} },
     DecompressionStream: function DecompressionStream() {},
@@ -404,11 +415,10 @@ test("iOS browser preflight requires isolation, workers, WebAssembly, gzip strea
   assert.match(noAdapter.missing.join(" "), /WebGPU adapter/);
 
   const unsupported = await global.RunEverythingIOSBrowserReadiness({
-    crossOriginIsolated: false,
     navigator: { storage: {} },
   });
   assert.equal(unsupported.available, false);
-  assert.match(unsupported.missing.join(" "), /SharedArrayBuffer/);
+  assert.doesNotMatch(unsupported.missing.join(" "), /SharedArrayBuffer|cross-origin isolation/);
   assert.match(unsupported.missing.join(" "), /Web Workers/);
   assert.match(unsupported.missing.join(" "), /WebAssembly/);
   assert.match(unsupported.missing.join(" "), /gzip/);
