@@ -93,7 +93,6 @@ try {
   await page.send("Page.enable");
   await page.send("Runtime.enable");
   await page.send("Network.enable");
-  await page.send("Input.enable");
   async function evaluate(expression, awaitPromise = false) {
     const result = await page.send("Runtime.evaluate", {
       expression,
