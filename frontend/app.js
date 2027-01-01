@@ -69,8 +69,11 @@
     // Browser-only IPA mode is the default when no remote API is configured.
     // The embedded Web Sim Studio reads the selected IPA directly in this browser;
     // this path deliberately does not contact loopback, PowerShell or Docker.
+    const browserOnlyIpa = selectedFormat === "ipa" && !API_BASE;
     browserIpaLink.hidden = selectedFormat !== "ipa";
-    if (selectedFormat === "ipa" && !API_BASE) {
+    dropzone.hidden = browserOnlyIpa;
+    runFileButton.hidden = browserOnlyIpa;
+    if (browserOnlyIpa) {
       apiConnected = false;
       localIpaConnectButton.hidden = true;
       indicator.dataset.state = "online";
