@@ -49,7 +49,7 @@ try {
   await page.waitForFunction(() => {
     const iframe = document.querySelector("#ipa-engine");
     return iframe && iframe.getAttribute("src")?.includes("nearbycoder.github.io/web-sim/studio");
-  }, { timeout: 10000 });
+  }, undefined, { timeout: 10000 });
 
   let engineFrame = null;
   const frameDeadline = Date.now() + 90000;
@@ -73,7 +73,7 @@ try {
       (shell && !shell.hidden) ||
       (issue && !issue.hidden)
     );
-  }, { timeout: 180000 });
+  }, undefined, { timeout: 180000 });
 
   report.appName = await engineFrame.locator("#app-name").innerText();
   report.runtimeShellVisible = await engineFrame.locator("#shell").evaluate(el => !el.hidden);
