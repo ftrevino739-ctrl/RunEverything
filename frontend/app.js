@@ -16,6 +16,7 @@
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
   const localIpaConnectButton = $("#connect-local-ipa");
+  const browserIpaLink = $("#run-ipa-browser");
 
   const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\/+$/, "");
   const LOCAL_IPA_API_BASE = "http://127.0.0.1:8000";
@@ -64,8 +65,28 @@
     const indicator = $("#connection-state");
     const sequence = ++apiCheckSequence;
     const selectedFormat = fileTypeSelect.value;
-    const localIpaOnly = !API_BASE && selectedFormat === "ipa";
-    const apiBase = API_BASE || (localIpaOnly ? LOCAL_IPA_API_BASE : "");
+
+    // Browser-only IPA mode is the default when no remote API is configured.
+    // The embedded Web Sim Studio reads the selected IPA directly in this browser;
+    // this path deliberately does not contact loopback, PowerShell or Docker.
+    browserIpaLink.hidden = selectedFormat !== "ipa";
+    if (selectedFormat === "ipa" && !API_BASE) {
+      apiConnected = false;
+      localIpaConnectButton.hidden = true;
+      indicator.dataset.state = "online";
+      indicator.dataset.runner = "ready";
+      indicator.querySelector("span").textContent = "Motor IPA del navegador";
+      setStatus(
+        "El motor IPA se ejecuta en el navegador. Abre el motor y selecciona allí tu archivo; no se usa API local, PowerShell, Docker ni localhost.",
+        "success",
+      );
+      fileInput.disabled = true;
+      runFileButton.disabled = true;
+      return;
+    }
+
+    const localIpaOnly = false;
+    const apiBase = API_BASE;
 
     if (!apiBase) {
       apiConnected = false;
@@ -185,7 +206,7 @@
     const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "Choose a .apk file for inspection", ipa: "Choose an .ipa file for validation", dmg: "Choose a .dmg file for inspection" };
     $("#file-picker-title").textContent = labels[type];
     const captions = {
-      ipa: "SiLike prepares its guest system on first launch, then installs the IPA automatically. The local SiLike runtime assets must be installed first.",
+      ipa: "Abre el motor IPA del navegador y selecciona allí un IPA ARM64 sin cifrar de hasta 128 MiB. El archivo se procesa en el navegador; no se sube a una API local.",
       apk: "The APK is validated and can be installed in one local Android Emulator session when the host agent is running.",
       dmg: "The DMG is validated and mounted read-only in local Darling. Only open trusted apps; Darling is not a sandbox.",
       deb: "or drag and drop it here · up to 512 MB",
