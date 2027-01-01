@@ -779,6 +779,98 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 macho_prefix = executable_stream.read(min(executable_entry.file_size, max_macho_header_bytes))
             macho = inspect_macho_header(macho_prefix, total_size=executable_entry.file_size)
 
+            # Inspect every embedded Mach-O in this app bundle as well as the
+            # main executable. A clear main binary must not hide an encrypted
+            # framework, extension or injected dynamic library.
+            macho_magic_values = {
+                bytes((0xCF, 0xFA, 0xED, 0xFE)), bytes((0xFE, 0xED, 0xFA, 0xCF)),
+                bytes((0xCE, 0xFA, 0xED, 0xFE)), bytes((0xFE, 0xED, 0xFA, 0xCE)),
+                bytes((0xCA, 0xFE, 0xBA, 0xBE)), bytes((0xBE, 0xBA, 0xFE, 0xCA)),
+                bytes((0xCA, 0xFE, 0xBA, 0xBF)), bytes((0xBF, 0xBA, 0xFE, 0xCA)),
+            }
+            max_bundle_macho_files = 512
+            max_bundle_macho_header_bytes = 64 * 1024 * 1024
+            bundle_macho_items = [macho]
+            bundle_macho_count = 1 if macho["Mach-O Format"] != "Unrecognized" else 0
+            inspected_macho_bytes = len(macho_prefix)
+            bundle_macho_incomplete = macho["Mach-O Encryption"] == "Unknown"
+            app_prefix = f"{app_root}/".casefold()
+            executable_key = executable_path.casefold()
+
+            for embedded_entry in entries:
+                embedded_name = embedded_entry.filename
+                if (
+                    embedded_entry.is_dir()
+                    or embedded_entry.file_size < 4
+                    or embedded_name.casefold() == executable_key
+                    or not embedded_name.casefold().startswith(app_prefix)
+                ):
+                    continue
+                try:
+                    with archive.open(embedded_entry) as embedded_stream:
+                        magic = embedded_stream.read(4)
+                        if magic not in macho_magic_values:
+                            continue
+                        if bundle_macho_count >= max_bundle_macho_files:
+                            bundle_macho_incomplete = True
+                            break
+                        remaining_budget = max_bundle_macho_header_bytes - inspected_macho_bytes
+                        if remaining_budget <= 4:
+                            bundle_macho_incomplete = True
+                            break
+                        prefix = magic + embedded_stream.read(
+                            min(max_macho_header_bytes - 4, remaining_budget - 4)
+                        )
+                except (OSError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error):
+                    bundle_macho_incomplete = True
+                    continue
+
+                inspected_macho_bytes += len(prefix)
+                embedded_macho = inspect_macho_header(
+                    prefix,
+                    total_size=embedded_entry.file_size,
+                )
+                if embedded_macho["Mach-O Format"] == "Unrecognized":
+                    bundle_macho_incomplete = True
+                    continue
+                bundle_macho_items.append(embedded_macho)
+                bundle_macho_count += 1
+                if embedded_macho["Mach-O Encryption"] == "Unknown":
+                    bundle_macho_incomplete = True
+
+            bundle_encryption_states = [
+                item["Mach-O Encryption"] for item in bundle_macho_items
+            ]
+            if "Encrypted" in bundle_encryption_states:
+                bundle_encryption = "Encrypted"
+            elif (
+                bundle_macho_incomplete
+                or not bundle_macho_count
+                or any(state == "Unknown" for state in bundle_encryption_states)
+            ):
+                bundle_encryption = "Unknown"
+            elif all(
+                state in {
+                    "Not encrypted (cryptid=0)",
+                    "Not encrypted (all slices cryptid=0)",
+                }
+                for state in bundle_encryption_states
+            ):
+                bundle_encryption = (
+                    "Not encrypted (all bundle binaries cryptid=0)"
+                    if bundle_macho_count > 1
+                    else macho["Mach-O Encryption"]
+                )
+            else:
+                bundle_encryption = "Unknown"
+
+            bundle_architectures = sorted({
+                architecture
+                for item in bundle_macho_items
+                if item["Mach-O Architecture"] != "Unknown"
+                for architecture in item["Mach-O Architecture"].split(", ")
+            })
+
             signed_resources = any(
                 item.startswith(f"{app_root}/_CodeSignature/".casefold()) and not item.endswith("/")
                 for item in seen
@@ -836,7 +928,11 @@ def inspect_ipa(path: Path) -> dict[str, str]:
                 "Mach-O iOS Minimum": macho["Mach-O iOS Minimum"],
                 "Mach-O SDK": macho["Mach-O SDK"],
                 "Linked Libraries": macho["Mach-O Linked Libraries"],
-                "Encryption": macho["Mach-O Encryption"],
+                "Encryption": bundle_encryption,
+                "Native Mach-O Binaries": (
+                    f"{bundle_macho_count}+" if bundle_macho_incomplete else str(bundle_macho_count)
+                ),
+                "Native Mach-O Architectures": ", ".join(bundle_architectures) or "Unknown",
                 "Code Signature": macho["Mach-O Code Signature"],
                 "Provisioning Profile": "Present" if provisioning_profile else "Not embedded",
                 "App Extensions": str(len(extension_names)),
