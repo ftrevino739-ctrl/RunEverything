@@ -659,7 +659,9 @@ def test_inspect_ipa_reports_arm64_encryption_signature_and_extensions(tmp_path)
     assert metadata["Mach-O Format"] == "64-bit Mach-O"
     assert metadata["Mach-O iOS Minimum"] == "17.4.0"
     assert metadata["Mach-O SDK"] == "27.1.0"
-    assert metadata["Encryption"] == "Not encrypted (cryptid=0)"
+    assert metadata["Encryption"] == "Not encrypted (all bundle binaries cryptid=0)"
+    assert metadata["Native Mach-O Binaries"] == "2"
+    assert metadata["Native Mach-O Architectures"] == "ARM64"
     assert metadata["Code Signature"] == "Not present"
     assert metadata["Provisioning Profile"] == "Not embedded"
     assert metadata["App Extensions"] == "1"
@@ -686,6 +688,26 @@ def test_inspect_ipa_detects_encryption_and_macho_code_signature(tmp_path):
     assert metadata["Encryption"] == "Encrypted"
     assert metadata["Code Signature"] == "Present (LC_CODE_SIGNATURE)"
     assert metadata["Provisioning Profile"] == "Present"
+
+
+def test_inspect_ipa_detects_encryption_in_embedded_framework_binary(tmp_path):
+    path = tmp_path / "encrypted-framework.ipa"
+    write_ipa(
+        path,
+        executable_data=make_macho_arm64(cryptid=0),
+        extra_entries=[
+            (
+                "Payload/Sample.app/Frameworks/Embedded.framework/Embedded",
+                make_macho_arm64(cryptid=1),
+            ),
+        ],
+    )
+
+    metadata = inspect_ipa(path)
+
+    assert metadata["Native Mach-O Binaries"] == "2"
+    assert metadata["Native Mach-O Architectures"] == "ARM64"
+    assert metadata["Encryption"] == "Encrypted"
 
 
 
