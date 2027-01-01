@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/ksign-ipa-preflight.yml"
       - "scripts/inspect-ipa-macho.py"
+      - "scripts/test-ksign-websim-browser.mjs"
       - "frontend/ipa-browser.html"
       - "frontend/app.js"
   workflow_dispatch:
@@ -32,20 +33,56 @@ jobs:
           python scripts/inspect-ipa-macho.py "$RUNNER_TEMP/Ksign-v1.6.ipa" \
             --expected-sha256 "57fbab135bdcd584faf095099f0913df634ce17081bc164ce82f3d91e3978483" \
             --expected-bundle-id "nya.asami.ksign" | tee "$RUNNER_TEMP/ksign-preflight.txt"
-      - name: Publish KSign preflight report
+      - name: Install headless browser test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_ROOT="$RUNNER_TEMP/ksign-websim-e2e"
+          npm install --prefix "$PLAYWRIGHT_ROOT" --no-audit --no-fund playwright@1.57.0 pngjs@7.0.0
+          "$PLAYWRIGHT_ROOT/node_modules/.bin/playwright" install --with-deps chromium
+          node --check scripts/test-ksign-websim-browser.mjs
+      - name: Import and launch KSign inside embedded Web Sim Studio
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
+          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
+          KSIGN_REPORT: ${{ runner.temp }}/ksign-websim-browser-report.json
+          KSIGN_SCREENSHOT: ${{ runner.temp }}/ksign-websim-browser-screen.png
+        run: node scripts/test-ksign-websim-browser.mjs
+      - name: Publish KSign preflight and browser launch report
         if: always()
         shell: bash
         run: |
           {
-            echo "## KSign v1.6 browser-runtime preflight"
+            echo "## KSign v1.6 browser-runtime validation"
             echo
-            echo "The check downloads the public upstream release asset, verifies its SHA-256, and inspects the IPA without launching it."
+            echo "The workflow downloads the upstream IPA, verifies its SHA-256, and imports it into the published Web Sim Studio inside RunEverything's browser-only wrapper."
             echo
             if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
+              echo "### Static IPA preflight"
+              echo
               cat "$RUNNER_TEMP/ksign-preflight.txt"
             else
-              echo "The archive could not be fully inspected. Review the preceding download or inspection step."
+              echo "Static preflight report unavailable; inspect the preceding job steps."
             fi
             echo
-            echo "A passing static preflight is not proof that the app's UI, file access, cryptography, networking, or signing flows are supported."
+            if [[ -f "$RUNNER_TEMP/ksign-websim-browser-report.json" ]]; then
+              echo "### Browser launch result"
+              echo
+              cat "$RUNNER_TEMP/ksign-websim-browser-report.json"
+            else
+              echo "Browser launch report unavailable; inspect the preceding job steps."
+            fi
+            echo
+            echo "A rendered first screen does not by itself verify signing, certificate import, provisioning, or network-dependent features."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload KSign browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksign-v1.6-websim-browser-evidence
+          path: |
+            ${{ runner.temp }}/ksign-preflight.txt
+            ${{ runner.temp }}/ksign-websim-browser-report.json
+            ${{ runner.temp }}/ksign-websim-browser-screen.png
+          if-no-files-found: ignore
+          retention-days: 7
