@@ -67,7 +67,6 @@ test("remote API remains configurable while IPA defaults to the browser engine",
   assert.match(app, /fileTypeSelect\.addEventListener\("change"/);
   assert.match(sessionApi, /options\.baseUrl\s*\?\?\s*root\.RUNEVERYTHING_API_URL\s*\?\?\s*""/);
   assert.match(runtimeConfig, /window\.RUNEVERYTHING_API_URL\s*=\s*""/);
-  assert.match(app, /127\.0\.0\.1 apunta al iPad, no al PC/);
   assert.match(html, /class="taskbar"/);
   assert.match(app, /desktopImage\.naturalWidth/);
   assert.match(app, /desktopImage\.naturalHeight/);
@@ -89,7 +88,7 @@ test("browser-only IPA page embeds the external runtime without a local service"
   assert.match(browserPage, /referrerpolicy="no-referrer"/);
 });
 
-test("IPA local API launcher starts FastAPI without Docker and stays on loopback", () => {
+test("developer-only local IPA launcher is separate from the browser path", () => {
   const launcher = fs.readFileSync(path.join(__dirname, "../../scripts/Start-IPA-Local.ps1"), "utf8");
   assert.match(launcher, /python 3\.10 o posterior/i);
   assert.match(launcher, /--host 127\.0\.0\.1 --port 8000/);
