@@ -17,6 +17,10 @@ LC_DYLD_CHAINED_FIXUPS = 0x80000034
 LC_ENCRYPTION_INFO = 0x21
 LC_ENCRYPTION_INFO_64 = 0x2C
 MAX_IPA_BYTES = 128 * 1024 * 1024
+FAT_MAGIC = bytes.fromhex("cafebabe")
+FAT_MAGIC_64 = bytes.fromhex("cafebabf")
+MACHO_64_LE = bytes.fromhex("cffaedfe")
+MACHO_64_BE = bytes.fromhex("feedfacf")
 
 
 def macho_slices(data: bytes) -> list[tuple[int, int, bytes]]:
@@ -25,8 +29,8 @@ def macho_slices(data: bytes) -> list[tuple[int, int, bytes]]:
         raise ValueError("Executable is too small to be a Mach-O image.")
 
     magic = data[:4]
-    if magic in (b"\\xca\\xfe\\xba\\xbe", b"\\xca\\xfe\\xba\\xbf"):
-        is_64 = magic == b"\\xca\\xfe\\xba\\xbf"
+    if magic in (FAT_MAGIC, FAT_MAGIC_64):
+        is_64 = magic == FAT_MAGIC_64
         count = struct.unpack_from(">I", data, 4)[0]
         entry_size = 32 if is_64 else 20
         if count < 1 or count > 64 or 8 + count * entry_size > len(data):
@@ -43,9 +47,9 @@ def macho_slices(data: bytes) -> list[tuple[int, int, bytes]]:
             result.append((cpu, subtype, data[start:start + size]))
         return result
 
-    if magic == b"\\xcf\\xfa\\xed\\xfe":
+    if magic == MACHO_64_LE:
         endian = "<"
-    elif magic == b"\\xfe\\xed\\xfa\\xcf":
+    elif magic == MACHO_64_BE:
         endian = ">"
     else:
         raise ValueError(f"Unsupported Mach-O magic: {magic.hex()}")
@@ -56,9 +60,9 @@ def macho_slices(data: bytes) -> list[tuple[int, int, bytes]]:
 
 def inspect_arm64_slice(data: bytes) -> dict[str, object]:
     magic = data[:4]
-    if magic == b"\\xcf\\xfa\\xed\\xfe":
+    if magic == MACHO_64_LE:
         endian = "<"
-    elif magic == b"\\xfe\\xed\\xfa\\xcf":
+    elif magic == MACHO_64_BE:
         endian = ">"
     else:
         raise ValueError("ARM64 slice is not a 64-bit Mach-O image.")
@@ -103,7 +107,8 @@ def main() -> int:
     parser.add_argument("--expected-bundle-id", required=True)
     args = parser.parse_args()
 
-    raw = open(args.ipa, "rb").read()
+    with open(args.ipa, "rb") as source:
+        raw = source.read()
     digest = hashlib.sha256(raw).hexdigest()
     if digest.lower() != args.expected_sha256.lower():
         raise SystemExit(f"SHA-256 mismatch: got {digest}")
