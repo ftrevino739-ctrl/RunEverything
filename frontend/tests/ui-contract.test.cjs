@@ -37,7 +37,7 @@ test("page exposes the single-app desktop controls without a server form", () =>
   assert.doesNotMatch(html, /Servidor de ejecución|api-url|save-server/);
 });
 
-test("remote API remains configurable and loopback fallback is IPA-only", () => {
+test("remote API remains configurable while IPA defaults to the browser engine", () => {
   for (const expression of [
     "new RunEverythingSessionClient",
     "window.RUNEVERYTHING_API_URL",
@@ -58,23 +58,12 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
     assert.ok(app.includes(expression), `missing session operation: ${expression}`);
   }
   assert.match(app, /RUNEVERYTHING_API_URL\s*\|\|\s*""/);
-  assert.match(app, /const LOCAL_IPA_API_BASE = "http:\/\/127\.0\.0\.1:8000"/);
-  assert.match(app, /API_BASE \|\| \(fileTypeSelect\.value === "ipa" \? LOCAL_IPA_API_BASE : ""\)/);
-  assert.match(app, /localIpaOnly = !API_BASE && selectedFormat === "ipa"/);
-  assert.match(app, /navigator\.permissions\?\.query/);
-  assert.ok(app.includes('"loopback-network"'));
-  assert.doesNotMatch(app, /["']local-network["']/,
-    "LAN permission must never be treated as authorization for 127.0.0.1");
-  const permissionReader = app.slice(app.indexOf("async function loopbackPermissionState"), app.indexOf("async function checkRemoteRuntime"));
-  assert.match(permissionReader, /name: "loopback-network"/);
-  assert.match(permissionReader, /catch[\s\S]*return "prompt"/);
-  assert.match(app, /permissionState !== "granted"/);
-  assert.match(app, /localIpaConnectButton\.addEventListener\("click"/);
-  assert.match(app, /checkRemoteRuntime\(\{ connectLocal: true \}\)/);
-  const permissionGate = app.indexOf("if (localIpaOnly && !connectLocal)");
-  const firstLocalFetch = app.indexOf("const response = await fetch");
-  assert.ok(permissionGate >= 0 && firstLocalFetch > permissionGate,
-    "loopback API fetch must be behind the permission gate or an explicit button gesture");
+  assert.match(app, /function apiBaseForCurrentFormat\(\) \{\s*return API_BASE;/);
+  assert.match(app, /const browserOnlyIpa = selectedFormat === "ipa" && !API_BASE/);
+  assert.match(app, /dropzone\.hidden = browserOnlyIpa/);
+  assert.match(app, /runFileButton\.hidden = browserOnlyIpa/);
+  assert.doesNotMatch(app, /127\.0\.0\.1:8000|LOCAL_IPA_API_BASE|loopbackPermissionState|loopback-network/);
+  assert.match(app, /browserIpaLink\.hidden = selectedFormat !== "ipa"/);
   assert.doesNotMatch(app, /access-control-request-private-network|access-control-allow-private-network/i);
   assert.match(app, /fileTypeSelect\.addEventListener\("change"/);
   assert.match(sessionApi, /options\.baseUrl\s*\?\?\s*root\.RUNEVERYTHING_API_URL\s*\?\?\s*""/);
@@ -92,14 +81,13 @@ test("remote API remains configurable and loopback fallback is IPA-only", () => 
   assert.match(app, /pointerup/);
 });
 
-test("published Pages loopback smoke test requires permission and a user gesture", () => {
-  const smoke = fs.readFileSync(path.join(__dirname, "../../scripts/test-ipa-pages-loopback.mjs"), "utf8");
-  assert.ok(smoke.includes('permissions: ["loopbackNetwork"]'));
-  assert.ok(smoke.includes('localRequestsBeforeGesture'));
-  assert.ok(smoke.includes('Input.dispatchMouseEvent'));
-  assert.ok(smoke.includes("PAGES LOOPBACK API CONNECTION PASSED"));
-  assert.ok(smoke.includes("PAGES IPA-ONLY FALLBACK PASSED"));
-  assert.ok(smoke.includes('value = \'apk\''));
+test("browser-only IPA page embeds the external runtime without a local service", () => {
+  const browserPage = fs.readFileSync(path.join(__dirname, "../ipa-browser.html"), "utf8");
+  assert.match(html, /id="run-ipa-browser"/);
+  assert.match(browserPage, /id="ipa-engine"/);
+  assert.match(browserPage, /https:\/\/nearbycoder\.github\.io\/web-sim\/studio\//);
+  assert.match(browserPage, /Abrir en otra pestaña/);
+  assert.match(browserPage, /referrerpolicy="no-referrer"/);
 });
 
 test("IPA local API launcher starts FastAPI without Docker and stays on loopback", () => {
@@ -108,9 +96,7 @@ test("IPA local API launcher starts FastAPI without Docker and stays on loopback
   assert.match(launcher, /--host 127\.0\.0\.1 --port 8000/);
   assert.match(launcher, /RUNEVERYTHING_ALLOWED_ORIGINS/);
   assert.match(launcher, /Install-SiLikeRuntime\.ps1 -SkipApiRestart/);
-  assert.match(app, /Chrome\/Edge solicitará permiso/);
-  assert.match(app, /Loopback network/);
-  assert.match(app, /aún no se ha enviado ninguna solicitud a localhost/i);
+  assert.doesNotMatch(app, /Start-IPA-Local\.ps1|Loopback network|127\.0\.0\.1/);
   assert.doesNotMatch(launcher, /docker compose|docker\.exe|Start-Process.*docker/i);
   assert.match(launcher, /No se requiere para inspeccionar\/instalar IPAs|no necesarios para inspeccionar\/instalar IPAs/i);
 });
@@ -131,10 +117,8 @@ test("IPA flow opens the configured remote runtime and transfers through a one-t
   assert.match(html, /id="package-status"/);
   assert.ok(app.includes("packageStatus.textContent = message"));
   assert.ok(app.includes("SiLike está preparando su sistema"));
-  assert.ok(app.includes("scripts/install-silike-runtime.py"));
-  assert.ok(app.includes("equipo que ejecuta la API"));
-  assert.ok(app.includes("imagen de compatibilidad"));
-  assert.ok(app.includes("no hace falta descargar un IPSW de Apple"));
+  assert.ok(app.includes("runtime remoto debe tener los recursos autorizados preparados"));
+  assert.ok(app.includes("no se requiere instalar PowerShell, Docker ni localhost"));
 });
 
 
