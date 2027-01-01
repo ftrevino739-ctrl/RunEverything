@@ -68,7 +68,7 @@ def inspect_arm64_slice(data: bytes) -> dict[str, object]:
         raise ValueError("ARM64 slice is not a 64-bit Mach-O image.")
 
     _magic, _cpu, _subtype, _filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from(
-        endian + "IiiIIII", data, 0
+        endian + "IiiIIIII", data, 0
     )
     command_offset = 32
     command_end = command_offset + sizeofcmds
