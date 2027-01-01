@@ -10,31 +10,31 @@
     :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     * { box-sizing: border-box; }
     html, body { width: 100%; height: 100%; margin: 0; }
-    body { display: grid; grid-template-rows: auto 1fr; background: #eef1f6; color: #172033; }
+    body { display: grid; grid-template-rows: auto auto 1fr; background: #eef1f6; color: #172033; }
     header { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 10px 16px; border-bottom: 1px solid #d7dce5; background: rgba(255,255,255,.92); }
     header a { color: inherit; text-decoration: none; }
     .brand { font-weight: 700; white-space: nowrap; }
     .status { flex: 1; min-width: 0; color: #596579; font-size: 13px; }
     .action { border: 1px solid #c9d1df; border-radius: 9px; padding: 8px 12px; background: #fff; color: #172033; font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; }
-    main { min-height: 0; }
+    .notice { margin: 0; padding: 8px 16px; border-bottom: 1px solid #d7dce5; color: #596579; background: #f7f8fb; font-size: 12px; line-height: 1.45; }\n    .notice a { color: inherit; }\n    main { min-height: 0; }
     iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
     @media (prefers-color-scheme: dark) {
       body { background: #111827; color: #e8edf6; }
       header { background: rgba(22,29,42,.96); border-color: #344054; }
-      .status { color: #a9b4c6; }
+      .status { color: #a9b4c6; }\n      .notice { background: #171f2e; border-color: #344054; color: #a9b4c6; }
       .action { color: #e8edf6; background: #202b3d; border-color: #45536a; }
     }
     @media (max-width: 620px) {
       header { gap: 8px; padding: 8px 10px; }
       .status { font-size: 11px; }
-      .action { padding: 7px 8px; font-size: 12px; }
+      .action { padding: 7px 8px; font-size: 12px; }\n      .notice { padding: 7px 10px; font-size: 11px; }
     }
   </style>
 </head>
 <body>
   <header>
     <a class="brand" href="./index.html">RunEverything</a>
-    <span class="status">Motor IPA en navegador · selecciona el archivo dentro del área de ejecución</span>
+    <span class="status">Ejecutor IPA en navegador · sin servicios locales</span>
     <a class="action" href="https://nearbycoder.github.io/web-sim/studio/" target="_blank" rel="noopener noreferrer">Abrir en otra pestaña</a>
     <a class="action" href="./index.html">Volver</a>
   </header>
