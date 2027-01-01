@@ -12,6 +12,8 @@ test("IPA without a configured API opens the browser-only engine", () => {
 
   assert.match(app, /selectedFormat === "ipa" && !API_BASE/);
   assert.match(app, /browserIpaLink\.hidden = selectedFormat !== "ipa"/);
+  assert.match(app, /dropzone\.hidden = browserOnlyIpa/);
+  assert.match(app, /runFileButton\.hidden = browserOnlyIpa/);
   assert.match(app, /no se usa API local, PowerShell, Docker ni localhost/);
   assert.match(index, /id="run-ipa-browser"/);
   assert.match(page, /https:\/\/nearbycoder\.github\.io\/web-sim\/studio\//);
