@@ -51,15 +51,12 @@ try {
     return iframe && iframe.getAttribute("src")?.includes("nearbycoder.github.io/web-sim/studio");
   }, { timeout: 10000 });
 
-  await page.waitForFunction(() => {
-    const frames = [...document.querySelectorAll("iframe")];
-    return frames.some(frame => {
-      try { return frame.contentWindow?.location.href.includes("nearbycoder.github.io/web-sim/studio"); }
-      catch { return false; }
-    });
-  }, { timeout: 90000 }).catch(() => {});
-
-  const engineFrame = page.frames().find(frame => frame.url().startsWith("https://nearbycoder.github.io/web-sim/studio"));
+  let engineFrame = null;
+  const frameDeadline = Date.now() + 90000;
+  while (!engineFrame && Date.now() < frameDeadline) {
+    engineFrame = page.frames().find(frame => frame.url().startsWith("https://nearbycoder.github.io/web-sim/studio")) ?? null;
+    if (!engineFrame) await page.waitForTimeout(1000);
+  }
   if (!engineFrame) {
     report.frameUrls = page.frames().map(frame => frame.url());
     throw new Error("The embedded Web Sim Studio frame did not become available. Check frame/CSP or network errors.");
