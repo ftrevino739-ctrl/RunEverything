@@ -1,0 +1,50 @@
+name: KSign v1.6 IPA preflight
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ksign-ipa-preflight.yml"
+      - "scripts/inspect-ipa-macho.py"
+      - "frontend/ipa-browser.html"
+      - "frontend/app.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-ksign-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out RunEverything
+        uses: actions/checkout@v4
+      - name: Download the exact KSign v1.6 release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/Nyasami/Ksign/releases/download/v1.6/Ksign.ipa" \
+            --output "$RUNNER_TEMP/Ksign-v1.6.ipa"
+          echo "Downloaded $(stat -c%s "$RUNNER_TEMP/Ksign-v1.6.ipa") bytes"
+      - name: Inspect IPA structure, device architecture and Web Sim requirements
+        run: |
+          python scripts/inspect-ipa-macho.py "$RUNNER_TEMP/Ksign-v1.6.ipa" \
+            --expected-sha256 "57fbab135bdcd584faf095099f0913df634ce17081bc164ce82f3d91e3978483" \
+            --expected-bundle-id "nya.asami.ksign" | tee "$RUNNER_TEMP/ksign-preflight.txt"
+      - name: Publish KSign preflight report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## KSign v1.6 browser-runtime preflight"
+            echo
+            echo "The check downloads the public upstream release asset, verifies its SHA-256, and inspects the IPA without launching it."
+            echo
+            if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
+              cat "$RUNNER_TEMP/ksign-preflight.txt"
+            else
+              echo "The archive could not be fully inspected. Review the preceding download or inspection step."
+            fi
+            echo
+            echo "A passing static preflight is not proof that the app's UI, file access, cryptography, networking, or signing flows are supported."
+          } >> "$GITHUB_STEP_SUMMARY"
