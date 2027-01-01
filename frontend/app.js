@@ -293,6 +293,8 @@
       "Linked Libraries": "Bibliotecas enlazadas",
       "App Extensions": "Extensiones de la app",
       "Extension Names": "Nombres de extensiones",
+      "Native Mach-O Binaries": "Binarios Mach-O integrados",
+      "Native Mach-O Architectures": "Arquitecturas nativas",
       Archive: "Archivo",
       Execution: "Ejecución",
       Package: "Paquete Android",
