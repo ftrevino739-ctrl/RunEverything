@@ -43,7 +43,7 @@
       </div>
       <label class="field-label" for="file-type">File type</label>
       <select id="file-type" class="select-control">
-        <option value="ipa">iOS app (.ipa) — local runtime integration</option>
+        <option value="ipa">iOS app (.ipa) — browser runtime</option>
         <option value="apk">Android package (.apk) — inspection available</option>
         <option value="dmg">macOS disk image (.dmg) — inspection available</option>
         <option value="exe">Windows application (.exe)</option>
@@ -58,6 +58,7 @@
       </label>
       <p id="status" class="status" role="status" aria-live="polite">Connecting to the remote runtime…</p>
       <div class="dialog-actions">
+        <a id="run-ipa-browser" class="apple-button secondary" href="./ipa-browser.html" hidden>Ejecutar IPA en el navegador</a>
         <button id="connect-local-ipa" class="apple-button secondary" type="button" hidden>Conectar API local</button>
         <button id="cancel-execute" class="apple-button secondary" type="button">Cancel</button>
         <button id="run-file" class="apple-button primary" type="submit" disabled>Execute</button>
