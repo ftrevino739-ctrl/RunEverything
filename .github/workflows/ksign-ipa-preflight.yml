@@ -28,6 +28,7 @@ jobs:
           echo "Downloaded $(stat -c%s "$RUNNER_TEMP/Ksign-v1.6.ipa") bytes"
       - name: Inspect IPA structure, device architecture and Web Sim requirements
         run: |
+          set -euo pipefail
           python scripts/inspect-ipa-macho.py "$RUNNER_TEMP/Ksign-v1.6.ipa" \
             --expected-sha256 "57fbab135bdcd584faf095099f0913df634ce17081bc164ce82f3d91e3978483" \
             --expected-bundle-id "nya.asami.ksign" | tee "$RUNNER_TEMP/ksign-preflight.txt"
