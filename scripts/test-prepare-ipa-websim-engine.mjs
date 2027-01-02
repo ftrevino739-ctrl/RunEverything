@@ -136,7 +136,8 @@ test("StateObject field adapter also uses the generic metadata offset", () => {
   const properties = [
     'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };',
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
-    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
+    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };',
+    'if !has_state(ws, id) { missing_state(ws, id) };'
   ].join("\n");
   const patched = patchWebSimStateObjectFields(lifecycle, properties);
   assert.ok(patched.properties.includes('metadata_matches(ws, meta,"StateObject")'));
