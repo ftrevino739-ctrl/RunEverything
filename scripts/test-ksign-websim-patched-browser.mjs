@@ -147,10 +147,13 @@ try {
     manifest.compatibility?.symbols?.includes("NSPersistentContainer.initWithName:managedObjectModel:") === true &&
     manifest.compatibility?.symbols?.includes("NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:") === true &&
     manifest.compatibility?.symbols?.includes("SwiftUI.StateObject.wrappedValue via native LazyState getter stub") === true;
+  report.stateObjectFieldInjectionPatched =
+    manifest.compatibility?.symbols?.includes("SwiftUI.StateObject field injection as LazyState") === true;
   report.patchedBundleLoaded =
     report.sourceRef === "238b71f40ce336911d0213efa69900cc747e2987" &&
     report.emulatedIOSVersion === "18.0.0" &&
-    report.coreDataInitializersPatched;
+    report.coreDataInitializersPatched &&
+    report.stateObjectFieldInjectionPatched;
   if (!report.patchedBundleLoaded) throw new Error("The pinned current-source Web Sim engine or Core Data initializer adapters were not found.");
 
   const browser = await chromium.launch({
