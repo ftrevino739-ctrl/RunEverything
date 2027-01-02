@@ -91,8 +91,10 @@ const consoleErrors = [];
 const failedRequests = [];
 const report = {
   target: origin + "/studio/",
-  engine: "pinned Web Sim Studio gh-pages build with iOS availability shim",
-  emulatedIOSVersion: "18.0.0",
+  engine: "current-source Web Sim Studio with same-origin iOS/Core Data adapters",
+  sourceRef: null,
+  emulatedIOSVersion: null,
+  coreDataInitializersPatched: false,
   ipa: path.basename(ipaPath),
   patchedBundleLoaded: false,
   pageLoaded: false,
@@ -112,6 +114,7 @@ const report = {
   pageErrors,
   consoleErrors,
   failedRequests,
+  controls: [],
   success: false,
 };
 
@@ -136,12 +139,17 @@ function colorCount(bytes) {
 }
 
 try {
-  const workerPath = path.join(engineRoot, "studio/ui/ios-worker.js");
-  const worker = await fs.readFile(workerPath, "utf8");
+  const manifest = JSON.parse(await fs.readFile(path.join(engineRoot, "ENGINE-MANIFEST.json"), "utf8"));
+  report.sourceRef = manifest.sourceRef ?? null;
+  report.emulatedIOSVersion = manifest.availabilityShim?.emulatedVersion ?? null;
+  report.coreDataInitializersPatched =
+    manifest.compatibility?.symbols?.includes("NSPersistentContainer.initWithName:") === true &&
+    manifest.compatibility?.symbols?.includes("NSPersistentContainer.initWithName:managedObjectModel:") === true;
   report.patchedBundleLoaded =
-    worker.includes('Q==="___isPlatformVersionAtLeast"') &&
-    worker.includes("const current=[18,0,0]");
-  if (!report.patchedBundleLoaded) throw new Error("The patched iOS worker was not found in the prepared engine.");
+    report.sourceRef === "238b71f40ce336911d0213efa69900cc747e2987" &&
+    report.emulatedIOSVersion === "18.0.0" &&
+    report.coreDataInitializersPatched;
+  if (!report.patchedBundleLoaded) throw new Error("The pinned current-source Web Sim engine or Core Data initializer adapters were not found.");
 
   const browser = await chromium.launch({
     headless: true,
@@ -240,7 +248,9 @@ try {
       report.shellVisible &&
       !report.failureVisible &&
       !report.loadingVisible &&
-      report.screenshotColors >= 6;
+      report.screenshotColors >= 6 &&
+      report.interactionAttempted &&
+      report.interactionVerified;
     await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
   } catch (error) {
     report.error = String(error?.stack ?? error);
