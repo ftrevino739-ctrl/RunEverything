@@ -264,15 +264,31 @@ try {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
       origin: new URL(targetUrl).origin,
     });
-    const issueButton = page.locator(".anomaly-cta").first();
-    const fallbackIssueButton = page.locator(".anomaly-panel .anomaly-bar-actions button.btn-primary").first();
-    const selectedIssueButton = await issueButton.count() ? issueButton : fallbackIssueButton;
-    report.issueReportButtonFound = await selectedIssueButton.count() > 0;
+    report.diagnosticButtons = await page.locator("button").evaluateAll(nodes => nodes
+      .map((node, index) => ({
+        index,
+        text: (node.innerText || node.textContent || "").replace(/\\s+/g, " ").trim(),
+        cls: String(node.className || ""),
+        title: node.getAttribute("title"),
+        aria: node.getAttribute("aria-label"),
+        html: node.outerHTML.slice(0, 700),
+      }))
+      .filter(item => /report issue|copy|diagnostic|diag|报告|诊断/i.test(
+        item.text + " " + item.title + " " + item.aria
+      ))
+      .slice(0, 40));
+    const issueButton = page.locator("button").filter({
+      hasText: /Copy\\s*&\\s*Report Issue|复制日志并提 Issue|一键复制诊断日志并提交 Issue/i,
+    }).first();
+    report.issueReportButtonFound = await issueButton.count() > 0;
     if (report.issueReportButtonFound) {
-      await selectedIssueButton.click({ timeout: 10000 });
-      await page.waitForTimeout(250);
+      report.issueReportButtonHtml = await issueButton.evaluate(node => node.outerHTML.slice(0, 1200));
+      await issueButton.click({ timeout: 10000, force: true });
+      await page.waitForTimeout(350);
       report.issueReportText = await page.evaluate(() => navigator.clipboard.readText())
         .catch(error => "Clipboard read failed: " + String(error));
+    } else {
+      report.issueReportText = "No button matched; inspect diagnosticButtons.";
     }
   } catch (error) {
     report.issueReportText = "Issue-report capture failed: " + String(error);
