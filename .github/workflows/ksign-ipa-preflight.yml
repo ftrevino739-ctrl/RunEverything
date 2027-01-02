@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Check out RunEverything
         uses: actions/checkout@v4
+      - name: Set up Node.js for the Web Sim source build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.14.0"
       - name: Download the exact KSign v1.6 release asset
         shell: bash
         run: |
@@ -42,21 +46,28 @@ jobs:
           export PLAYWRIGHT_ROOT="$RUNNER_TEMP/ksign-websim-e2e"
           npm install --prefix "$PLAYWRIGHT_ROOT" --no-audit --no-fund playwright@1.57.0 pngjs@7.0.0
           "$PLAYWRIGHT_ROOT/node_modules/.bin/playwright" install --with-deps chromium
+          node --version
           node --check scripts/prepare-ipa-websim-engine.mjs
           node --check scripts/test-prepare-ipa-websim-engine.mjs
           node --check scripts/test-ksign-websim-patched-browser.mjs
           node --test scripts/test-prepare-ipa-websim-engine.mjs
-      - name: Fetch and patch the pinned Web Sim browser runtime
+      - name: Fetch and prepare the pinned Web Sim source runtime
         shell: bash
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-delay 2 \
-            "https://codeload.github.com/nearbycoder/web-sim/tar.gz/188f4605bbe0eda33e73aaa0a82127b8e4e737c0" \
-            --output "$RUNNER_TEMP/web-sim-gh-pages.tar.gz"
-          mkdir -p "$RUNNER_TEMP/web-sim-gh-pages" "$RUNNER_TEMP/ipa-websim-engine"
-          tar -xzf "$RUNNER_TEMP/web-sim-gh-pages.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/web-sim-gh-pages"
-          node scripts/prepare-ipa-websim-engine.mjs "$RUNNER_TEMP/web-sim-gh-pages" "$RUNNER_TEMP/ipa-websim-engine"
+            "https://codeload.github.com/nearbycoder/web-sim/tar.gz/238b71f40ce336911d0213efa69900cc747e2987" \
+            --output "$RUNNER_TEMP/web-sim-source.tar.gz"
+          mkdir -p "$RUNNER_TEMP/web-sim-source" "$RUNNER_TEMP/ipa-websim-engine"
+          tar -xzf "$RUNNER_TEMP/web-sim-source.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/web-sim-source"
+          (
+            cd "$RUNNER_TEMP/web-sim-source"
+            npm ci --no-audit --no-fund
+          )
+          node scripts/prepare-ipa-websim-engine.mjs "$RUNNER_TEMP/web-sim-source" "$RUNNER_TEMP/ipa-websim-engine"
           node --check "$RUNNER_TEMP/ipa-websim-engine/studio/ui/ios-worker.js"
+          node --check "$RUNNER_TEMP/web-sim-source/runtime/ios/cpu.mjs"
+          node --check "$RUNNER_TEMP/web-sim-source/runtime/ios/swiftdata.mjs"
       - name: Import and launch KSign in the patched same-origin Web Sim engine
         env:
           PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
@@ -72,7 +83,7 @@ jobs:
           {
             echo "## KSign v1.6 browser-runtime validation"
             echo
-            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, builds a pinned same-origin Web Sim Studio with the iOS availability shim, and exercises that engine in desktop Chromium."
+            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, builds a pinned same-origin Web Sim Studio from the current source with the iOS availability shim and Core Data initializer adapters, and exercises that engine in desktop Chromium."
             echo
             if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
               echo "### Static IPA preflight"
@@ -86,7 +97,7 @@ jobs:
               echo "Patched engine report unavailable; inspect the preceding steps."
             fi
             echo
-            echo "The test is successful only when KSign imports, shows a non-empty screen, and the runtime remains free of a fatal launch error. Interaction details are retained in the report."
+            echo "The test is successful only when KSign imports, shows a non-empty screen, remains free of a fatal launch error, and a visible app control responds to an input. Interaction details are retained in the report."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload KSign browser evidence
         if: always()
