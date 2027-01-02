@@ -116,7 +116,27 @@ export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) 
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[StateObject]y") { len("[StateObject]y") } else { 0u64 } } };'
   ].join("\n");
-  const patchedProperties = withStateObjectOffset.replace(storedTypeNeedle, storedTypeReplacement);
+  let patchedProperties = withStateObjectOffset.replace(storedTypeNeedle, storedTypeReplacement);
+  const missingStateNeedle = 'if !has_state(ws, id) { missing_state(ws, id) };';
+  const missingStateCount = patchedProperties.split(missingStateNeedle).length - 1;
+  if (missingStateCount !== 1) {
+    throw new Error("Pinned Web Sim LazyState failure path changed: expected one missing_state guard, found " + missingStateCount);
+  }
+  const debugFailure = [
+    "if !has_state(ws, id) {",
+    "    let lazy = if metadata_matches(ws, meta,\"LazyState\") { 1u64 } else { 0u64 };",
+    "    let state = if metadata_matches(ws, meta,\"State\") { 1u64 } else { 0u64 };",
+    "    let object = if metadata_matches(ws, meta,\"StateObject\") { 1u64 } else { 0u64 };",
+    "    let info = Host.concat_text(Host.text(\" id=\"),Host.pointer_text(id));",
+    "    let info = Host.concat_text(info,Host.concat_text(Host.text(\" offset=\"),Host.pointer_text(offset)));",
+    "    let info = Host.concat_text(info,Host.concat_text(Host.text(\" slot=\"),Host.pointer_text(slot)));",
+    "    let info = Host.concat_text(info,Host.concat_text(Host.text(\" address=\"),Host.pointer_text(address)));",
+    "    let info = Host.concat_text(info,Host.concat_text(Host.text(\" meta=\"),Host.pointer_text(meta)));",
+    "    let info = Host.concat_text(info,Host.concat_text(Host.text(\" matches=\"),Host.concat_text(Host.pointer_text(lazy),Host.concat_text(Host.text(\"/\"),Host.concat_text(Host.pointer_text(state),Host.concat_text(Host.text(\"/\"),Host.pointer_text(object)))))));",
+    "    Host.fail_ref(Host.concat_text(Host.text(\"Missing LazyState storage\"),info))",
+    "};"
+  ].join("\n");
+  patchedProperties = patchedProperties.replace(missingStateNeedle, debugFailure);
   return { lifecycle: patchedLifecycle, properties: patchedProperties };
 }
 
@@ -245,7 +265,7 @@ async function prepareStaticBuild(sourceRoot, outputRoot) {
     sourceStudioPath: "dist/pages/studio/",
     sourceLicense: "MIT; see notices.txt for bundled third-party licenses",
     compatibility: {
-      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue via native LazyState getter stub", "SwiftUI.StateObject field injection as LazyState"],
+      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue via native LazyState getter stub", "SwiftUI.StateObject field injection as LazyState", "LazyState failure offset diagnostics"],
       coreData: "NSPersistentContainer initializers use the existing browser-persisted Core Data bridge",
     },
     availabilityShim: {
