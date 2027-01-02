@@ -146,7 +146,7 @@ try {
     manifest.compatibility?.symbols?.includes("NSPersistentContainer.initWithName:") === true &&
     manifest.compatibility?.symbols?.includes("NSPersistentContainer.initWithName:managedObjectModel:") === true &&
     manifest.compatibility?.symbols?.includes("NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:") === true &&
-    manifest.compatibility?.symbols?.includes("SwiftUI.StateObject.wrappedValue") === true;
+    manifest.compatibility?.symbols?.includes("SwiftUI.StateObject.wrappedValue via native LazyState getter stub") === true;
   report.patchedBundleLoaded =
     report.sourceRef === "238b71f40ce336911d0213efa69900cc747e2987" &&
     report.emulatedIOSVersion === "18.0.0" &&
