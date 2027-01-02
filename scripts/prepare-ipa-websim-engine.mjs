@@ -76,13 +76,14 @@ export function patchWebSimFieldDiagnostics(source) {
     "  select_property:i=>{",
     "    const ref=context.ref=guest.typeName(context.fields[i].type)",
     "    const kind=ref.fieldKind??=views.field_kind(ref.key)",
-    "    if (typeof ref.key === 'string' && /State|Object|Lazy/.test(ref.key)) {",
+    "    if (globalThis.__runEverythingFieldDiagnosticCount < 250) {",
+    "      globalThis.__runEverythingFieldDiagnosticCount++",
     "      console.info('RUNEVERYTHING_PROPERTY_FIELD',JSON.stringify({index:i,key:ref.key,kind,parts:ref.parts?.map(p=>p.name??p.key??'')}))",
     "    }",
     "    return kind===4&&!ref.parts[1]?0:kind",
     "  },"
   ].join("\n");
-  return source.replace(needle, replacement);
+  return "globalThis.__runEverythingFieldDiagnosticCount ??= 0;\n" + source.replace(needle, replacement);
 }
 
 export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) {
