@@ -267,7 +267,7 @@ try {
     report.diagnosticButtons = await page.locator("button").evaluateAll(nodes => nodes
       .map((node, index) => ({
         index,
-        text: (node.innerText || node.textContent || "").replace(/\\s+/g, " ").trim(),
+        text: (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim(),
         cls: String(node.className || ""),
         title: node.getAttribute("title"),
         aria: node.getAttribute("aria-label"),
@@ -278,7 +278,7 @@ try {
       ))
       .slice(0, 40));
     const issueButton = page.locator("button").filter({
-      hasText: /Copy\\s*&\\s*Report Issue|复制日志并提 Issue|一键复制诊断日志并提交 Issue/i,
+      hasText: /Copy\s*&\s*Report Issue|复制日志并提 Issue|一键复制诊断日志并提交 Issue/i,
     }).first();
     report.issueReportButtonFound = await issueButton.count() > 0;
     if (report.issueReportButtonFound) {
