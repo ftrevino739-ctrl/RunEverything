@@ -266,6 +266,7 @@ try {
   } finally {
     report.pageErrors = [...pageErrors].slice(0, 60);
     report.consoleErrors = [...consoleErrors].slice(0, 80);
+    report.propertyDiagnostics = [...propertyDiagnostics].slice(0, 250);
     report.failedRequests = [...failedRequests].slice(0, 80);
     await fs.writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
     await browser.close().catch(() => {});
