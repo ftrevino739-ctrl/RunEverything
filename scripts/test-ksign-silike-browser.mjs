@@ -42,6 +42,8 @@ const report = {
   launchClickError: null,
   appScreenIndicators: [],
   appScreenRendered: false,
+  runtimeAlive: false,
+  runtimeDiagnostics: [],
   visibleTextBeforeLaunch: "",
   visibleTextAfterLaunch: "",
   runtimeErrorText: null,
@@ -51,11 +53,15 @@ const report = {
   iframeProbe: {
     attempted: false,
     parentLoaded: false,
+    parentCrossOriginIsolated: false,
     frameLoaded: false,
     frameUrl: null,
     fileInputFound: false,
     ipaSelected: false,
     visibleCanvasCount: 0,
+    crossOriginIsolatedError: false,
+    iframeRuntimeReady: false,
+    failureText: null,
     error: null,
   },
   frameUrls: [],
@@ -258,7 +264,27 @@ try {
       aria: node.getAttribute("aria-label"),
     }))
   );
-  report.runtimeErrorText = errorNodes.length ? errorNodes : null;
+  const runtimeDiagnosticText = [
+    report.visibleTextAfterLaunch,
+    ...consoleErrors.filter(item => item.page === "silike").map(item => item.text),
+    ...pageErrors.filter(item => item.page === "silike").map(item => item.error),
+  ].join("\\n");
+  const fatalPatterns = [
+    /Runtime exited\\s*\\(\\d+\\)/i,
+    /NEO_DARWIN_(?:FAULT|STOP|UNRESOLVED|MISSING_LIBRARY)/i,
+    /Unimplemented iOS import/i,
+    /CallObjC guest error/i,
+    /segmentation fault/i,
+    /memory fault/i,
+  ];
+  report.runtimeDiagnostics = [...new Set(
+    fatalPatterns.flatMap(pattern => runtimeDiagnosticText.split(/\\r?\\n/).filter(line => pattern.test(line)))
+  )].slice(0, 80);
+  report.runtimeErrorText = report.runtimeDiagnostics.length
+    ? report.runtimeDiagnostics.join("\\n").slice(0, 10000)
+    : (errorNodes.length ? errorNodes : null);
+  report.runtimeAlive = !report.runtimeErrorText;
+  report.appScreenRendered = report.appScreenRendered && report.runtimeAlive;
   report.frameUrls = page.frames().map(frame => frame.url());
   await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
 
@@ -278,12 +304,24 @@ try {
     report.iframeProbe.attempted = true;
     await embed.goto(pagesUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
     report.iframeProbe.parentLoaded = true;
-    await embed.setContent(
-      '<!doctype html><meta charset="utf-8"><title>RunEverything iframe probe</title>' +
-      '<style>html,body{margin:0;width:100%;height:100%}iframe{width:100%;height:100%;border:0}</style>' +
-      '<iframe id="silike-probe" title="SiLike browser runtime" src="' + targetUrl + '"></iframe>',
-      { waitUntil: "domcontentloaded" }
-    );
+    report.iframeProbe.parentCrossOriginIsolated = await embed.evaluate(() => window.crossOriginIsolated)
+      .catch(() => false);
+    await embed.evaluate(url => {
+      const frame = document.createElement("iframe");
+      frame.id = "silike-probe";
+      frame.title = "SiLike browser runtime";
+      frame.src = url;
+      Object.assign(frame.style, {
+        position: "fixed",
+        inset: "0",
+        width: "100vw",
+        height: "100vh",
+        border: "0",
+        zIndex: "2147483647",
+        background: "#101522",
+      });
+      document.body.appendChild(frame);
+    }, targetUrl);
     await embed.waitForTimeout(20000);
     const frame = embed.frames().find(item => item.url().startsWith(new URL(targetUrl).origin));
     report.iframeProbe.frameLoaded = !!frame;
@@ -302,6 +340,19 @@ try {
             return rect.width >= 30 && rect.height >= 30;
           }).length
         ).catch(() => 0);
+        report.iframeProbe.failureText = (await frame.locator("body").innerText().catch(() => ""))
+          .replace(/\\s+/g, " ").slice(0, 3000);
+        const embedDiagnostics = [
+          report.iframeProbe.failureText,
+          ...consoleErrors.filter(item => item.page === "embed").map(item => item.text),
+          ...pageErrors.filter(item => item.page === "embed").map(item => item.error),
+        ].join("\\n");
+        report.iframeProbe.crossOriginIsolatedError = /cross-origin isolated page/i.test(embedDiagnostics);
+        report.iframeProbe.iframeRuntimeReady =
+          report.iframeProbe.fileInputFound &&
+          report.iframeProbe.ipaSelected &&
+          report.iframeProbe.visibleCanvasCount > 0 &&
+          !report.iframeProbe.crossOriginIsolatedError;
       }
     }
   } catch (error) {
@@ -318,6 +369,8 @@ try {
     report.appDetected &&
     report.launchAttempted &&
     report.appScreenRendered &&
+    report.runtimeAlive &&
+    report.iframeProbe.iframeRuntimeReady &&
     !report.runtimeErrorText;
   report.nonGetRequests = [...nonGetRequests].slice(0, 120);
   report.failedRequests = [...failedRequests].slice(0, 120);
@@ -328,4 +381,4 @@ try {
 }
 
 console.log(JSON.stringify(report, null, 2));
-if (!report.success || !report.iframeProbe.frameLoaded) process.exitCode = 1;
+if (!report.success || !report.iframeProbe.iframeRuntimeReady) process.exitCode = 1;
