@@ -75,6 +75,8 @@ export function patchWebSimStateObjectBridge(source) {
     "// StateObject.wrappedValue shares the LazyState storage ABI handled by",
     "// State<T>.wrappedValue. Keep this alias exact and route it through the",
     "// existing State getter operation rather than returning an empty object.",
+    "const STATE_OBJECT_GET = \"_$s7SwiftUI11StateObjectV12wrappedValuexvg\";",
+    "const STATE_GET = \"_$s7SwiftUI5StateV12wrappedValuexvg\";",
     "const nativeViewImport = views.view_import.bind(views);",
     "const nativeNeedsViewTrap = views.needs_view_trap.bind(views);",
     "views.view_import = name => nativeViewImport(name === STATE_OBJECT_GET ? STATE_GET : name);",
