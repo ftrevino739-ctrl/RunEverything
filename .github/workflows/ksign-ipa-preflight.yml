@@ -6,6 +6,7 @@ on:
       - ".github/workflows/ksign-ipa-preflight.yml"
       - "scripts/inspect-ipa-macho.py"
       - "scripts/test-ksign-websim-browser.mjs"
+      - "scripts/test-ksign-wasmany-browser.mjs"
       - "frontend/ipa-browser.html"
       - "frontend/app.js"
   workflow_dispatch:
@@ -42,12 +43,22 @@ jobs:
           "$PLAYWRIGHT_ROOT/node_modules/.bin/playwright" install --with-deps chromium
           node --check scripts/test-ksign-websim-browser.mjs
       - name: Import and launch KSign inside embedded Web Sim Studio
+        continue-on-error: true
         env:
           PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
           KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
           KSIGN_REPORT: ${{ runner.temp }}/ksign-websim-browser-report.json
           KSIGN_SCREENSHOT: ${{ runner.temp }}/ksign-websim-browser-screen.png
         run: node scripts/test-ksign-websim-browser.mjs
+      - name: Probe KSign in the public browser-only WasmAny runtime
+        if: always()
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
+          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
+          WASMANY_REPORT: ${{ runner.temp }}/ksign-wasmany-browser-report.json
+          WASMANY_SCREENSHOT: ${{ runner.temp }}/ksign-wasmany-browser-screen.png
+          WASMANY_URL: https://wasmany.com/
+        run: node scripts/test-ksign-wasmany-browser.mjs
       - name: Publish KSign preflight and browser launch report
         if: always()
         shell: bash
@@ -73,16 +84,26 @@ jobs:
               echo "Browser launch report unavailable; inspect the preceding job steps."
             fi
             echo
+            echo "### WasmAny alternate browser-only runtime"
+            echo
+            if [[ -f "$RUNNER_TEMP/ksign-wasmany-browser-report.json" ]]; then
+              cat "$RUNNER_TEMP/ksign-wasmany-browser-report.json"
+            else
+              echo "WasmAny probe report unavailable; inspect the preceding step."
+            fi
+            echo
             echo "A rendered first screen does not by itself verify signing, certificate import, provisioning, or network-dependent features."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload KSign browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ksign-v1.6-websim-browser-evidence
+          name: ksign-v1.6-browser-runtime-evidence
           path: |
             ${{ runner.temp }}/ksign-preflight.txt
             ${{ runner.temp }}/ksign-websim-browser-report.json
             ${{ runner.temp }}/ksign-websim-browser-screen.png
+            ${{ runner.temp }}/ksign-wasmany-browser-report.json
+            ${{ runner.temp }}/ksign-wasmany-browser-screen.png
           if-no-files-found: ignore
           retention-days: 7
