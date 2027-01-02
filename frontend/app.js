@@ -15,10 +15,9 @@
   const executeDialog = $("#execute-dialog");
   const fileTypeSelect = $("#file-type");
   const runFileButton = $("#run-file");
-  const localIpaConnectButton = $("#connect-local-ipa");
+  const browserIpaLink = $("#run-ipa-browser");
 
   const API_BASE = String(window.RUNEVERYTHING_API_URL || "").replace(/\/+$/, "");
-  const LOCAL_IPA_API_BASE = "http://127.0.0.1:8000";
 
   let selectedFile = null;
   let apiConnected = false;
@@ -40,80 +39,50 @@
   }
 
   function apiBaseForCurrentFormat() {
-    return API_BASE || (fileTypeSelect.value === "ipa" ? LOCAL_IPA_API_BASE : "");
+    return API_BASE;
   }
 
   function newClient() {
     return new RunEverythingSessionClient({ baseUrl: apiBaseForCurrentFormat() });
   }
 
-  async function loopbackPermissionState() {
-    if (!navigator.permissions?.query) return "prompt";
-    try {
-      // Only loopback-network authorizes 127.0.0.1. A local-network grant
-      // covers LAN addresses, not loopback, so never use it as a substitute.
-      const permission = await navigator.permissions.query({ name: "loopback-network" });
-      return permission.state;
-    } catch (_) {
-      // Browsers without this permission name must still require a user gesture.
-      return "prompt";
-    }
-  }
-
-  async function checkRemoteRuntime({ connectLocal = false } = {}) {
+  async function checkRemoteRuntime() {
     const indicator = $("#connection-state");
     const sequence = ++apiCheckSequence;
     const selectedFormat = fileTypeSelect.value;
-    const localIpaOnly = !API_BASE && selectedFormat === "ipa";
-    const apiBase = API_BASE || (localIpaOnly ? LOCAL_IPA_API_BASE : "");
+    const browserOnlyIpa = selectedFormat === "ipa" && !API_BASE;
 
-    if (!apiBase) {
+    browserIpaLink.hidden = selectedFormat !== "ipa";
+    dropzone.hidden = browserOnlyIpa;
+    runFileButton.hidden = browserOnlyIpa;
+
+    if (browserOnlyIpa) {
       apiConnected = false;
-      localIpaConnectButton.hidden = true;
-      indicator.dataset.state = "offline";
-      indicator.dataset.runner = "offline";
-      indicator.querySelector("span").textContent = "API remota sin configurar";
-      setStatus("Esta selección necesita una API remota. La conexión local está limitada al formato IPA.", "error");
+      indicator.dataset.state = "online";
+      indicator.dataset.runner = "ready";
+      indicator.querySelector("span").textContent = "Motor IPA del navegador";
+      setStatus(
+        "El motor IPA se ejecuta en el navegador. Abre el motor y selecciona allí tu archivo; no se usa API local, PowerShell, Docker ni localhost.",
+        "success",
+      );
       fileInput.disabled = true;
       runFileButton.disabled = true;
       return;
     }
 
-    if (localIpaOnly && !connectLocal) {
-      const permissionState = await loopbackPermissionState();
-      if (sequence !== apiCheckSequence) return;
-      if (permissionState !== "granted") {
-        apiConnected = false;
-        localIpaConnectButton.hidden = false;
-        localIpaConnectButton.disabled = permissionState === "denied";
-        indicator.dataset.state = "offline";
-        indicator.dataset.runner = "offline";
-        indicator.querySelector("span").textContent = permissionState === "denied"
-          ? "Permiso de red local bloqueado"
-          : "API IPA local pendiente";
-        setStatus(
-          permissionState === "denied"
-            ? "Chrome/Edge bloqueó el permiso Loopback network. Permite el acceso a red local en la configuración del sitio y recarga esta página para volver a comprobar el permiso."
-            : "Pulsa “Conectar API local”. Chrome/Edge solicitará permiso para que GitHub Pages acceda a la API de este PC. Aún no se ha enviado ninguna solicitud a localhost.",
-          permissionState === "denied" ? "error" : "info",
-        );
-        fileInput.disabled = true;
-        runFileButton.disabled = true;
-        return;
-      }
-    }
-
-    if (localIpaOnly) {
-      localIpaConnectButton.hidden = true;
-      localIpaConnectButton.disabled = false;
-    } else {
-      localIpaConnectButton.hidden = true;
+    if (!API_BASE) {
+      apiConnected = false;
+      indicator.dataset.state = "offline";
+      indicator.dataset.runner = "offline";
+      indicator.querySelector("span").textContent = "API remota sin configurar";
+      setStatus("Esta selección necesita una API remota. El modo IPA, en cambio, se ejecuta desde el motor del navegador.", "info");
+      fileInput.disabled = true;
+      runFileButton.disabled = true;
+      return;
     }
 
     try {
-      // When connectLocal is true, this fetch is the first local-network request
-      // and runs synchronously from the user's button gesture so the browser can prompt.
-      const response = await fetch(`${apiBase}/api/health`, { cache: "no-store" });
+      const response = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
       if (!response.ok) throw new Error("API no disponible");
       const health = await response.json();
       if (sequence !== apiCheckSequence) return;
@@ -122,23 +91,11 @@
       apiConnected = true;
       indicator.dataset.state = "online";
       indicator.dataset.runner = runnerReady ? "ready" : "offline";
-
-      if (localIpaOnly) {
-        indicator.querySelector("span").textContent = "API IPA local conectada";
-        setStatus(
-          "API IPA local conectada. La inspección y SiLike funcionan sin Docker ni hosting de pago; instala los recursos SiLike en este PC para abrir IPAs.",
-          "success",
-        );
-        fileInput.disabled = false;
-        runFileButton.disabled = false;
-        return;
-      }
-
       indicator.querySelector("span").textContent = runnerReady ? "Servidor remoto listo" : "API remota conectada";
-      setStatus(runnerReady
-        ? "Servidor remoto listo. Abre Execute para elegir un paquete."
-        : "API remota conectada, pero el runner todavía no está listo.",
-        runnerReady ? "success" : "info");
+      setStatus(
+        runnerReady ? "Servidor remoto listo. Abre Execute para elegir un paquete." : "API remota conectada, pero el runner todavía no está listo.",
+        runnerReady ? "success" : "info",
+      );
       fileInput.disabled = false;
       runFileButton.disabled = !["ipa", "apk", "dmg"].includes(selectedFormat) && !runnerReady;
     } catch (_) {
@@ -146,25 +103,12 @@
       apiConnected = false;
       indicator.dataset.state = "offline";
       indicator.dataset.runner = "offline";
-      indicator.querySelector("span").textContent = localIpaOnly ? "API IPA local desconectada" : "Servidor remoto desconectado";
-      setStatus(
-        localIpaOnly
-          ? "No se encontró la API IPA en este PC. Abre GitHub Pages en tu Windows y ejecuta .\\scripts\\Start-IPA-Local.ps1. En un iPad, 127.0.0.1 apunta al iPad, no al PC."
-          : "No se pudo conectar con el servidor remoto de RunEverything.",
-        "error",
-      );
-      localIpaConnectButton.hidden = !localIpaOnly;
-      localIpaConnectButton.disabled = false;
+      indicator.querySelector("span").textContent = "Servidor remoto desconectado";
+      setStatus("No se pudo conectar con el servidor remoto de RunEverything.", "error");
       fileInput.disabled = true;
       runFileButton.disabled = true;
     }
   }
-
-  localIpaConnectButton.addEventListener("click", () => {
-    if (localIpaConnectButton.disabled || API_BASE || fileTypeSelect.value !== "ipa") return;
-    localIpaConnectButton.disabled = true;
-    void checkRemoteRuntime({ connectLocal: true });
-  });
 
   function openExecute() { if (!executeDialog.open) executeDialog.showModal(); }
   $("#execute-shortcut").addEventListener("click", openExecute);
@@ -185,7 +129,7 @@
     const labels = { exe: "Choose a .exe file", deb: "Choose a .deb file", apk: "Choose a .apk file for inspection", ipa: "Choose an .ipa file for validation", dmg: "Choose a .dmg file for inspection" };
     $("#file-picker-title").textContent = labels[type];
     const captions = {
-      ipa: "SiLike prepares its guest system on first launch, then installs the IPA automatically. The local SiLike runtime assets must be installed first.",
+      ipa: "Abre el motor IPA del navegador y selecciona allí un IPA ARM64 sin cifrar de hasta 128 MiB. El archivo se procesa en el navegador; no se sube a una API local.",
       apk: "The APK is validated and can be installed in one local Android Emulator session when the host agent is running.",
       dmg: "The DMG is validated and mounted read-only in local Darling. Only open trusted apps; Darling is not a sandbox.",
       deb: "or drag and drop it here · up to 512 MB",
@@ -495,12 +439,9 @@
           : runtime.available ? "Browser requirements missing" : "iOS runtime assets missing";
         $("#start-session").disabled = !ipaRuntimeAvailable;
         const missing = [...(runtime.missing || []), ...browser.missing];
-        const localIpaApi = !API_BASE && client.baseUrl === LOCAL_IPA_API_BASE;
-        const localInstallCommand = "PowerShell: .\\scripts\\Install-SiLikeRuntime.ps1 -SkipApiRestart";
-        const remoteInstallCommand = "python scripts/install-silike-runtime.py";
         const runtimeMessage = ipaRuntimeAvailable
           ? "IPA validado. SiLike está listo. En la primera ejecución descargará y preparará su sistema invitado en el navegador; después instalará el IPA. La compatibilidad de la app todavía debe comprobarse."
-          : `IPA validado y guardado. Faltan recursos SiLike: ${missing.join(", ")}. ${localIpaApi ? localInstallCommand : remoteInstallCommand} desde la carpeta RunEverything en el equipo que ejecuta la API. Después, SiLike prepara su imagen de compatibilidad en el almacenamiento del navegador; no hace falta descargar un IPSW de Apple.`;
+          : `IPA validado y guardado. Faltan recursos SiLike: ${missing.join(", ")}. El runtime remoto debe tener los recursos autorizados preparados; no se requiere instalar PowerShell, Docker ni localhost en el equipo del usuario.`;
         setStatus(runtimeMessage, ipaRuntimeAvailable ? "success" : "info");
         return;
       }

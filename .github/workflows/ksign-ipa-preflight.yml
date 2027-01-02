@@ -1,0 +1,129 @@
+name: KSign v1.6 IPA preflight
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ksign-ipa-preflight.yml"
+      - "scripts/inspect-ipa-macho.py"
+      - "scripts/prepare-ipa-websim-engine.mjs"
+      - "scripts/test-prepare-ipa-websim-engine.mjs"
+      - "scripts/test-ksign-websim-patched-browser.mjs"
+      - "scripts/test-websim-stateobject-import.mjs"
+      - "frontend/ipa-browser.html"
+      - "frontend/app.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-ksign-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out RunEverything
+        uses: actions/checkout@v4
+      - name: Set up Node.js for the Web Sim source build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.14.0"
+      - name: Set up Blood compiler for the patched SwiftUI Wasm module
+        uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+        with:
+          version: "0.0.28"
+          cache: "false"
+      - name: Install Clang and WebAssembly linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          blood --version
+          clang --version
+          wasm-ld --version
+      - name: Download the exact KSign v1.6 release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/Nyasami/Ksign/releases/download/v1.6/Ksign.ipa" \
+            --output "$RUNNER_TEMP/Ksign-v1.6.ipa"
+          echo "Downloaded $(stat -c%s "$RUNNER_TEMP/Ksign-v1.6.ipa") bytes"
+      - name: Inspect IPA structure, device architecture and Web Sim requirements
+        run: |
+          set -euo pipefail
+          python scripts/inspect-ipa-macho.py "$RUNNER_TEMP/Ksign-v1.6.ipa" \
+            --expected-sha256 "57fbab135bdcd584faf095099f0913df634ce17081bc164ce82f3d91e3978483" \
+            --expected-bundle-id "nya.asami.ksign" | tee "$RUNNER_TEMP/ksign-preflight.txt"
+      - name: Install headless browser test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_ROOT="$RUNNER_TEMP/ksign-websim-e2e"
+          npm install --prefix "$PLAYWRIGHT_ROOT" --no-audit --no-fund playwright@1.57.0 pngjs@7.0.0
+          "$PLAYWRIGHT_ROOT/node_modules/.bin/playwright" install --with-deps chromium
+          node --version
+          node --check scripts/prepare-ipa-websim-engine.mjs
+          node --check scripts/test-prepare-ipa-websim-engine.mjs
+          node --check scripts/test-ksign-websim-patched-browser.mjs
+          node --check scripts/test-websim-stateobject-import.mjs
+          node --test scripts/test-prepare-ipa-websim-engine.mjs
+      - name: Fetch and prepare the pinned Web Sim source runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://codeload.github.com/nearbycoder/web-sim/tar.gz/238b71f40ce336911d0213efa69900cc747e2987" \
+            --output "$RUNNER_TEMP/web-sim-source.tar.gz"
+          mkdir -p "$RUNNER_TEMP/web-sim-source" "$RUNNER_TEMP/ipa-websim-engine"
+          tar -xzf "$RUNNER_TEMP/web-sim-source.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/web-sim-source"
+          (
+            cd "$RUNNER_TEMP/web-sim-source"
+            npm ci --no-audit --no-fund
+          )
+          node scripts/prepare-ipa-websim-engine.mjs "$RUNNER_TEMP/web-sim-source" "$RUNNER_TEMP/ipa-websim-engine"
+          node scripts/test-websim-stateobject-import.mjs "$RUNNER_TEMP/web-sim-source"
+          node --check "$RUNNER_TEMP/ipa-websim-engine/studio/ui/ios-worker.js"
+          node --check "$RUNNER_TEMP/web-sim-source/runtime/ios/cpu.mjs"
+          node --check "$RUNNER_TEMP/web-sim-source/runtime/ios/swiftdata.mjs"
+      - name: Import and launch KSign in the patched same-origin Web Sim engine
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
+          WEBSIM_ENGINE_DIR: ${{ runner.temp }}/ipa-websim-engine
+          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
+          WEBSIM_PATCHED_REPORT: ${{ runner.temp }}/ksign-websim-patched-report.json
+          WEBSIM_PATCHED_SCREENSHOT: ${{ runner.temp }}/ksign-websim-patched-screen.png
+        run: node scripts/test-ksign-websim-patched-browser.mjs
+      - name: Publish KSign preflight and browser launch report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## KSign v1.6 browser-runtime validation"
+            echo
+            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, recompiles the patched SwiftUI views Wasm with pinned Blood 0.0.28, then builds a pinned same-origin Web Sim Studio from source with iOS availability, Core Data, and StateObject field-injection adapters, and exercises that engine in desktop Chromium."
+            echo
+            if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
+              echo "### Static IPA preflight"
+              cat "$RUNNER_TEMP/ksign-preflight.txt"
+            fi
+            echo
+            if [[ -f "$RUNNER_TEMP/ksign-websim-patched-report.json" ]]; then
+              echo "### Patched same-origin Web Sim browser result"
+              cat "$RUNNER_TEMP/ksign-websim-patched-report.json"
+            else
+              echo "Patched engine report unavailable; inspect the preceding steps."
+            fi
+            echo
+            echo "The test is successful only when KSign imports, shows a non-empty screen, remains free of a fatal launch error, and a visible app control responds to an input. Interaction details are retained in the report."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload KSign browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksign-v1.6-browser-runtime-evidence
+          path: |
+            ${{ runner.temp }}/ksign-preflight.txt
+            ${{ runner.temp }}/ksign-websim-patched-report.json
+            ${{ runner.temp }}/ksign-websim-patched-screen.png
+          if-no-files-found: ignore
+          retention-days: 7
