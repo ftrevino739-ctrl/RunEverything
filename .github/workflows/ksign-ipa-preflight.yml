@@ -7,6 +7,7 @@ on:
       - "scripts/inspect-ipa-macho.py"
       - "scripts/test-ksign-websim-browser.mjs"
       - "scripts/test-ksign-wasmany-browser.mjs"
+      - "scripts/test-ksign-silike-browser.mjs"
       - "frontend/ipa-browser.html"
       - "frontend/app.js"
   workflow_dispatch:
@@ -42,6 +43,8 @@ jobs:
           npm install --prefix "$PLAYWRIGHT_ROOT" --no-audit --no-fund playwright@1.57.0 pngjs@7.0.0
           "$PLAYWRIGHT_ROOT/node_modules/.bin/playwright" install --with-deps chromium
           node --check scripts/test-ksign-websim-browser.mjs
+          node --check scripts/test-ksign-wasmany-browser.mjs
+          node --check scripts/test-ksign-silike-browser.mjs
       - name: Import and launch KSign inside embedded Web Sim Studio
         continue-on-error: true
         env:
@@ -52,6 +55,7 @@ jobs:
         run: node scripts/test-ksign-websim-browser.mjs
       - name: Probe KSign in the public browser-only WasmAny runtime
         if: always()
+        continue-on-error: true
         env:
           PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
           KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
@@ -59,6 +63,15 @@ jobs:
           WASMANY_SCREENSHOT: ${{ runner.temp }}/ksign-wasmany-browser-screen.png
           WASMANY_URL: https://wasmany.com/
         run: node scripts/test-ksign-wasmany-browser.mjs
+      - name: Probe KSign in the browser-only SiLike SwiftUI runtime
+        if: always()
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
+          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
+          SILIKE_REPORT: ${{ runner.temp }}/ksign-silike-browser-report.json
+          SILIKE_SCREENSHOT: ${{ runner.temp }}/ksign-silike-browser-screen.png
+          SILIKE_URL: https://run.silike.app/
+        run: node scripts/test-ksign-silike-browser.mjs
       - name: Publish KSign preflight and browser launch report
         if: always()
         shell: bash
@@ -92,6 +105,14 @@ jobs:
               echo "WasmAny probe report unavailable; inspect the preceding step."
             fi
             echo
+            echo "### SiLike browser-only SwiftUI runtime"
+            echo
+            if [[ -f "$RUNNER_TEMP/ksign-silike-browser-report.json" ]]; then
+              cat "$RUNNER_TEMP/ksign-silike-browser-report.json"
+            else
+              echo "SiLike probe report unavailable; inspect the preceding step."
+            fi
+            echo
             echo "A rendered first screen does not by itself verify signing, certificate import, provisioning, or network-dependent features."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload KSign browser evidence
@@ -105,5 +126,7 @@ jobs:
             ${{ runner.temp }}/ksign-websim-browser-screen.png
             ${{ runner.temp }}/ksign-wasmany-browser-report.json
             ${{ runner.temp }}/ksign-wasmany-browser-screen.png
+            ${{ runner.temp }}/ksign-silike-browser-report.json
+            ${{ runner.temp }}/ksign-silike-browser-screen.png
           if-no-files-found: ignore
           retention-days: 7
