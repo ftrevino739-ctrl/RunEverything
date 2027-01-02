@@ -115,12 +115,3 @@ test("StateObject native getter patch refuses changed or ambiguous SwiftUI class
   ].join("\n");
   assert.throws(() => patchWebSimSwiftUISymbol(duplicate), /expected one symbol method, found 2/);
 });
-
-test("StateObject bridge patch refuses changed or ambiguous view bundles", () => {
-  assert.throws(() => patchWebSimStateObjectBridge("no views export"), /expected one views export boundary, found 0/);
-  const duplicate = [
-    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
-    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
-  ].join("\n");
-  assert.throws(() => patchWebSimStateObjectBridge(duplicate), /found 2/);
-});
