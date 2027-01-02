@@ -67,7 +67,7 @@ export function patchWebSimFieldDiagnostics(source) {
     "    const kind=ref.fieldKind??=views.field_kind(ref.key)",
     "    return kind===4&&!ref.parts[1]?0:kind",
     "  },"
-  ].join("\\n");
+  ].join("\n");
   const count = source.split(needle).length - 1;
   if (count !== 1) {
     throw new Error("Pinned Web Sim property selector changed: expected one select_property host, found " + count);
@@ -81,7 +81,7 @@ export function patchWebSimFieldDiagnostics(source) {
     "    }",
     "    return kind===4&&!ref.parts[1]?0:kind",
     "  },"
-  ].join("\\n");
+  ].join("\n");
   return source.replace(needle, replacement);
 }
 
