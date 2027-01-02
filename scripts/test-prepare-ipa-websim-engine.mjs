@@ -6,7 +6,7 @@ import {
   isIOSPlatformVersionAtLeast,
   patchWebSimCPU,
   patchWebSimCoreDataInitializers,
-  patchWebSimStateObjectBridge,
+  patchWebSimSwiftUISymbol,
 } from "./prepare-ipa-websim-engine.mjs";
 
 test("availability helper follows the pinned iOS 18.0.0 runtime version", () => {
@@ -83,19 +83,37 @@ test("Core Data bridge patch refuses unknown or ambiguous source layouts", () =>
   assert.throws(() => patchWebSimCoreDataInitializers(duplicate), /found 2/);
 });
 
-test("StateObject.wrappedValue maps to the existing State getter trap only", () => {
+test("StateObject.wrappedValue routes to the native LazyState getter", () => {
   const original = [
-    "const refs=new Map()",
-    "export const views=makeViews({",
-    "  host",
-    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
-    "export function equalBytes(left,right) {",
-  ].join("\n");
-  const patched = patchWebSimStateObjectBridge(original);
+    "import { views } from './views-wasm.mjs'",
+    "export class SwiftUI extends Sheets {",
+    "  symbol(name) {",
+    "    if (views.needs_view_trap(name)) {",
+    "      return super.symbol('__view_trap:' + name)",
+    "    }",
+    "    return super.symbol(name)",
+    "  }",
+    "}",
+  ].join("\\n");
+  const patched = patchWebSimSwiftUISymbol(original);
   assert.notEqual(patched, original);
-  assert.ok(patched.includes("views.view_import = name => nativeViewImport(name === STATE_OBJECT_GET ? STATE_GET : name);"));
-  assert.ok(patched.includes("views.needs_view_trap = name => name === STATE_OBJECT_GET || nativeNeedsViewTrap(name);"));
-  assert.ok(patched.includes("const STATE_OBJECT_GET = \"_$s7SwiftUI11StateObjectV12wrappedValuexvg\";"));
+  assert.ok(patched.includes('const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";'));
+  assert.ok(patched.includes('const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";'));
+  assert.ok(patched.includes("if (name === STATE_OBJECT_GET) {"));
+  assert.ok(patched.includes("const p = super.symbol(LAZY_STATE_GET)"));
+  assert.ok(patched.includes("if (views.needs_view_trap(name)) {"));
+});
+
+test("StateObject native getter patch refuses changed or ambiguous SwiftUI classes", () => {
+  assert.throws(() => patchWebSimSwiftUISymbol("no SwiftUI class"), /expected one class, found 0/);
+  assert.throws(() => patchWebSimSwiftUISymbol("export class SwiftUI extends A {\\n  symbol(name) { return name }\\n}"), /expected one symbol method, found 0/);
+  const duplicate = [
+    "export class SwiftUI extends Sheets {",
+    "  symbol(name) { if (views.needs_view_trap(name)) {",
+    "  symbol(name) { if (views.needs_view_trap(name)) {",
+    "}",
+  ].join("\\n");
+  assert.throws(() => patchWebSimSwiftUISymbol(duplicate), /expected one symbol method, found 2/);
 });
 
 test("StateObject bridge patch refuses changed or ambiguous view bundles", () => {
