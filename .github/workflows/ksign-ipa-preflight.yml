@@ -26,6 +26,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22.14.0"
+      - name: Set up Blood compiler for the patched SwiftUI Wasm module
+        uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+        with:
+          version: "0.0.28"
+          cache: "false"
+      - name: Install Clang and WebAssembly linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          blood --version
+          clang --version
+          wasm-ld --version
       - name: Download the exact KSign v1.6 release asset
         shell: bash
         run: |
@@ -86,7 +100,7 @@ jobs:
           {
             echo "## KSign v1.6 browser-runtime validation"
             echo
-            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, builds a pinned same-origin Web Sim Studio from the current source with the iOS availability shim and Core Data initializer adapters, and exercises that engine in desktop Chromium."
+            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, recompiles the patched SwiftUI views Wasm with pinned Blood 0.0.28, then builds a pinned same-origin Web Sim Studio from source with iOS availability, Core Data, and StateObject field-injection adapters, and exercises that engine in desktop Chromium."
             echo
             if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
               echo "### Static IPA preflight"
