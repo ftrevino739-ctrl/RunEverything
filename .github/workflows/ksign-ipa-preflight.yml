@@ -61,7 +61,8 @@ jobs:
           KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
           WASMANY_REPORT: ${{ runner.temp }}/ksign-wasmany-browser-report.json
           WASMANY_SCREENSHOT: ${{ runner.temp }}/ksign-wasmany-browser-screen.png
-          WASMANY_URL: https://wasmany.com/
+          WASMANY_URL: https://wasmany.felix021.com/
+          RUNEVERYTHING_PAGES_URL: https://ftrevino739-ctrl.github.io/RunEverything/
         run: node scripts/test-ksign-wasmany-browser.mjs
       - name: Probe KSign in the browser-only SiLike SwiftUI runtime
         if: always()
