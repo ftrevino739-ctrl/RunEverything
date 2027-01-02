@@ -1,11 +1,20 @@
 #!/usr/bin/env node
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const WEBSIM_PAGES_COMMIT = "188f4605bbe0eda33e73aaa0a82127b8e4e737c0";
+export const WEBSIM_SOURCE_COMMIT = "238b71f40ce336911d0213efa69900cc747e2987";
 export const IOS_AVAILABILITY_VERSION = Object.freeze([18, 0, 0]);
-const NEEDLE = 'dispatch(Q){throw new Error("Unimplemented iOS import "+Q)}';
+
+const CPU_NEEDLE = "  dispatch(name) {throw new Error('Unimplemented iOS import '+name)}";
+const SWIFTDATA_NEEDLE = [
+  "export function swiftDataMessage(g, obj, nameOrSelector, maybeSelector) {",
+  "  const explicit = typeof maybeSelector === 'string'",
+  "  const name = explicit ? nameOrSelector : g.objName(obj)",
+  "  return isSwiftDataClass(name) && call(oil.message, g, obj, name, explicit ? maybeSelector : nameOrSelector)",
+  "}",
+].join("\n");
 
 export function isIOSPlatformVersionAtLeast(platform, major, minor, subminor) {
   if (Number(platform) !== 2) return 0; // Mach-O PLATFORM_IOS
@@ -20,27 +29,68 @@ export function isIOSPlatformVersionAtLeast(platform, major, minor, subminor) {
   return 1;
 }
 
-export function patchWebSimIOSWorker(source) {
-  const count = source.split(NEEDLE).length - 1;
+export function patchWebSimCPU(source) {
+  const count = source.split(CPU_NEEDLE).length - 1;
   if (count !== 1) {
-    throw new Error("Pinned Web Sim iOS worker changed: expected one base import dispatcher, found " + count);
+    throw new Error("Pinned Web Sim ARM64 dispatcher changed: expected one base dispatcher, found " + count);
   }
   const replacement = [
-    "dispatch(Q){",
-    'if(Q==="___isPlatformVersionAtLeast"){',
-    "const p=Number(this.x(0)),major=Number(this.x(1)),minor=Number(this.x(2)),subminor=Number(this.x(3));",
-    "const current=[18,0,0],requested=[major,minor,subminor].map(v=>Number.isFinite(v)?Math.max(0,Math.trunc(v)):0);",
-    "let available=0;",
-    "if(p===2){available=1;for(let i=0;i<3;i++){if(current[i]>requested[i])break;if(current[i]<requested[i]){available=0;break;}}}",
-    "this.reg(0,available);return;",
-    "}",
-    'throw new Error("Unimplemented iOS import "+Q)',
-    "}"
-  ].join("");
-  return source.replace(NEEDLE, replacement);
+    "  dispatch(name) {",
+    "    if (name === '___isPlatformVersionAtLeast') {",
+    "      const platform = Number(this.x(0));",
+    "      const requested = [1, 2, 3].map(index => {",
+    "        const value = Number(this.x(index));",
+    "        return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;",
+    "      });",
+    "      const current = [18, 0, 0];",
+    "      let available = 0;",
+    "      if (platform === 2) {",
+    "        available = 1;",
+    "        for (let i = 0; i < 3; i++) {",
+    "          if (current[i] > requested[i]) break;",
+    "          if (current[i] < requested[i]) { available = 0; break; }",
+    "        }",
+    "      }",
+    "      this.reg(0, available);",
+    "      return;",
+    "    }",
+    "    throw new Error('Unimplemented iOS import ' + name);",
+    "  }",
+  ].join("\n");
+  return source.replace(CPU_NEEDLE, replacement);
 }
 
-async function prepare(sourceRoot, outputRoot) {
+export function patchWebSimCoreDataInitializers(source) {
+  const count = source.split(SWIFTDATA_NEEDLE).length - 1;
+  if (count !== 1) {
+    throw new Error("Pinned Web Sim SwiftData bridge changed: expected one message dispatcher, found " + count);
+  }
+  const replacement = [
+    "export function swiftDataMessage(g, obj, nameOrSelector, maybeSelector) {",
+    "  const explicit = typeof maybeSelector === 'string'",
+    "  const name = explicit ? nameOrSelector : g.objName(obj)",
+    "  const selector = explicit ? maybeSelector : nameOrSelector",
+    "  if (name === 'NSPersistentContainer' &&",
+    "      (selector === 'initWithName:' || selector === 'initWithName:managedObjectModel:')) {",
+    "    // Reuse the existing Core Data container constructor; it creates the",
+    "    // app-scoped persistent store, model, coordinator and managed contexts.",
+    "    return call(oil.message, g, obj, name, 'persistentContainerWithName:')",
+    "  }",
+    "  return isSwiftDataClass(name) && call(oil.message, g, obj, name, selector)",
+    "}",
+  ].join("\n");
+  return source.replace(SWIFTDATA_NEEDLE, replacement);
+}
+
+function run(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, stdio: "inherit", timeout: 300000 });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(command + " " + args.join(" ") + " failed with exit code " + result.status);
+  }
+}
+
+async function prepareStaticBuild(sourceRoot, outputRoot) {
   const source = path.resolve(sourceRoot);
   const output = path.resolve(outputRoot);
   const required = [
@@ -50,14 +100,11 @@ async function prepare(sourceRoot, outputRoot) {
     "studio/ui/unicorn_aarch64.js",
     "studio/ui/import-worker.js",
     "studio/ui/lzfse.wasm",
-    "studio/ui/studio-K24D54TF.js",
     "fonts/inter.woff2",
     "mark.svg",
     "notices.txt",
   ];
-  for (const relative of required) {
-    await readFile(path.join(source, relative));
-  }
+  for (const relative of required) await readFile(path.join(source, relative));
 
   await mkdir(output, { recursive: true });
   await cp(path.join(source, "studio"), path.join(output, "studio"), { recursive: true, force: true });
@@ -65,18 +112,22 @@ async function prepare(sourceRoot, outputRoot) {
   await cp(path.join(source, "mark.svg"), path.join(output, "mark.svg"), { force: true });
   await cp(path.join(source, "notices.txt"), path.join(output, "notices.txt"), { force: true });
 
-  const workerPath = path.join(output, "studio/ui/ios-worker.js");
-  const worker = await readFile(workerPath, "utf8");
-  const patched = patchWebSimIOSWorker(worker);
-  await writeFile(workerPath, patched, "utf8");
-
+  const worker = await readFile(path.join(output, "studio/ui/ios-worker.js"), "utf8");
+  if (!worker.includes("___isPlatformVersionAtLeast")) {
+    throw new Error("Built iOS worker does not include the availability shim.");
+  }
   const manifest = {
     engine: "Web Sim Studio",
     sourceRepository: "https://github.com/nearbycoder/web-sim",
-    sourceRef: WEBSIM_PAGES_COMMIT,
-    sourceBranch: "gh-pages",
-    sourceStudioPath: "studio/",
+    sourceRef: WEBSIM_SOURCE_COMMIT,
+    sourceBranch: "main",
+    build: "node scripts/build-site.mjs --fetch",
+    sourceStudioPath: "dist/pages/studio/",
     sourceLicense: "MIT; see notices.txt for bundled third-party licenses",
+    compatibility: {
+      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:"],
+      coreData: "NSPersistentContainer initializers use the existing browser-persisted Core Data bridge",
+    },
     availabilityShim: {
       symbol: "___isPlatformVersionAtLeast",
       platform: "iOS",
@@ -90,18 +141,33 @@ async function prepare(sourceRoot, outputRoot) {
     "<!doctype html>",
     '<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta http-equiv="refresh" content="0;url=studio/">',
-    '<title>RunEverything IPA Engine</title>',
+    "<title>RunEverything IPA Engine</title>",
     '<a href="studio/">Open RunEverything IPA engine</a></html>',
     "",
   ].join("\n"));
-  return { output, workerBytes: Buffer.byteLength(patched), manifest };
+  return { output, workerBytes: Buffer.byteLength(worker), manifest };
+}
+
+export async function prepare(sourceProjectRoot, outputRoot) {
+  const project = path.resolve(sourceProjectRoot);
+  const cpuPath = path.join(project, "runtime/ios/cpu.mjs");
+  const swiftDataPath = path.join(project, "runtime/ios/swiftdata.mjs");
+  const cpu = await readFile(cpuPath, "utf8");
+  const swiftData = await readFile(swiftDataPath, "utf8");
+  const patchedCPU = patchWebSimCPU(cpu);
+  const patchedSwiftData = patchWebSimCoreDataInitializers(swiftData);
+  await writeFile(cpuPath, patchedCPU, "utf8");
+  await writeFile(swiftDataPath, patchedSwiftData, "utf8");
+
+  run(process.execPath, ["scripts/build-site.mjs", "--fetch"], project);
+  return prepareStaticBuild(path.join(project, "dist/pages"), outputRoot);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [sourceRoot, outputRoot] = process.argv.slice(2);
-  if (!sourceRoot || !outputRoot) {
-    throw new Error("Usage: node scripts/prepare-ipa-websim-engine.mjs <web-sim-gh-pages-root> <output-directory>");
+  const [sourceProjectRoot, outputRoot] = process.argv.slice(2);
+  if (!sourceProjectRoot || !outputRoot) {
+    throw new Error("Usage: node scripts/prepare-ipa-websim-engine.mjs <web-sim-source-root> <output-directory>");
   }
-  const result = await prepare(sourceRoot, outputRoot);
+  const result = await prepare(sourceProjectRoot, outputRoot);
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
