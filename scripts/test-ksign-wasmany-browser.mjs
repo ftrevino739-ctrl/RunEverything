@@ -9,7 +9,7 @@ const root = process.env.PLAYWRIGHT_ROOT;
 const ipaPath = process.env.KSIGN_IPA;
 const reportPath = process.env.WASMANY_REPORT ?? "wasmany-ksign-report.json";
 const screenshotPath = process.env.WASMANY_SCREENSHOT ?? "wasmany-ksign-screen.png";
-const targetUrl = process.env.WASMANY_URL ?? "https://wasmany.com/";
+const targetUrl = process.env.WASMANY_URL ?? "https://wasmany.felix021.com/";
 if (!root || !ipaPath) throw new Error("PLAYWRIGHT_ROOT and KSIGN_IPA are required.");
 
 const require = createRequire(path.join(root, "package.json"));
@@ -52,17 +52,72 @@ const report = {
   appDetected: false,
   appName: null,
   appIconClicked: false,
+  visibleTextBeforeLaunch: "",
   visibleText: "",
+  canvasStateBeforeLaunch: [],
+  canvasStateAfterLaunch: [],
+  canvasChangesAfterLaunch: [],
   canvasElements: [],
   canvasColorCounts: [],
   iframeUrls: [],
+  runtimeAlive: false,
+  runtimeDiagnostics: [],
   fatalText: null,
+  iframeProbe: {
+    attempted: false,
+    parentLoaded: false,
+    parentCrossOriginIsolated: false,
+    frameLoaded: false,
+    frameCrossOriginIsolated: false,
+    frameUrl: null,
+    fileInputFound: false,
+    ipaSelected: false,
+    visibleCanvasCount: 0,
+    error: null,
+  },
   pageErrors,
   consoleErrors,
   failedRequests,
   nonGetRequests: apiMutations,
   success: false,
 };
+
+async function captureCanvasState(targetPage) {
+  const canvases = targetPage.locator("canvas");
+  const count = Math.min(await canvases.count(), 12);
+  const states = [];
+  for (let i = 0; i < count; i++) {
+    const canvas = canvases.nth(i);
+    const metrics = await canvas.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return {
+        width: node.width,
+        height: node.height,
+        visibleWidth: Math.round(rect.width),
+        visibleHeight: Math.round(rect.height),
+        hidden: rect.width < 2 || rect.height < 2,
+      };
+    }).catch(() => null);
+    if (!metrics || metrics.hidden || metrics.visibleWidth < 30 || metrics.visibleHeight < 30) {
+      states.push({ index: i, ...(metrics ?? {}), skipped: true });
+      continue;
+    }
+    const image = await canvas.screenshot({ animations: "disabled" }).catch(() => null);
+    states.push(image ? {
+      index: i,
+      ...metrics,
+      sha256: crypto.createHash("sha256").update(image).digest("hex"),
+      ...countColors(image),
+    } : { index: i, ...metrics, error: "canvas screenshot failed" });
+  }
+  return states;
+}
+
+function changedCanvasState(before, after) {
+  const previous = new Map(before.filter(item => item.sha256).map(item => [item.index, item.sha256]));
+  return after.filter(item => item.sha256 && previous.has(item.index) && previous.get(item.index) !== item.sha256)
+    .map(item => item.index);
+}
 
 function countColors(bytes) {
   const png = PNG.sync.read(bytes);
@@ -127,20 +182,37 @@ try {
     report.appName = (await page.getByText(/Ksign/i).first().innerText()).trim().slice(0, 160);
   } catch {}
 
+  report.visibleTextBeforeLaunch = (await page.locator("body").innerText().catch(() => ""))
+    .replace(/\s+/g, " ").slice(0, 5000);
+  report.canvasStateBeforeLaunch = await captureCanvasState(page);
+
   if (report.appDetected) {
     const candidate = page.locator('button,[role="button"],a,[draggable="true"]')
       .filter({ hasText: /Ksign/i }).first();
     if (await candidate.count()) {
-      await candidate.click({ timeout: 15000 }).catch(() => {});
-      report.appIconClicked = true;
+      try {
+        await candidate.click({ timeout: 15000 });
+        report.appIconClicked = true;
+      } catch (error) {
+        report.launchClickError = String(error);
+      }
     } else {
       const appNode = page.getByText(/Ksign/i).first();
-      await appNode.click({ timeout: 15000 }).catch(() => {});
-      report.appIconClicked = true;
+      try {
+        await appNode.click({ timeout: 15000 });
+        report.appIconClicked = true;
+      } catch (error) {
+        report.launchClickError = String(error);
+      }
     }
   }
 
-  await page.waitForTimeout(90000);
+  await page.waitForTimeout(45000);
+  report.canvasStateAfterLaunch = await captureCanvasState(page);
+  report.canvasChangesAfterLaunch = changedCanvasState(
+    report.canvasStateBeforeLaunch,
+    report.canvasStateAfterLaunch
+  );
   report.visibleText = (await page.locator("body").innerText().catch(() => ""))
     .replace(/\s+/g, " ").slice(0, 7000);
   report.iframeUrls = page.frames().map(frame => frame.url());
@@ -171,23 +243,98 @@ try {
     report.canvasColorCounts.push(shot ? { index: i, ...countColors(shot) } : { index: i, error: "screenshot failed" });
   }
 
-  const bodyText = report.visibleText.toLowerCase();
+  const diagnosticText = [
+    report.visibleText,
+    ...consoleErrors,
+    ...pageErrors,
+  ].join(String.fromCharCode(10));
   const fatalPatterns = [
-    /unimplemented.{0,80}/i,
-    /unsupported.{0,100}/i,
-    /panic.{0,100}/i,
-    /fatal.{0,100}/i,
-    /pc=0x0.{0,100}/i,
-    /failed to launch.{0,100}/i,
+    /Runtime exited/i,
+    /NEO_DARWIN_/i,
+    /CallObjC guest error/i,
+    /Unimplemented/i,
+    /Unsupported/i,
+    /panic/i,
+    /fatal/i,
+    /PC=0x0/i,
+    /failed to launch/i,
+    /memory fault/i,
   ];
-  report.fatalText = fatalPatterns.map(pattern => bodyText.match(pattern)?.[0]).filter(Boolean).join(" | ") || null;
+  const diagnosticLines = diagnosticText.split(String.fromCharCode(10));
+  report.runtimeDiagnostics = [...new Set(
+    fatalPatterns.flatMap(pattern => diagnosticLines.filter(line => pattern.test(line)))
+  )].slice(0, 100);
+  report.fatalText = report.runtimeDiagnostics.join(String.fromCharCode(10)) || null;
+  report.runtimeAlive = !report.fatalText;
+  report.visibleCanvasAfterLaunch = report.canvasStateAfterLaunch.some(item =>
+    !item.hidden && item.colors >= 6
+  );
+
+  // Check whether WasmAny can be embedded from the real RunEverything Pages origin.
+  const parent = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  parent.setDefaultTimeout(45000);
+  parent.on("console", message => {
+    if (message.type() === "error") consoleErrors.push("[iframe] " + message.text());
+  });
+  parent.on("pageerror", error => pageErrors.push("[iframe] " + String(error)));
+  try {
+    report.iframeProbe.attempted = true;
+    await parent.goto(
+      process.env.RUNEVERYTHING_PAGES_URL ?? "https://ftrevino739-ctrl.github.io/RunEverything/",
+      { waitUntil: "domcontentloaded", timeout: 90000 }
+    );
+    report.iframeProbe.parentLoaded = true;
+    report.iframeProbe.parentCrossOriginIsolated = await parent.evaluate(() => window.crossOriginIsolated)
+      .catch(() => false);
+    await parent.evaluate(url => {
+      const frame = document.createElement("iframe");
+      frame.src = url;
+      frame.title = "WasmAny runtime probe";
+      Object.assign(frame.style, {
+        position: "fixed",
+        inset: "0",
+        width: "100vw",
+        height: "100vh",
+        border: "0",
+        zIndex: "2147483647",
+      });
+      document.body.appendChild(frame);
+    }, targetUrl);
+    await parent.waitForTimeout(15000);
+    const frame = parent.frames().find(item => item.url().startsWith(new URL(targetUrl).origin));
+    report.iframeProbe.frameLoaded = !!frame;
+    report.iframeProbe.frameUrl = frame?.url() ?? null;
+    if (frame) {
+      report.iframeProbe.frameCrossOriginIsolated = await frame.evaluate(() => window.crossOriginIsolated)
+        .catch(() => false);
+      const input = frame.locator('input[type="file"]').first();
+      report.iframeProbe.fileInputFound = await input.count() > 0;
+      if (report.iframeProbe.fileInputFound) {
+        await input.setInputFiles(ipaPath);
+        report.iframeProbe.ipaSelected = true;
+        await parent.waitForTimeout(30000);
+        report.iframeProbe.visibleCanvasCount = await frame.locator("canvas").evaluateAll(nodes =>
+          nodes.filter(node => {
+            const rect = node.getBoundingClientRect();
+            return rect.width >= 30 && rect.height >= 30;
+          }).length
+        ).catch(() => 0);
+      }
+    }
+  } catch (error) {
+    report.iframeProbe.error = String(error?.stack ?? error);
+  }
+  await parent.close();
 
   report.success =
     report.urlLoaded &&
     report.appDetected &&
     report.appIconClicked &&
-    report.canvasColorCounts.some(item => item.colors >= 6) &&
-    !report.fatalText;
+    report.canvasChangesAfterLaunch.length > 0 &&
+    report.visibleCanvasAfterLaunch &&
+    report.runtimeAlive &&
+    !report.iframeProbe.error &&
+    report.iframeProbe.frameLoaded && report.iframeProbe.frameCrossOriginIsolated;
 
   await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
 } catch (error) {
