@@ -334,7 +334,11 @@ try {
     report.visibleCanvasAfterLaunch &&
     report.runtimeAlive &&
     !report.iframeProbe.error &&
-    report.iframeProbe.frameLoaded && report.iframeProbe.frameCrossOriginIsolated;
+    report.iframeProbe.frameLoaded &&
+    report.iframeProbe.fileInputFound &&
+    report.iframeProbe.ipaSelected &&
+    report.iframeProbe.visibleCanvasCount > 0 &&
+    report.iframeProbe.frameCrossOriginIsolated;
 
   await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
 } catch (error) {
