@@ -72,7 +72,7 @@ export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) 
   const storedTypeNeedle = [
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
-  ].join("\\n");
+  ].join("\n");
   const storedTypeCount = propertiesSource.split(storedTypeNeedle).length - 1;
   if (storedTypeCount !== 1) {
     throw new Error("Pinned Web Sim stored-type parser changed: expected one LazyState/State generic prefix, found " + storedTypeCount);
@@ -81,7 +81,7 @@ export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) 
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[StateObject]y") { len("[StateObject]y") } else { 0u64 } } };'
-  ].join("\\n");
+  ].join("\n");
   const patchedProperties = propertiesSource.replace(storedTypeNeedle, storedTypeReplacement);
   return { lifecycle: patchedLifecycle, properties: patchedProperties };
 }
