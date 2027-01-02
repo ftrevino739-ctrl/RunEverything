@@ -62,6 +62,10 @@ const report = {
   iframeUrls: [],
   runtimeAlive: false,
   runtimeDiagnostics: [],
+  issueReportText: null,
+  issueReportButtonFound: false,
+  appWindowErrorText: null,
+  launchButtonSelector: null,
   fatalText: null,
   iframeProbe: {
     attempted: false,
@@ -187,17 +191,28 @@ try {
   report.canvasStateBeforeLaunch = await captureCanvasState(page);
 
   if (report.appDetected) {
-    const candidate = page.locator('button,[role="button"],a,[draggable="true"]')
-      .filter({ hasText: /Ksign/i }).first();
-    if (await candidate.count()) {
-      try {
-        await candidate.click({ timeout: 15000 });
-        report.appIconClicked = true;
-      } catch (error) {
-        report.launchClickError = String(error);
+    // WasmAny exposes the installed app as a desktop icon. Prefer its exact
+    // title attribute; text filtering can accidentally hit the app's error window.
+    const selectors = [
+      'button.os-desk-app-icon[title="Ksign"]',
+      'button[title="Ksign"]',
+      '[aria-label="Ksign"]',
+    ];
+    for (const selector of selectors) {
+      const candidate = page.locator(selector).first();
+      if (await candidate.count()) {
+        report.launchButtonSelector = selector;
+        try {
+          await candidate.click({ timeout: 15000 });
+          report.appIconClicked = true;
+        } catch (error) {
+          report.launchClickError = String(error);
+        }
+        break;
       }
-    } else {
-      const appNode = page.getByText(/Ksign/i).first();
+    }
+    if (!report.launchButtonSelector) {
+      const appNode = page.getByText(/^Ksign$/i).first();
       try {
         await appNode.click({ timeout: 15000 });
         report.appIconClicked = true;
@@ -243,28 +258,49 @@ try {
     report.canvasColorCounts.push(shot ? { index: i, ...countColors(shot) } : { index: i, error: "screenshot failed" });
   }
 
+  // Capture the app's own copyable crash report before leaving the runtime tab.
+  // This can include the underlying ARM64 trap/PC that the compact modal omits.
+  try {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: new URL(targetUrl).origin,
+    });
+    const issueButton = page.locator("button,[role=button]")
+      .filter({ hasText: /Copy\\s*&\\s*Report Issue/i }).first();
+    report.issueReportButtonFound = await issueButton.count() > 0;
+    if (report.issueReportButtonFound) {
+      await issueButton.click({ timeout: 10000 });
+      await page.waitForTimeout(250);
+      report.issueReportText = await page.evaluate(() => navigator.clipboard.readText())
+        .catch(error => "Clipboard read failed: " + String(error));
+    }
+  } catch (error) {
+    report.issueReportText = "Issue-report capture failed: " + String(error);
+  }
+
+  // Limit diagnostics to the actual runtime failure, not unrelated guide copy.
   const diagnosticText = [
     report.visibleText,
+    report.issueReportText ?? "",
     ...consoleErrors,
     ...pageErrors,
   ].join(String.fromCharCode(10));
   const fatalPatterns = [
-    /Runtime exited/i,
-    /NEO_DARWIN_/i,
-    /CallObjC guest error/i,
-    /Unimplemented/i,
-    /Unsupported/i,
-    /panic/i,
-    /fatal/i,
-    /PC=0x0/i,
-    /failed to launch/i,
-    /memory fault/i,
+    /Runtime exited(?:\\s*\\([^)]*\\))?/i,
+    /NEO_DARWIN_[^\\r\\n]{0,350}/i,
+    /CallObjC guest error[^\\r\\n]{0,350}/i,
+    /Unimplemented[^\\r\\n]{0,350}/i,
+    /Unsupported[^\\r\\n]{0,350}/i,
+    /panic[^\\r\\n]{0,200}/i,
+    /PC=0x0[^\\r\\n]{0,200}/i,
+    /failed to launch[^\\r\\n]{0,200}/i,
+    /memory fault[^\\r\\n]{0,200}/i,
   ];
-  const diagnosticLines = diagnosticText.split(String.fromCharCode(10));
   report.runtimeDiagnostics = [...new Set(
-    fatalPatterns.flatMap(pattern => diagnosticLines.filter(line => pattern.test(line)))
+    fatalPatterns.flatMap(pattern => [...diagnosticText.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g"))]
+      .map(match => match[0].slice(0, 500)))
   )].slice(0, 100);
   report.fatalText = report.runtimeDiagnostics.join(String.fromCharCode(10)) || null;
+  report.appWindowErrorText = report.runtimeDiagnostics.find(text => /CallObjC|Runtime exited|NEO_DARWIN|Unimplemented/i.test(text)) ?? null;
   report.runtimeAlive = !report.fatalText;
   report.visibleCanvasAfterLaunch = report.canvasStateAfterLaunch.some(item =>
     !item.hidden && item.colors >= 6
