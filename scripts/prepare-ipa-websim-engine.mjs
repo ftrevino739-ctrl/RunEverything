@@ -256,6 +256,9 @@ export async function prepare(sourceProjectRoot, outputRoot) {
   await writeFile(lifecyclePath, stateFields.lifecycle, "utf8");
   await writeFile(propertiesPath, stateFields.properties, "utf8");
 
+  // The modified Blood source must be recompiled into runtime/wasm/views.mjs
+  // before the static Studio bundles the runtime.
+  run(process.execPath, ["scripts/compile-blood.mjs", "views"], project);
   run(process.execPath, ["scripts/build-site.mjs", "--fetch"], project);
   return prepareStaticBuild(path.join(project, "dist/pages"), outputRoot);
 }
