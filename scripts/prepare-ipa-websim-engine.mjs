@@ -64,25 +64,28 @@ export function patchWebSimCPU(source) {
   return source.replace(CPU_NEEDLE, replacement);
 }
 
-export function patchWebSimStateObjectBridge(source) {
-  const count = source.split(VIEWS_WASM_NEEDLE).length - 1;
+export const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";
+export const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";
+
+export function patchWebSimSwiftUISymbol(source) {
+  const needle = "  symbol(name) {\n    if (views.needs_view_trap(name)) {";
+  const count = source.split(needle).length - 1;
   if (count !== 1) {
-    throw new Error("Pinned Web Sim SwiftUI host bridge changed: expected one views export boundary, found " + count);
+    throw new Error("Pinned Web Sim SwiftUI symbol resolver changed: expected one symbol method, found " + count);
   }
   const replacement = [
-    VIEWS_WASM_NEEDLE,
-    "",
-    "// StateObject.wrappedValue shares the LazyState storage ABI handled by",
-    "// State<T>.wrappedValue. Keep this alias exact and route it through the",
-    "// existing State getter operation rather than returning an empty object.",
-    "const STATE_OBJECT_GET = \"_$s7SwiftUI11StateObjectV12wrappedValuexvg\";",
-    "const STATE_GET = \"_$s7SwiftUI5StateV12wrappedValuexvg\";",
-    "const nativeViewImport = views.view_import.bind(views);",
-    "const nativeNeedsViewTrap = views.needs_view_trap.bind(views);",
-    "views.view_import = name => nativeViewImport(name === STATE_OBJECT_GET ? STATE_GET : name);",
-    "views.needs_view_trap = name => name === STATE_OBJECT_GET || nativeNeedsViewTrap(name);",
-  ].join("\n");
-  return source.replace(VIEWS_WASM_NEEDLE, replacement);
+    "  symbol(name) {",
+    "    if (name === STATE_OBJECT_GET) {",
+    "      // StateObject uses the same lazy storage representation. Route its",
+    "      // wrappedValue getter to Web Sim's native LazyState ARM64 stub, not",
+    "      // the generic State view trap (which expects a synthetic state ID).",
+    "      const p = super.symbol(LAZY_STATE_GET)",
+    "      this.symbols.set(name, p)",
+    "      return p",
+    "    }",
+    "    if (views.needs_view_trap(name)) {",
+  ].join("\\n");
+  return source.replace(needle, replacement);
 }
 
 export function patchWebSimCoreDataInitializers(source) {
@@ -168,7 +171,7 @@ async function prepareStaticBuild(sourceRoot, outputRoot) {
     sourceStudioPath: "dist/pages/studio/",
     sourceLicense: "MIT; see notices.txt for bundled third-party licenses",
     compatibility: {
-      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue"],
+      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue via native LazyState getter stub"],
       coreData: "NSPersistentContainer initializers use the existing browser-persisted Core Data bridge",
     },
     availabilityShim: {
@@ -195,16 +198,16 @@ export async function prepare(sourceProjectRoot, outputRoot) {
   const project = path.resolve(sourceProjectRoot);
   const cpuPath = path.join(project, "runtime/ios/cpu.mjs");
   const swiftDataPath = path.join(project, "runtime/ios/swiftdata.mjs");
-  const viewsWasmPath = path.join(project, "runtime/ios/views-wasm.mjs");
+  const swiftUIPath = path.join(project, "runtime/ios/swiftui.mjs");
   const cpu = await readFile(cpuPath, "utf8");
   const swiftData = await readFile(swiftDataPath, "utf8");
-  const viewsWasm = await readFile(viewsWasmPath, "utf8");
+  const swiftUI = await readFile(swiftUIPath, "utf8");
   const patchedCPU = patchWebSimCPU(cpu);
   const patchedSwiftData = patchWebSimCoreDataInitializers(swiftData);
-  const patchedViewsWasm = patchWebSimStateObjectBridge(viewsWasm);
+  const patchedSwiftUI = patchWebSimSwiftUISymbol(swiftUI);
   await writeFile(cpuPath, patchedCPU, "utf8");
   await writeFile(swiftDataPath, patchedSwiftData, "utf8");
-  await writeFile(viewsWasmPath, patchedViewsWasm, "utf8");
+  await writeFile(swiftUIPath, patchedSwiftUI, "utf8");
 
   run(process.execPath, ["scripts/build-site.mjs", "--fetch"], project);
   return prepareStaticBuild(path.join(project, "dist/pages"), outputRoot);
