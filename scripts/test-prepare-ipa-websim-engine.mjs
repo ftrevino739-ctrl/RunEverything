@@ -120,6 +120,7 @@ test("StateObject native getter patch refuses changed or ambiguous SwiftUI class
 test("StateObject reflected fields are injected as lazy state with their generic model type", () => {
   const lifecycle = 'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") { 1u64 }';
   const properties = [
+    'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };',
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
   ].join("\n");
