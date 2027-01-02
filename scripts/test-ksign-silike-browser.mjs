@@ -313,6 +313,12 @@ try {
 } catch (error) {
   report.error = String(error?.stack ?? error);
 } finally {
+  report.success = report.ipaSelected &&
+    report.installConfirmed &&
+    report.appDetected &&
+    report.launchAttempted &&
+    report.appScreenRendered &&
+    !report.runtimeErrorText;
   report.nonGetRequests = [...nonGetRequests].slice(0, 120);
   report.failedRequests = [...failedRequests].slice(0, 120);
   report.pageErrors = [...pageErrors].slice(0, 80);
@@ -321,11 +327,5 @@ try {
   await browser.close();
 }
 
-report.success = report.ipaSelected &&
-  report.installConfirmed &&
-  report.appDetected &&
-  report.launchAttempted &&
-  report.appScreenRendered &&
-  !report.runtimeErrorText;
 console.log(JSON.stringify(report, null, 2));
 if (!report.success || !report.iframeProbe.frameLoaded) process.exitCode = 1;
