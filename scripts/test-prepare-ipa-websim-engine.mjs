@@ -90,12 +90,12 @@ test("StateObject.wrappedValue maps to the existing State getter trap only", () 
     "  host",
     "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
     "export function equalBytes(left,right) {",
-  ].join("\\n");
+  ].join("\n");
   const patched = patchWebSimStateObjectBridge(original);
   assert.notEqual(patched, original);
   assert.match(patched, /nativeViewImport\\(name === STATE_OBJECT_GET \\? STATE_GET : name\\)/);
   assert.match(patched, /name === STATE_OBJECT_GET \\|\\| nativeNeedsViewTrap\\(name\\)/);
-  assert.match(patched, /const STATE_OBJECT_GET =/);
+  assert.ok(patched.includes("const STATE_OBJECT_GET = \"_$s7SwiftUI11StateObjectV12wrappedValuexvg\";"));
 });
 
 test("StateObject bridge patch refuses changed or ambiguous view bundles", () => {
@@ -103,6 +103,6 @@ test("StateObject bridge patch refuses changed or ambiguous view bundles", () =>
   const duplicate = [
     "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
     "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
-  ].join("\\n");
+  ].join("\n");
   assert.throws(() => patchWebSimStateObjectBridge(duplicate), /found 2/);
 });
