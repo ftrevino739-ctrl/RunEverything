@@ -6,6 +6,7 @@ import {
   isIOSPlatformVersionAtLeast,
   patchWebSimCPU,
   patchWebSimCoreDataInitializers,
+  patchWebSimStateObjectBridge,
 } from "./prepare-ipa-websim-engine.mjs";
 
 test("availability helper follows the pinned iOS 18.0.0 runtime version", () => {
@@ -80,4 +81,28 @@ test("Core Data bridge patch refuses unknown or ambiguous source layouts", () =>
     "}",
   ].join("\n");
   assert.throws(() => patchWebSimCoreDataInitializers(duplicate), /found 2/);
+});
+
+test("StateObject.wrappedValue maps to the existing State getter trap only", () => {
+  const original = [
+    "const refs=new Map()",
+    "export const views=makeViews({",
+    "  host",
+    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
+    "export function equalBytes(left,right) {",
+  ].join("\\n");
+  const patched = patchWebSimStateObjectBridge(original);
+  assert.notEqual(patched, original);
+  assert.match(patched, /nativeViewImport\\(name === STATE_OBJECT_GET \\? STATE_GET : name\\)/);
+  assert.match(patched, /name === STATE_OBJECT_GET \\|\\| nativeNeedsViewTrap\\(name\\)/);
+  assert.match(patched, /const STATE_OBJECT_GET =/);
+});
+
+test("StateObject bridge patch refuses changed or ambiguous view bundles", () => {
+  assert.throws(() => patchWebSimStateObjectBridge("no views export"), /expected one views export boundary, found 0/);
+  const duplicate = [
+    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
+    "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})",
+  ].join("\\n");
+  assert.throws(() => patchWebSimStateObjectBridge(duplicate), /found 2/);
 });
