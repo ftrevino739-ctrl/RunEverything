@@ -60,6 +60,32 @@ export function patchWebSimCPU(source) {
   return source.replace(CPU_NEEDLE, replacement);
 }
 
+export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) {
+  const fieldNeedle = 'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") { 1u64 }';
+  const fieldCount = lifecycleSource.split(fieldNeedle).length - 1;
+  if (fieldCount !== 1) {
+    throw new Error("Pinned Web Sim field classifier changed: expected one State/ LazyState rule, found " + fieldCount);
+  }
+  const fieldReplacement = 'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") || starts(ws, key,"[StateObject]y") { 1u64 }';
+  const patchedLifecycle = lifecycleSource.replace(fieldNeedle, fieldReplacement);
+
+  const storedTypeNeedle = [
+    'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
+    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
+  ].join("\\n");
+  const storedTypeCount = propertiesSource.split(storedTypeNeedle).length - 1;
+  if (storedTypeCount !== 1) {
+    throw new Error("Pinned Web Sim stored-type parser changed: expected one LazyState/State generic prefix, found " + storedTypeCount);
+  }
+  const storedTypeReplacement = [
+    'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
+    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") }',
+    '            else { if key != 0u64 && Host.starts_with(key,"[StateObject]y") { len("[StateObject]y") } else { 0u64 } } };'
+  ].join("\\n");
+  const patchedProperties = propertiesSource.replace(storedTypeNeedle, storedTypeReplacement);
+  return { lifecycle: patchedLifecycle, properties: patchedProperties };
+}
+
 export const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";
 export const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";
 
@@ -185,7 +211,7 @@ async function prepareStaticBuild(sourceRoot, outputRoot) {
     sourceStudioPath: "dist/pages/studio/",
     sourceLicense: "MIT; see notices.txt for bundled third-party licenses",
     compatibility: {
-      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue via native LazyState getter stub"],
+      symbols: ["___isPlatformVersionAtLeast", "NSPersistentContainer.initWithName:", "NSPersistentContainer.initWithName:managedObjectModel:", "NSManagedObjectContext.setAutomaticallyMergesChangesFromParent:", "SwiftUI.StateObject.wrappedValue via native LazyState getter stub", "SwiftUI.StateObject field injection as LazyState"],
       coreData: "NSPersistentContainer initializers use the existing browser-persisted Core Data bridge",
     },
     availabilityShim: {
@@ -213,15 +239,22 @@ export async function prepare(sourceProjectRoot, outputRoot) {
   const cpuPath = path.join(project, "runtime/ios/cpu.mjs");
   const swiftDataPath = path.join(project, "runtime/ios/swiftdata.mjs");
   const swiftUIPath = path.join(project, "runtime/ios/swiftui.mjs");
+  const lifecyclePath = path.join(project, "blood/views/src/lifecycle.blood");
+  const propertiesPath = path.join(project, "blood/views/src/properties.blood");
   const cpu = await readFile(cpuPath, "utf8");
   const swiftData = await readFile(swiftDataPath, "utf8");
   const swiftUI = await readFile(swiftUIPath, "utf8");
+  const lifecycle = await readFile(lifecyclePath, "utf8");
+  const properties = await readFile(propertiesPath, "utf8");
   const patchedCPU = patchWebSimCPU(cpu);
   const patchedSwiftData = patchWebSimCoreDataInitializers(swiftData);
   const patchedSwiftUI = patchWebSimSwiftUISymbol(swiftUI);
+  const stateFields = patchWebSimStateObjectFields(lifecycle, properties);
   await writeFile(cpuPath, patchedCPU, "utf8");
   await writeFile(swiftDataPath, patchedSwiftData, "utf8");
   await writeFile(swiftUIPath, patchedSwiftUI, "utf8");
+  await writeFile(lifecyclePath, stateFields.lifecycle, "utf8");
+  await writeFile(propertiesPath, stateFields.properties, "utf8");
 
   run(process.execPath, ["scripts/build-site.mjs", "--fetch"], project);
   return prepareStaticBuild(path.join(project, "dist/pages"), outputRoot);
