@@ -95,11 +95,19 @@ export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) 
   const fieldReplacement = 'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") || starts(ws, key,"[StateObject]y") { 1u64 }';
   const patchedLifecycle = lifecycleSource.replace(fieldNeedle, fieldReplacement);
 
+  const stateLocationNeedle = 'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };';
+  const stateLocationCount = propertiesSource.split(stateLocationNeedle).length - 1;
+  if (stateLocationCount !== 1) {
+    throw new Error("Pinned Web Sim LazyState offset resolver changed: expected one State/LazyState metadata test, found " + stateLocationCount);
+  }
+  const stateLocationReplacement = 'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") || metadata_matches(ws, meta,"StateObject") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };';
+  const withStateObjectOffset = propertiesSource.replace(stateLocationNeedle, stateLocationReplacement);
+
   const storedTypeNeedle = [
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
   ].join("\n");
-  const storedTypeCount = propertiesSource.split(storedTypeNeedle).length - 1;
+  const storedTypeCount = withStateObjectOffset.split(storedTypeNeedle).length - 1;
   if (storedTypeCount !== 1) {
     throw new Error("Pinned Web Sim stored-type parser changed: expected one LazyState/State generic prefix, found " + storedTypeCount);
   }
@@ -108,7 +116,7 @@ export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) 
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[StateObject]y") { len("[StateObject]y") } else { 0u64 } } };'
   ].join("\n");
-  const patchedProperties = propertiesSource.replace(storedTypeNeedle, storedTypeReplacement);
+  const patchedProperties = withStateObjectOffset.replace(storedTypeNeedle, storedTypeReplacement);
   return { lifecycle: patchedLifecycle, properties: patchedProperties };
 }
 
