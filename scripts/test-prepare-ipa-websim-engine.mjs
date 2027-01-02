@@ -57,6 +57,10 @@ test("Core Data initializer aliases use the existing persistent-container implem
   assert.match(patched, /selector === 'initWithName:'/);
   assert.match(patched, /selector === 'initWithName:managedObjectModel:'/);
   assert.match(patched, /'persistentContainerWithName:'/);
+  assert.match(patched, /selector === 'setAutomaticallyMergesChangesFromParent:'/);
+  assert.match(patched, /selector === 'automaticallyMergesChangesFromParent'/);
+  assert.match(patched, /context\.automaticallyMergesChangesFromParent = !!g\.x\(2\)/);
+  assert.match(patched, /g\.reg\(0, context\.automaticallyMergesChangesFromParent \? 1 : 0\)/);
   assert.match(patched, /return isSwiftDataClass\(name\) && call\(oil\.message, g, obj, name, selector\)/);
 });
 
