@@ -106,7 +106,7 @@ test("StateObject.wrappedValue routes to the native LazyState getter", () => {
 
 test("StateObject native getter patch refuses changed or ambiguous SwiftUI classes", () => {
   assert.throws(() => patchWebSimSwiftUISymbol("no SwiftUI class"), /expected one class, found 0/);
-  assert.throws(() => patchWebSimSwiftUISymbol("export class SwiftUI extends A {\n  symbol(name) { return name }\n}"), /expected one symbol method, found 0/);
+  assert.throws(() => patchWebSimSwiftUISymbol("export class SwiftUI extends A {\n  symbol(name) { return name }\n}"), /symbol trap condition changed/);
   const duplicate = [
     "export class SwiftUI extends Sheets {",
     "  symbol(name) { if (views.needs_view_trap(name)) {",
