@@ -122,7 +122,7 @@ test("StateObject reflected fields are injected as lazy state with their generic
   const properties = [
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
-  ].join("\\n");
+  ].join("\n");
   const patched = patchWebSimStateObjectFields(lifecycle, properties);
   assert.match(patched.lifecycle, /starts\\(ws, key,"\\[StateObject\\]y"\\) \\{ 1u64 \\}/);
   assert.match(patched.properties, /Host\\.starts_with\\(key,"\\[StateObject\\]y"\\)/);
