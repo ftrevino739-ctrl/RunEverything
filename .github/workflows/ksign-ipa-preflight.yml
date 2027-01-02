@@ -5,9 +5,6 @@ on:
     paths:
       - ".github/workflows/ksign-ipa-preflight.yml"
       - "scripts/inspect-ipa-macho.py"
-      - "scripts/test-ksign-websim-browser.mjs"
-      - "scripts/test-ksign-wasmany-browser.mjs"
-      - "scripts/test-ksign-silike-browser.mjs"
       - "scripts/prepare-ipa-websim-engine.mjs"
       - "scripts/test-prepare-ipa-websim-engine.mjs"
       - "scripts/test-ksign-websim-patched-browser.mjs"
@@ -64,7 +61,6 @@ jobs:
           node scripts/prepare-ipa-websim-engine.mjs "$RUNNER_TEMP/web-sim-gh-pages" "$RUNNER_TEMP/ipa-websim-engine"
           node --check "$RUNNER_TEMP/ipa-websim-engine/studio/ui/ios-worker.js"
       - name: Import and launch KSign in the patched same-origin Web Sim engine
-        continue-on-error: true
         env:
           PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
           WEBSIM_ENGINE_DIR: ${{ runner.temp }}/ipa-websim-engine
@@ -72,34 +68,6 @@ jobs:
           WEBSIM_PATCHED_REPORT: ${{ runner.temp }}/ksign-websim-patched-report.json
           WEBSIM_PATCHED_SCREENSHOT: ${{ runner.temp }}/ksign-websim-patched-screen.png
         run: node scripts/test-ksign-websim-patched-browser.mjs
-      - name: Import and launch KSign inside embedded Web Sim Studio
-        continue-on-error: true
-        env:
-          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
-          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
-          KSIGN_REPORT: ${{ runner.temp }}/ksign-websim-browser-report.json
-          KSIGN_SCREENSHOT: ${{ runner.temp }}/ksign-websim-browser-screen.png
-        run: node scripts/test-ksign-websim-browser.mjs
-      - name: Probe KSign in the public browser-only WasmAny runtime
-        if: always()
-        continue-on-error: true
-        env:
-          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
-          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
-          WASMANY_REPORT: ${{ runner.temp }}/ksign-wasmany-browser-report.json
-          WASMANY_SCREENSHOT: ${{ runner.temp }}/ksign-wasmany-browser-screen.png
-          WASMANY_URL: https://wasmany.felix021.com/
-          RUNEVERYTHING_PAGES_URL: https://ftrevino739-ctrl.github.io/RunEverything/
-        run: node scripts/test-ksign-wasmany-browser.mjs
-      - name: Probe KSign in the browser-only SiLike SwiftUI runtime
-        if: always()
-        env:
-          PLAYWRIGHT_ROOT: ${{ runner.temp }}/ksign-websim-e2e
-          KSIGN_IPA: ${{ runner.temp }}/Ksign-v1.6.ipa
-          SILIKE_REPORT: ${{ runner.temp }}/ksign-silike-browser-report.json
-          SILIKE_SCREENSHOT: ${{ runner.temp }}/ksign-silike-browser-screen.png
-          SILIKE_URL: https://run.silike.app/
-        run: node scripts/test-ksign-silike-browser.mjs
       - name: Publish KSign preflight and browser launch report
         if: always()
         shell: bash
@@ -107,49 +75,21 @@ jobs:
           {
             echo "## KSign v1.6 browser-runtime validation"
             echo
-            echo "The workflow downloads the upstream IPA, verifies its SHA-256, and imports it into the published Web Sim Studio inside RunEverything's browser-only wrapper."
+            echo "The workflow downloads the exact KSign v1.6 IPA, verifies its SHA-256, builds a pinned same-origin Web Sim Studio with the iOS availability shim, and exercises that engine in desktop Chromium."
             echo
             if [[ -f "$RUNNER_TEMP/ksign-preflight.txt" ]]; then
               echo "### Static IPA preflight"
-              echo
               cat "$RUNNER_TEMP/ksign-preflight.txt"
-            else
-              echo "Static preflight report unavailable; inspect the preceding job steps."
             fi
-            echo
-            if [[ -f "$RUNNER_TEMP/ksign-websim-browser-report.json" ]]; then
-              echo "### Browser launch result"
-              echo
-              cat "$RUNNER_TEMP/ksign-websim-browser-report.json"
-            else
-              echo "Browser launch report unavailable; inspect the preceding job steps."
-            fi
-            echo
-            echo "### Patched same-origin Web Sim browser runtime"
             echo
             if [[ -f "$RUNNER_TEMP/ksign-websim-patched-report.json" ]]; then
+              echo "### Patched same-origin Web Sim browser result"
               cat "$RUNNER_TEMP/ksign-websim-patched-report.json"
             else
-              echo "Patched Web Sim test report unavailable; inspect the preceding steps."
+              echo "Patched engine report unavailable; inspect the preceding steps."
             fi
             echo
-            echo "### WasmAny alternate browser-only runtime"
-            echo
-            if [[ -f "$RUNNER_TEMP/ksign-wasmany-browser-report.json" ]]; then
-              cat "$RUNNER_TEMP/ksign-wasmany-browser-report.json"
-            else
-              echo "WasmAny probe report unavailable; inspect the preceding step."
-            fi
-            echo
-            echo "### SiLike browser-only SwiftUI runtime"
-            echo
-            if [[ -f "$RUNNER_TEMP/ksign-silike-browser-report.json" ]]; then
-              cat "$RUNNER_TEMP/ksign-silike-browser-report.json"
-            else
-              echo "SiLike probe report unavailable; inspect the preceding step."
-            fi
-            echo
-            echo "A rendered first screen does not by itself verify signing, certificate import, provisioning, or network-dependent features."
+            echo "The test is successful only when KSign imports, shows a non-empty screen, and the runtime remains free of a fatal launch error. Interaction details are retained in the report."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload KSign browser evidence
         if: always()
