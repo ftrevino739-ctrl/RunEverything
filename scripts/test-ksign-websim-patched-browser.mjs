@@ -88,6 +88,7 @@ const origin = "http://127.0.0.1:" + address.port;
 
 const pageErrors = [];
 const consoleErrors = [];
+const propertyDiagnostics = [];
 const failedRequests = [];
 const report = {
   target: origin + "/studio/",
@@ -167,7 +168,9 @@ try {
   page.setDefaultTimeout(45000);
   page.on("pageerror", error => pageErrors.push(String(error)));
   page.on("console", message => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    const text = message.text();
+    if (text.includes("RUNEVERYTHING_PROPERTY_FIELD")) propertyDiagnostics.push(text);
+    if (message.type() === "error") consoleErrors.push(text);
   });
   page.on("requestfailed", request => {
     failedRequests.push({ url: request.url(), error: request.failure()?.errorText ?? "unknown" });
