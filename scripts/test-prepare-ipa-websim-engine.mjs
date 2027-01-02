@@ -124,9 +124,9 @@ test("StateObject reflected fields are injected as lazy state with their generic
     '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
   ].join("\n");
   const patched = patchWebSimStateObjectFields(lifecycle, properties);
-  assert.match(patched.lifecycle, /starts\\(ws, key,"\\[StateObject\\]y"\\) \\{ 1u64 \\}/);
-  assert.match(patched.properties, /Host\\.starts_with\\(key,"\\[StateObject\\]y"\\)/);
-  assert.match(patched.properties, /len\\("\\[StateObject\\]y"\\)/);
+  assert.ok(patched.lifecycle.includes('starts(ws, key,"[StateObject]y") { 1u64 }'));
+  assert.ok(patched.properties.includes('Host.starts_with(key,"[StateObject]y")'));
+  assert.ok(patched.properties.includes('len("[StateObject]y")'));
 });
 
 test("StateObject field adapter refuses changed source layouts", () => {
