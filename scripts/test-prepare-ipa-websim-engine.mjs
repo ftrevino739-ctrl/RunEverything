@@ -93,8 +93,8 @@ test("StateObject.wrappedValue maps to the existing State getter trap only", () 
   ].join("\n");
   const patched = patchWebSimStateObjectBridge(original);
   assert.notEqual(patched, original);
-  assert.match(patched, /nativeViewImport\\(name === STATE_OBJECT_GET \\? STATE_GET : name\\)/);
-  assert.match(patched, /name === STATE_OBJECT_GET \\|\\| nativeNeedsViewTrap\\(name\\)/);
+  assert.ok(patched.includes("views.view_import = name => nativeViewImport(name === STATE_OBJECT_GET ? STATE_GET : name);"));
+  assert.ok(patched.includes("views.needs_view_trap = name => name === STATE_OBJECT_GET || nativeNeedsViewTrap(name);"));
   assert.ok(patched.includes("const STATE_OBJECT_GET = \"_$s7SwiftUI11StateObjectV12wrappedValuexvg\";"));
 });
 
