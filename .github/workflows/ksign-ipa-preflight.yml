@@ -128,5 +128,6 @@ jobs:
             ${{ runner.temp }}/ksign-wasmany-browser-screen.png
             ${{ runner.temp }}/ksign-silike-browser-report.json
             ${{ runner.temp }}/ksign-silike-browser-screen.png
+            ${{ runner.temp }}/ksign-silike-browser-screen-iframe.png
           if-no-files-found: ignore
           retention-days: 7
