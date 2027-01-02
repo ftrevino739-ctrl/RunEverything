@@ -60,6 +60,31 @@ export function patchWebSimCPU(source) {
   return source.replace(CPU_NEEDLE, replacement);
 }
 
+export function patchWebSimFieldDiagnostics(source) {
+  const needle = [
+    "  select_property:i=>{",
+    "    const ref=context.ref=guest.typeName(context.fields[i].type)",
+    "    const kind=ref.fieldKind??=views.field_kind(ref.key)",
+    "    return kind===4&&!ref.parts[1]?0:kind",
+    "  },"
+  ].join("\\n");
+  const count = source.split(needle).length - 1;
+  if (count !== 1) {
+    throw new Error("Pinned Web Sim property selector changed: expected one select_property host, found " + count);
+  }
+  const replacement = [
+    "  select_property:i=>{",
+    "    const ref=context.ref=guest.typeName(context.fields[i].type)",
+    "    const kind=ref.fieldKind??=views.field_kind(ref.key)",
+    "    if (typeof ref.key === 'string' && /State|Object|Lazy/.test(ref.key)) {",
+    "      console.info('RUNEVERYTHING_PROPERTY_FIELD',JSON.stringify({index:i,key:ref.key,kind,parts:ref.parts?.map(p=>p.name??p.key??'')}))",
+    "    }",
+    "    return kind===4&&!ref.parts[1]?0:kind",
+    "  },"
+  ].join("\\n");
+  return source.replace(needle, replacement);
+}
+
 export function patchWebSimStateObjectFields(lifecycleSource, propertiesSource) {
   const fieldNeedle = 'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") { 1u64 }';
   const fieldCount = lifecycleSource.split(fieldNeedle).length - 1;
@@ -239,20 +264,24 @@ export async function prepare(sourceProjectRoot, outputRoot) {
   const cpuPath = path.join(project, "runtime/ios/cpu.mjs");
   const swiftDataPath = path.join(project, "runtime/ios/swiftdata.mjs");
   const swiftUIPath = path.join(project, "runtime/ios/swiftui.mjs");
+  const viewsWasmPath = path.join(project, "runtime/ios/views-wasm.mjs");
   const lifecyclePath = path.join(project, "blood/views/src/lifecycle.blood");
   const propertiesPath = path.join(project, "blood/views/src/properties.blood");
   const cpu = await readFile(cpuPath, "utf8");
   const swiftData = await readFile(swiftDataPath, "utf8");
   const swiftUI = await readFile(swiftUIPath, "utf8");
+  const viewsWasm = await readFile(viewsWasmPath, "utf8");
   const lifecycle = await readFile(lifecyclePath, "utf8");
   const properties = await readFile(propertiesPath, "utf8");
   const patchedCPU = patchWebSimCPU(cpu);
   const patchedSwiftData = patchWebSimCoreDataInitializers(swiftData);
   const patchedSwiftUI = patchWebSimSwiftUISymbol(swiftUI);
+  const patchedViewsWasm = patchWebSimFieldDiagnostics(viewsWasm);
   const stateFields = patchWebSimStateObjectFields(lifecycle, properties);
   await writeFile(cpuPath, patchedCPU, "utf8");
   await writeFile(swiftDataPath, patchedSwiftData, "utf8");
   await writeFile(swiftUIPath, patchedSwiftUI, "utf8");
+  await writeFile(viewsWasmPath, patchedViewsWasm, "utf8");
   await writeFile(lifecyclePath, stateFields.lifecycle, "utf8");
   await writeFile(propertiesPath, stateFields.properties, "utf8");
 
