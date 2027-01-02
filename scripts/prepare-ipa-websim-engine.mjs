@@ -69,29 +69,37 @@ export function patchWebSimSwiftUISymbol(source) {
   if (classCount !== 1) {
     throw new Error("Pinned Web Sim SwiftUI class boundary changed: expected one class, found " + classCount);
   }
-  const needle = "  symbol(name) {\n    if (views.needs_view_trap(name)) {";
-  const count = source.split(needle).length - 1;
-  if (count !== 1) {
-    throw new Error("Pinned Web Sim SwiftUI symbol resolver changed: expected one symbol method, found " + count);
+  const symbolMarker = "  symbol(name) {";
+  const symbolCount = source.split(symbolMarker).length - 1;
+  if (symbolCount !== 1) {
+    throw new Error("Pinned Web Sim SwiftUI symbol resolver changed: expected one symbol method, found " + symbolCount);
+  }
+  const viewNeedle = "if (views.needs_view_trap(name)) {";
+  const symbolStart = source.indexOf(symbolMarker);
+  const viewIndex = source.indexOf(viewNeedle, symbolStart);
+  if (viewIndex < 0) {
+    throw new Error("Pinned Web Sim SwiftUI symbol trap condition changed.");
   }
   const constants = [
     'const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";',
     'const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";',
     "",
   ].join("\n");
-  const withConstants = source.replace(classMarker, constants + classMarker);
-  const replacement = [
-    "  symbol(name) {",
-    "    if (name === STATE_OBJECT_GET) {",
-    "      // StateObject uses Web Sim's native LazyState getter and storage slot.",
-    "      // It must not enter UI_GET_STATE, which expects a synthetic state ID.",
-    "      const p = super.symbol(LAZY_STATE_GET)",
-    "      this.symbols.set(name, p)",
-    "      return p",
-    "    }",
-    "    if (views.needs_view_trap(name)) {",
+  let patched = source.replace(classMarker, constants + classMarker);
+  const patchedSymbolStart = patched.indexOf(symbolMarker);
+  const patchedViewIndex = patched.indexOf(viewNeedle, patchedSymbolStart);
+  const alias = [
+    "if (name === STATE_OBJECT_GET) {",
+    "  // StateObject uses Web Sim's native LazyState getter and storage slot.",
+    "  // It must not enter UI_GET_STATE, which expects a synthetic state ID.",
+    "  const p = super.symbol(LAZY_STATE_GET)",
+    "  this.symbols.set(name, p)",
+    "  return p",
+    "}",
+    "    ",
   ].join("\n");
-  return withConstants.replace(needle, replacement);
+  patched = patched.slice(0, patchedViewIndex) + alias + patched.slice(patchedViewIndex);
+  return patched;
 }
 
 export function patchWebSimCoreDataInitializers(source) {
