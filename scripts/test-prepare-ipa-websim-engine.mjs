@@ -94,7 +94,7 @@ test("StateObject.wrappedValue routes to the native LazyState getter", () => {
     "    return super.symbol(name)",
     "  }",
     "}",
-  ].join("\\n");
+  ].join("\n");
   const patched = patchWebSimSwiftUISymbol(original);
   assert.notEqual(patched, original);
   assert.ok(patched.includes('const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";'));
@@ -106,13 +106,13 @@ test("StateObject.wrappedValue routes to the native LazyState getter", () => {
 
 test("StateObject native getter patch refuses changed or ambiguous SwiftUI classes", () => {
   assert.throws(() => patchWebSimSwiftUISymbol("no SwiftUI class"), /expected one class, found 0/);
-  assert.throws(() => patchWebSimSwiftUISymbol("export class SwiftUI extends A {\\n  symbol(name) { return name }\\n}"), /expected one symbol method, found 0/);
+  assert.throws(() => patchWebSimSwiftUISymbol("export class SwiftUI extends A {\n  symbol(name) { return name }\n}"), /expected one symbol method, found 0/);
   const duplicate = [
     "export class SwiftUI extends Sheets {",
     "  symbol(name) { if (views.needs_view_trap(name)) {",
     "  symbol(name) { if (views.needs_view_trap(name)) {",
     "}",
-  ].join("\\n");
+  ].join("\n");
   assert.throws(() => patchWebSimSwiftUISymbol(duplicate), /expected one symbol method, found 2/);
 });
 
