@@ -122,7 +122,8 @@ test("StateObject reflected fields are injected as lazy state with their generic
   const properties = [
     'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };',
     'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
-    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
+    '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };',
+    'if !has_state(ws, id) { missing_state(ws, id) };'
   ].join("\n");
   const patched = patchWebSimStateObjectFields(lifecycle, properties);
   assert.ok(patched.lifecycle.includes('starts(ws, key,"[StateObject]y") { 1u64 }'));
@@ -146,6 +147,10 @@ test("StateObject field adapter refuses changed source layouts", () => {
   assert.throws(() => patchWebSimStateObjectFields("no state classifier", "valid"), /expected one State\/ LazyState rule, found 0/);
   assert.throws(() => patchWebSimStateObjectFields(
     'if starts(ws, key,"[LazyState]y") || starts(ws, key,"[State]y") { 1u64 }',
-    "no stored-type parser"
-  ), /LazyState offset resolver changed/);
+    [
+      'let offset = if metadata_matches(ws, meta,"LazyState") || metadata_matches(ws, meta,"State") { word32_at(ws, sat_add(meta,20u64)) } else { 24u64 };',
+      'let start = if key != 0u64 && Host.starts_with(key,"[LazyState]y") { len("[LazyState]y") }',
+      '            else { if key != 0u64 && Host.starts_with(key,"[State]y") { len("[State]y") } else { 0u64 } };'
+    ].join("\n")
+  ), /failure path changed/);
 });
