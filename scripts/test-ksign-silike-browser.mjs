@@ -268,20 +268,21 @@ try {
     report.visibleTextAfterLaunch,
     ...consoleErrors.filter(item => item.page === "silike").map(item => item.text),
     ...pageErrors.filter(item => item.page === "silike").map(item => item.error),
-  ].join("\\n");
+  ].join(String.fromCharCode(10));
   const fatalPatterns = [
-    /Runtime exited\\s*\\(\\d+\\)/i,
-    /NEO_DARWIN_(?:FAULT|STOP|UNRESOLVED|MISSING_LIBRARY)/i,
+    /Runtime exited/i,
+    /NEO_DARWIN_/i,
     /Unimplemented iOS import/i,
     /CallObjC guest error/i,
     /segmentation fault/i,
     /memory fault/i,
   ];
+  const diagnosticLines = runtimeDiagnosticText.split(String.fromCharCode(10));
   report.runtimeDiagnostics = [...new Set(
-    fatalPatterns.flatMap(pattern => runtimeDiagnosticText.split(/\\r?\\n/).filter(line => pattern.test(line)))
+    fatalPatterns.flatMap(pattern => diagnosticLines.filter(line => pattern.test(line)))
   )].slice(0, 80);
   report.runtimeErrorText = report.runtimeDiagnostics.length
-    ? report.runtimeDiagnostics.join("\\n").slice(0, 10000)
+    ? report.runtimeDiagnostics.join(String.fromCharCode(10)).slice(0, 10000)
     : (errorNodes.length ? errorNodes : null);
   report.runtimeAlive = !report.runtimeErrorText;
   report.appScreenRendered = report.appScreenRendered && report.runtimeAlive;
@@ -341,12 +342,12 @@ try {
           }).length
         ).catch(() => 0);
         report.iframeProbe.failureText = (await frame.locator("body").innerText().catch(() => ""))
-          .replace(/\\s+/g, " ").slice(0, 3000);
+          .replaceAll(String.fromCharCode(10), " ").replaceAll(String.fromCharCode(13), " ").slice(0, 3000);
         const embedDiagnostics = [
           report.iframeProbe.failureText,
           ...consoleErrors.filter(item => item.page === "embed").map(item => item.text),
           ...pageErrors.filter(item => item.page === "embed").map(item => item.error),
-        ].join("\\n");
+        ].join(String.fromCharCode(10));
         report.iframeProbe.crossOriginIsolatedError = /cross-origin isolated page/i.test(embedDiagnostics);
         report.iframeProbe.iframeRuntimeReady =
           report.iframeProbe.fileInputFound &&
