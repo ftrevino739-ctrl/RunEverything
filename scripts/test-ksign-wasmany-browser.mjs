@@ -264,11 +264,12 @@ try {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
       origin: new URL(targetUrl).origin,
     });
-    const issueButton = page.locator("button,[role=button]")
-      .filter({ hasText: /Copy\\s*&\\s*Report Issue/i }).first();
-    report.issueReportButtonFound = await issueButton.count() > 0;
+    const issueButton = page.locator(".anomaly-cta").first();
+    const fallbackIssueButton = page.locator(".anomaly-panel .anomaly-bar-actions button.btn-primary").first();
+    const selectedIssueButton = await issueButton.count() ? issueButton : fallbackIssueButton;
+    report.issueReportButtonFound = await selectedIssueButton.count() > 0;
     if (report.issueReportButtonFound) {
-      await issueButton.click({ timeout: 10000 });
+      await selectedIssueButton.click({ timeout: 10000 });
       await page.waitForTimeout(250);
       report.issueReportText = await page.evaluate(() => navigator.clipboard.readText())
         .catch(error => "Clipboard read failed: " + String(error));
