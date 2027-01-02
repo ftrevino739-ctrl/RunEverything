@@ -8,10 +8,6 @@ export const WEBSIM_SOURCE_COMMIT = "238b71f40ce336911d0213efa69900cc747e2987";
 export const IOS_AVAILABILITY_VERSION = Object.freeze([18, 0, 0]);
 
 const CPU_NEEDLE = "  dispatch(name) {throw new Error('Unimplemented iOS import '+name)}";
-const VIEWS_WASM_NEEDLE = "},{reentrantWsBytes:32768,reentrantExtra:()=>markdownSpan})";
-const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";
-const STATE_GET = "_$s7SwiftUI5StateV12wrappedValuexvg";
-
 const SWIFTDATA_NEEDLE = [
   "export function swiftDataMessage(g, obj, nameOrSelector, maybeSelector) {",
   "  const explicit = typeof maybeSelector === 'string'",
@@ -68,24 +64,34 @@ export const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";
 export const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";
 
 export function patchWebSimSwiftUISymbol(source) {
+  const classMarker = "export class SwiftUI extends ";
+  const classCount = source.split(classMarker).length - 1;
+  if (classCount !== 1) {
+    throw new Error("Pinned Web Sim SwiftUI class boundary changed: expected one class, found " + classCount);
+  }
   const needle = "  symbol(name) {\n    if (views.needs_view_trap(name)) {";
   const count = source.split(needle).length - 1;
   if (count !== 1) {
     throw new Error("Pinned Web Sim SwiftUI symbol resolver changed: expected one symbol method, found " + count);
   }
+  const constants = [
+    'const STATE_OBJECT_GET = "_$s7SwiftUI11StateObjectV12wrappedValuexvg";',
+    'const LAZY_STATE_GET = "_$s7SwiftUI9LazyStateV12wrappedValuexvg";',
+    "",
+  ].join("\n");
+  const withConstants = source.replace(classMarker, constants + classMarker);
   const replacement = [
     "  symbol(name) {",
     "    if (name === STATE_OBJECT_GET) {",
-    "      // StateObject uses the same lazy storage representation. Route its",
-    "      // wrappedValue getter to Web Sim's native LazyState ARM64 stub, not",
-    "      // the generic State view trap (which expects a synthetic state ID).",
+    "      // StateObject uses Web Sim's native LazyState getter and storage slot.",
+    "      // It must not enter UI_GET_STATE, which expects a synthetic state ID.",
     "      const p = super.symbol(LAZY_STATE_GET)",
     "      this.symbols.set(name, p)",
     "      return p",
     "    }",
     "    if (views.needs_view_trap(name)) {",
-  ].join("\\n");
-  return source.replace(needle, replacement);
+  ].join("\n");
+  return withConstants.replace(needle, replacement);
 }
 
 export function patchWebSimCoreDataInitializers(source) {
